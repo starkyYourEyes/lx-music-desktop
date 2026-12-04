@@ -2,6 +2,9 @@
   <div :class="$style.container">
     <material-online-list
       ref="listRef"
+      confirm-list-play
+      :list-context-id="'board__' + listDetailInfo.id"
+      :load-page-for-locate="loadPageForLocate"
       :page="listDetailInfo.page"
       :limit="listDetailInfo.limit"
       :total="listDetailInfo.total"
@@ -35,7 +38,7 @@ const {
 
 watch(() => props.boardId, (boardId) => {
   if (!boardId) return
-  getList(boardId, 1)
+  void getList(boardId, 1)
 }, {
   immediate: true,
 })
@@ -46,7 +49,11 @@ const hideListsMenu = () => {
 }
 
 const togglePage = (page: number) => {
-  getList(listDetailInfo.id, page)
+  void getList(listDetailInfo.id, page)
+}
+
+const loadPageForLocate = async(page: number) => {
+  await getList(listDetailInfo.id, page, false)
 }
 
 const hideMenu = () => {

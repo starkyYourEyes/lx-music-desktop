@@ -9,7 +9,7 @@ const typescript = require('typescript')
 require.extensions['.ts'] = (module, filename) => {
   const source = fs.readFileSync(filename, 'utf8')
   const output = typescript.transpileModule(source, {
-    compilerOptions: { module: typescript.ModuleKind.CommonJS, esModuleInterop: true },
+    compilerOptions: { target: typescript.ScriptTarget.ES2022, module: typescript.ModuleKind.CommonJS, esModuleInterop: true },
   }).outputText
   module._compile(output, filename)
 }
@@ -132,7 +132,11 @@ const createNeteaseService = ({
     accounts,
     service: createNeteaseAccountService({
       accounts,
-      api,
+      api: {
+        ...api,
+        login_qr_key: async() => ({ body: { data: { unikey: 'new-key' } } }),
+        login_qr_create: async() => ({ body: { data: { qrurl: 'https://music.163.com/login?codekey=new-key', qrimg: 'data:image/png;base64,test' } } }),
+      },
       now,
       musicUrlAuthorization: createMusicUrlAuthorization(accounts, invalidateMusicUrls),
     }),
@@ -456,7 +460,7 @@ describe('account credential cutover', () => {
 
   it('waits for NetEase refreshed-profile persistence before returning status', async() => {
     const accounts = createRepository()
-    await saveAccount(accounts, 'netease', 'old-cookie', { userId: 1, nickname: 'Old', avatarUrl: '' }, 0)
+    await saveAccount(accounts, 'netease', 'MUSIC_U=old-cookie', { userId: 1, nickname: 'Old', avatarUrl: '' }, 0)
     const saveGate = deferred()
     const originalSave = accounts.save
     accounts.save = async(...args) => {
@@ -487,7 +491,7 @@ describe('account credential cutover', () => {
 
   it('waits for NetEase invalid-profile clear before returning logged out', async() => {
     const accounts = createRepository()
-    await saveAccount(accounts, 'netease', 'old-cookie', { userId: 1, nickname: 'Old', avatarUrl: '' }, 0)
+    await saveAccount(accounts, 'netease', 'MUSIC_U=old-cookie', { userId: 1, nickname: 'Old', avatarUrl: '' }, 0)
     const clearGate = deferred()
     const originalClear = accounts.clear
     accounts.clear = async(...args) => {
@@ -515,7 +519,7 @@ describe('account credential cutover', () => {
 
   it('ignores a NetEase refresh response that finishes after logout', async() => {
     const accounts = createRepository()
-    await saveAccount(accounts, 'netease', 'old-cookie', { userId: 1, nickname: 'Old', avatarUrl: '' }, 0)
+    await saveAccount(accounts, 'netease', 'MUSIC_U=old-cookie', { userId: 1, nickname: 'Old', avatarUrl: '' }, 0)
     const responseGate = deferred()
     const { service } = createNeteaseService({
       accounts,
@@ -539,7 +543,7 @@ describe('account credential cutover', () => {
 
   it('invalidates only the captured NetEase public scope after its matching logout clear succeeds', async() => {
     const accounts = createRepository()
-    await saveAccount(accounts, 'netease', 'old-cookie', { userId: 7, nickname: 'Old', avatarUrl: '' }, 0)
+    await saveAccount(accounts, 'netease', 'MUSIC_U=old-cookie', { userId: 7, nickname: 'Old', avatarUrl: '' }, 0)
     const events = []
     const originalClear = accounts.clear
     accounts.clear = async(...args) => {
@@ -570,7 +574,7 @@ describe('account credential cutover', () => {
 
   it('still invalidates NetEase URLs when a newer QR generation starts after clear begins', async() => {
     const accounts = createRepository()
-    await saveAccount(accounts, 'netease', 'old-cookie', { userId: 7, nickname: 'Old', avatarUrl: '' }, 0)
+    await saveAccount(accounts, 'netease', 'MUSIC_U=old-cookie', { userId: 7, nickname: 'Old', avatarUrl: '' }, 0)
     const clearStarted = deferred()
     const clearGate = deferred()
     const qrResponse = deferred()
@@ -595,6 +599,7 @@ describe('account credential cutover', () => {
 
     const loggingOut = service.logout()
     await clearStarted.promise
+    await service.createLoginQr()
     const checking = service.checkLoginQr('new-key')
     clearGate.resolve()
     qrResponse.resolve({ body: { code: 801, message: 'waiting' } })
@@ -605,20 +610,21 @@ describe('account credential cutover', () => {
 
   it('invalidates the captured NetEase scope when an invalid QR profile clears the prior account', async() => {
     const accounts = createRepository()
-    await saveAccount(accounts, 'netease', 'old-cookie', { userId: 7, nickname: 'Old', avatarUrl: '' }, 0)
+    await saveAccount(accounts, 'netease', 'MUSIC_U=old-cookie', { userId: 7, nickname: 'Old', avatarUrl: '' }, 0)
     const invalidations = []
     const { service } = createNeteaseService({
       accounts,
       api: {
         login_qr_key: async() => ({}),
         login_qr_create: async() => ({}),
-        login_qr_check: async() => ({ body: { code: 803, message: 'accepted', cookie: 'new-cookie' } }),
+        login_qr_check: async() => ({ body: { code: 803, message: 'accepted', cookie: 'MUSIC_U=new-cookie' } }),
         login_status: async() => ({ body: { profile: null } }),
         logout: async() => ({}),
       },
       invalidateMusicUrls: async input => { invalidations.push(input); return 1 },
     })
 
+    await service.createLoginQr()
     assert.deepEqual(await service.checkLoginQr('new-key'), {
       code: 803, message: 'accepted', isLoggedIn: false, profile: null,
     })
@@ -629,15 +635,15 @@ describe('account credential cutover', () => {
 
   it('ignores a NetEase refresh response that finishes after a newer QR login', async() => {
     const accounts = createRepository()
-    await saveAccount(accounts, 'netease', 'old-cookie', { userId: 1, nickname: 'Old', avatarUrl: '' }, 0)
+    await saveAccount(accounts, 'netease', 'MUSIC_U=old-cookie', { userId: 1, nickname: 'Old', avatarUrl: '' }, 0)
     const oldResponse = deferred()
     const { service } = createNeteaseService({
       accounts,
       api: {
         login_qr_key: async() => ({}),
         login_qr_create: async() => ({}),
-        login_qr_check: async() => ({ body: { code: 803, message: 'new', cookie: 'new-cookie' } }),
-        login_status: async({ cookie }) => cookie == 'old-cookie'
+        login_qr_check: async() => ({ body: { code: 803, message: 'new', cookie: 'MUSIC_U=new-cookie' } }),
+        login_status: async({ cookie }) => cookie.MUSIC_U == 'old-cookie'
           ? await oldResponse.promise
           : ({ body: { profile: { userId: 2, nickname: 'New', avatarUrl: '' } } }),
         logout: async() => ({}),
@@ -646,17 +652,18 @@ describe('account credential cutover', () => {
 
     const refreshing = service.getAccountStatus()
     await new Promise(resolve => setImmediate(resolve))
+    await service.createLoginQr()
     await service.checkLoginQr('new-key')
     oldResponse.resolve({ body: { profile: null } })
     await refreshing
 
-    assert.equal(accounts.getCookie('netease'), 'new-cookie')
+    assert.match(accounts.getCookie('netease'), /(?:^|; )MUSIC_U=new-cookie(?:;|$)/)
     assert.deepEqual(accounts.getStatus('netease').profile, { userId: 2, nickname: 'New', avatarUrl: '' })
   })
 
   it('persists a later NetEase QR login after an older queued logout clear completes', async() => {
     const accounts = createRepository()
-    await saveAccount(accounts, 'netease', 'old-cookie', { userId: 1, nickname: 'Old', avatarUrl: '' }, 0)
+    await saveAccount(accounts, 'netease', 'MUSIC_U=old-cookie', { userId: 1, nickname: 'Old', avatarUrl: '' }, 0)
     const clearStarted = deferred()
     const clearGate = deferred()
     const qrCheckStarted = deferred()
@@ -671,7 +678,7 @@ describe('account credential cutover', () => {
       return await originalClear.apply(accounts, args)
     }
     accounts.save = async(...args) => {
-      if (args[0] == 'netease' && args[1].cookie == 'new-cookie') {
+      if (args[0] == 'netease' && /(?:^|; )MUSIC_U=new-cookie(?:;|$)/.test(args[1].cookie)) {
         saveStarted.resolve()
         await saveGate.promise
       }
@@ -693,11 +700,12 @@ describe('account credential cutover', () => {
 
     const loggingOut = service.logout()
     await clearStarted.promise
+    await service.createLoginQr()
     const checking = service.checkLoginQr('new-key')
     await qrCheckStarted.promise
     clearGate.resolve()
     await loggingOut
-    qrResponse.resolve({ body: { code: 803, message: 'new', cookie: 'new-cookie' } })
+    qrResponse.resolve({ body: { code: 803, message: 'new', cookie: 'MUSIC_U=new-cookie' } })
     const firstOutcome = await Promise.race([
       saveStarted.promise.then(() => 'save-started'),
       checking.then(result => ({ result })),
@@ -716,12 +724,12 @@ describe('account credential cutover', () => {
       profile: { userId: 2, nickname: 'New', avatarUrl: '', backgroundUrl: undefined, signature: undefined },
     })
     await checkingFinished
-    assert.equal(accounts.getCookie('netease'), 'new-cookie')
+    assert.match(accounts.getCookie('netease'), /(?:^|; )MUSIC_U=new-cookie(?:;|$)/)
   })
 
   it('clears a QR credential saved while a later NetEase logout waits for its provider', async() => {
     const accounts = createRepository()
-    await saveAccount(accounts, 'netease', 'old-cookie', { userId: 1, nickname: 'Old', avatarUrl: '' }, 0)
+    await saveAccount(accounts, 'netease', 'MUSIC_U=old-cookie', { userId: 1, nickname: 'Old', avatarUrl: '' }, 0)
     const saveStarted = deferred()
     const saveGate = deferred()
     const logoutStarted = deferred()
@@ -731,7 +739,7 @@ describe('account credential cutover', () => {
     const originalSave = accounts.save
     const originalClear = accounts.clear
     accounts.save = async(...args) => {
-      if (args[0] == 'netease' && args[1].cookie == 'new-cookie') {
+      if (args[0] == 'netease' && /(?:^|; )MUSIC_U=new-cookie(?:;|$)/.test(args[1].cookie)) {
         saveStarted.resolve()
         await saveGate.promise
       }
@@ -748,7 +756,7 @@ describe('account credential cutover', () => {
       api: {
         login_qr_key: async() => ({}),
         login_qr_create: async() => ({}),
-        login_qr_check: async() => ({ body: { code: 803, message: 'new', cookie: 'new-cookie' } }),
+        login_qr_check: async() => ({ body: { code: 803, message: 'new', cookie: 'MUSIC_U=new-cookie' } }),
         login_status: async() => ({ body: { profile: { userId: 2, nickname: 'New', avatarUrl: '' } } }),
         logout: async({ cookie }) => {
           logoutCookie = cookie
@@ -758,6 +766,7 @@ describe('account credential cutover', () => {
       },
     })
 
+    await service.createLoginQr()
     const checking = service.checkLoginQr('new-key')
     await saveStarted.promise
     const loggingOut = service.logout()
@@ -777,13 +786,13 @@ describe('account credential cutover', () => {
     clearGate.resolve()
     await logoutFinishedPromise
 
-    assert.equal(logoutCookie, 'old-cookie')
+    assert.equal(logoutCookie.MUSIC_U, 'old-cookie')
     assert.equal(accounts.getCookie('netease'), null)
   })
 
   it('does not overwrite an unrelated current NetEase credential with a QR response', async() => {
     const accounts = createRepository()
-    await saveAccount(accounts, 'netease', 'old-cookie', { userId: 1, nickname: 'Old', avatarUrl: '' }, 0)
+    await saveAccount(accounts, 'netease', 'MUSIC_U=old-cookie', { userId: 1, nickname: 'Old', avatarUrl: '' }, 0)
     const qrResponse = deferred()
     const { service } = createNeteaseService({
       accounts,
@@ -796,20 +805,21 @@ describe('account credential cutover', () => {
       },
     })
 
+    await service.createLoginQr()
     const checking = service.checkLoginQr('new-key')
     await new Promise(resolve => setImmediate(resolve))
     await accounts.save('netease', {
-      cookie: 'unrelated-cookie',
+      cookie: 'MUSIC_U=unrelated-cookie',
       profile: { userId: 3, nickname: 'Unrelated', avatarUrl: '' },
       updatedAtMs: 0,
     })
-    qrResponse.resolve({ body: { code: 803, message: 'new', cookie: 'new-cookie' } })
+    qrResponse.resolve({ body: { code: 803, message: 'new', cookie: 'MUSIC_U=new-cookie' } })
 
     assert.deepEqual(await checking, { code: 803, message: 'new', isLoggedIn: false, profile: null })
-    assert.equal(accounts.getCookie('netease'), 'unrelated-cookie')
+    assert.equal(accounts.getCookie('netease'), 'MUSIC_U=unrelated-cookie')
     assert.deepEqual(accounts.saves, [{
       provider: 'netease',
-      cookie: 'unrelated-cookie',
+      cookie: 'MUSIC_U=unrelated-cookie',
       profile: { userId: 3, nickname: 'Unrelated', avatarUrl: '' },
       updatedAtMs: 0,
     }])

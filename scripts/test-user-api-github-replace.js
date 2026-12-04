@@ -6,9 +6,9 @@ const loadTsModule = require('./test-utils/load-ts-module')
 const githubUserApi = require('../src/common/utils/githubUserApi')
 const { createPoolHarness } = require('../build-config/test-utils/playback-fallback-harness')
 
-const REPOSITORY = 'Macrohard0001/lx-ikun-music-sources'
-const VERSION = 'v260724'
-const RECOMMENDED_GROUP = 'V260720-\u63a8\u8350'
+const REPOSITORY = 'pdone/lx-music-source'
+const VERSION = 'main'
+const RECOMMENDED_GROUP = 'fish'
 const COMMIT_SHA = 'b'.repeat(40)
 
 const validScript = name => `/*\n * @name ${name}\n * @description Test source\n * @version 1.0.0\n */\n`
@@ -18,7 +18,7 @@ const makeRemote = (overrides = {}) => ({
   repository: REPOSITORY,
   version: VERSION,
   group: RECOMMENDED_GROUP,
-  path: `${VERSION}/${RECOMMENDED_GROUP}/a.js`,
+  path: `${RECOMMENDED_GROUP}/latest.js`,
   blobSha: 'a'.repeat(40),
   commitSha: COMMIT_SHA,
   ...overrides,
@@ -33,7 +33,7 @@ const makeInput = () => [
     script: validScript('Source B'),
     remote: makeRemote({
       group: 'online',
-      path: `${VERSION}/online/b.js`,
+      path: 'online/latest.js',
       blobSha: 'c'.repeat(40),
     }),
   },
@@ -491,7 +491,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
     assert.strictEqual(coldLoadAliasHarness.storeSets.length, 0)
     assert.strictEqual(coldLoadAliasHarness.getChangeEvents(), 0)
 
-    const invalidScriptPath = `${VERSION}/online/b.js`
+    const invalidScriptPath = 'online/latest.js'
     const partialHarness = createHarness()
     const partialInput = makeInput()
     partialInput[1].script = 'console.log("missing metadata header")'
@@ -541,6 +541,12 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
     await assertAtomicFailure('wrong repository', inputItems => {
       inputItems[0].remote.repository = 'someone/another-repository'
     }, { expectedDeflateCalls: 0 })
+    for (const invalidPath of ['fish/1.9.0.js', 'fish/archive/latest.js', '.github/latest.js', 'latest.js', '../latest.js']) {
+      await assertAtomicFailure(`non-source path: ${invalidPath}`, inputItems => {
+        inputItems[0].remote.path = invalidPath
+        inputItems[0].remote.group = invalidPath.split('/')[0]
+      }, { expectedDeflateCalls: 0 })
+    }
     await assertAtomicFailure('oversized script', inputItems => {
       inputItems[0].script = 'x'.repeat(githubUserApi.GITHUB_USER_API_LIMITS.maxScriptBytes + 1)
     }, { expectedDeflateCalls: 0 })
@@ -552,7 +558,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
       inputItems[1].remote.commitSha = 'd'.repeat(40)
     }, { expectedDeflateCalls: 0 })
     await assertAtomicFailure('invalid path', inputItems => {
-      inputItems[0].remote.path = `${VERSION}/${RECOMMENDED_GROUP}/not-javascript.txt`
+      inputItems[0].remote.path = `${RECOMMENDED_GROUP}/not-javascript.txt`
     }, { expectedDeflateCalls: 0 })
     await assertAtomicFailure('invalid group', inputItems => {
       inputItems[0].remote.group = 'online'
@@ -560,7 +566,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
     await assertAtomicFailure('malformed Unicode path and group', inputItems => {
       const malformedGroup = 'group-\ud800'
       inputItems[0].remote.group = malformedGroup
-      inputItems[0].remote.path = `${VERSION}/${malformedGroup}/a.js`
+      inputItems[0].remote.path = `${malformedGroup}/latest.js`
     }, { expectedDeflateCalls: 0 })
 
     const astralGroup = 'music-\ud83c\udfb5'
@@ -569,7 +575,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
       script: validScript('Astral source'),
       remote: makeRemote({
         group: astralGroup,
-        path: `${VERSION}/${astralGroup}/astral.js`,
+        path: `${astralGroup}/latest.js`,
       }),
     }]
     const astralResult = await astralHarness.userApiUtils.replaceApisFromGitHub(astralInput)
@@ -625,7 +631,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
         enumerable: true,
         get() {
           getterReads++
-          return `${VERSION}/${RECOMMENDED_GROUP}/a.js`
+          return `${RECOMMENDED_GROUP}/latest.js`
         },
       })
       inputItems[0].remote = remote
@@ -658,7 +664,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
         if (call != 1) return
         mutableInput[1].script = 'invalid after validation'
         mutableInput[1].remote.group = 'mutated'
-        mutableInput[1].remote.path = `${VERSION}/mutated/b.js`
+        mutableInput[1].remote.path = 'mutated/latest.js'
       },
     })
     mutableInput = makeInput()

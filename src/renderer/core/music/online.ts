@@ -1,7 +1,9 @@
+import { MUSIC_URL_FALLBACK_TTL_MS } from '@common/storage/cache'
 import { updateListMusics } from '@renderer/store/list/action'
 import { appSetting } from '@renderer/store/setting'
 import {
   saveLyric,
+  saveMusicUrl,
   getMusicUrl as getStoreMusicUrl,
 } from '@renderer/utils/ipc'
 import {
@@ -39,7 +41,17 @@ export const getPrimaryMusicUrl = async({ musicInfo, quality, isRefresh, allowTo
     isRefresh,
     allowToggleSource,
     cacheKey,
-  }).then(({ url, quality: resolvedQuality, musicInfo: resolvedMusicInfo }) => {
+  }).then(({ url, quality: resolvedQuality, musicInfo: resolvedMusicInfo, isFromCache, cacheKey: resolvedCacheKey, expiresAtMs }) => {
+    if (!isFromCache && resolvedCacheKey != null) {
+      const effectiveExpiresAtMs = typeof expiresAtMs == 'number' && Number.isSafeInteger(expiresAtMs) && expiresAtMs >= 0
+        ? expiresAtMs
+        : Date.now() + MUSIC_URL_FALLBACK_TTL_MS
+      void saveMusicUrl(resolvedCacheKey, {
+        url,
+        reportedQuality: resolvedQuality,
+        expiresAtMs: effectiveExpiresAtMs,
+      }, effectiveExpiresAtMs).catch(() => {})
+    }
     return { url, quality: resolvedQuality, musicInfo: resolvedMusicInfo }
   })
 }

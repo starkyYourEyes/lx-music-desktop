@@ -1,27 +1,23 @@
 <template>
   <div :class="$style.main">
-    <div class="scroll" :class="$style.toc">
-      <ul :class="$style.tocList" role="toolbar">
-        <li v-for="h2 in tocList" :key="h2.id" :class="$style.tocListItem" role="presentation">
-          <h2
-            :class="[$style.tocH2, {[$style.active]: avtiveComponentName == h2.id }]"
-            role="tab" tabindex="0" :aria-selected="avtiveComponentName == h2.id"
-            :aria-label="h2.title" ignore-tip @click="toggleTab(h2.id)" @keydown.enter="toggleTab(h2.id)" @keydown.space.prevent="toggleTab(h2.id)"
-          >
-            <transition name="list-active">
-              <svg-icon v-if="avtiveComponentName == h2.id" name="angle-right-solid" :class="$style.activeIcon" />
-            </transition>
-            {{ h2.title }}
-          </h2>
-          <!-- <ul v-if="h2.children.length" :class="$style.tocList">
-            <li v-for="h3 in h2.children" :key="h3.id" :class="$style.tocSubListItem">
-              <h3 :class="[$style.tocH3, toc.activeId == h3.id ? $style.active : null]" :aria-label="h3.title">
-                <a :href="'#' + h3.id" @click.stop="toc.activeId = h3.id">{{ h3.title }}</a>
-              </h3>
-            </li>
-          </ul> -->
-        </li>
-      </ul>
+    <div class="scroll" :class="[$style.toc, { [$style.scrollbarVisible]: isTocScrolling }]" @scroll.passive="handleTocScroll">
+      <div v-for="group in tocGroups" :key="group.id" :class="[$style.tocGroup, { [$style.tocGroupPlain]: !group.title }]">
+        <h3 v-if="group.title" :class="$style.tocGroupTitle">{{ group.title }}</h3>
+        <ul :class="$style.tocList" role="toolbar" :aria-label="group.title || undefined">
+          <li v-for="item in group.items" :key="item.id" :class="$style.tocListItem" role="presentation">
+            <h2
+              :class="[$style.tocH2, {[$style.active]: avtiveComponentName == item.id }]"
+              role="tab" tabindex="0" :aria-selected="avtiveComponentName == item.id"
+              :aria-label="item.title" ignore-tip @click="toggleTab(item.id)" @keydown.enter="toggleTab(item.id)" @keydown.space.prevent="toggleTab(item.id)"
+            >
+              <transition name="list-active">
+                <svg-icon v-if="avtiveComponentName == item.id" name="angle-right-solid" :class="$style.activeIcon" />
+              </transition>
+              {{ item.title }}
+            </h2>
+          </li>
+        </ul>
+      </div>
     </div>
     <div ref="dom_content_ref" class="scroll" :class="$style.setting">
       <dl>
@@ -44,28 +40,37 @@
 </template>
 
 <script>
-import { ref, computed, nextTick, watch, defineAsyncComponent } from '@common/utils/vueTools'
+import { ref, computed, nextTick, watch, defineAsyncComponent, onBeforeUnmount } from '@common/utils/vueTools'
 // import { currentStting } from './setting'
 import { useI18n } from '@renderer/plugins/i18n'
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from '@common/utils/vueRouter'
 import { requestPerformanceLeave } from '@renderer/store/performance'
 
-const SettingBasic = defineAsyncComponent(async() => import('./components/SettingBasic.vue'))
+const SettingGeneral = defineAsyncComponent(async() => import('./components/SettingGeneral.vue'))
+const SettingAppearance = defineAsyncComponent(async() => import('./components/SettingAppearance.vue'))
+const SettingSource = defineAsyncComponent(async() => import('./components/SettingSource.vue'))
 const SettingPlay = defineAsyncComponent(async() => import('./components/SettingPlay.vue'))
-const SettingPlayDetail = defineAsyncComponent(async() => import('./components/SettingPlayDetail.vue'))
-const SettingDesktopLyric = defineAsyncComponent(async() => import('./components/SettingDesktopLyric.vue'))
+const SettingLyric = defineAsyncComponent(async() => import('./components/SettingLyric.vue'))
 const SettingRecommend = defineAsyncComponent(async() => import('./components/SettingRecommend.vue'))
 const SettingList = defineAsyncComponent(async() => import('./components/SettingList.vue'))
 const SettingLocalMusic = defineAsyncComponent(async() => import('./components/SettingLocalMusic.vue'))
 const SettingDownload = defineAsyncComponent(async() => import('./components/SettingDownload.vue'))
 const SettingSync = defineAsyncComponent(async() => import('./components/SettingSync/index.vue'))
-const SettingOpenAPI = defineAsyncComponent(async() => import('./components/SettingOpenAPI.vue'))
 const SettingHotKey = defineAsyncComponent(async() => import('./components/SettingHotKey.vue'))
 const SettingNetwork = defineAsyncComponent(async() => import('./components/SettingNetwork.vue'))
 const SettingBackup = defineAsyncComponent(async() => import('./components/SettingBackup.vue'))
-const SettingOther = defineAsyncComponent(async() => import('./components/SettingOther.vue'))
+const SettingStorage = defineAsyncComponent(async() => import('./components/SettingStorage.vue'))
 const SettingListeningTime = defineAsyncComponent(async() => import('./components/SettingListeningTime.vue'))
 const SettingAbout = defineAsyncComponent(async() => import('./components/SettingAbout.vue'))
+
+// Pages merged into others by the settings regroup keep working as deep links.
+const SETTING_PAGE_ALIASES = {
+  SettingBasic: 'SettingAppearance',
+  SettingOther: 'SettingStorage',
+  SettingPlayDetail: 'SettingLyric',
+  SettingDesktopLyric: 'SettingLyric',
+  SettingOpenAPI: 'SettingNetwork',
+}
 
 const SettingPerformance = defineAsyncComponent(async() => import('./components/SettingPerformance.vue'))
 
@@ -73,20 +78,20 @@ export default {
   name: 'Setting',
   components: {
     SettingPerformance,
-    SettingBasic,
+    SettingGeneral,
+    SettingAppearance,
+    SettingSource,
     SettingPlay,
-    SettingPlayDetail,
-    SettingDesktopLyric,
+    SettingLyric,
     SettingRecommend,
     SettingList,
     SettingLocalMusic,
     SettingDownload,
     SettingSync,
-    SettingOpenAPI,
     SettingHotKey,
     SettingNetwork,
     SettingBackup,
-    SettingOther,
+    SettingStorage,
     SettingListeningTime,
     SettingAbout,
   },
@@ -96,31 +101,75 @@ export default {
     const router = useRouter()
 
     const dom_content_ref = ref(null)
-
-    const tocList = computed(() => {
-      return [
-        { id: 'SettingBasic', title: t('setting__basic') },
-        { id: 'SettingPerformance', title: t('setting__performance') },
-        { id: 'SettingPlay', title: t('setting__play') },
-        { id: 'SettingPlayDetail', title: t('setting__play_detail') },
-        { id: 'SettingDesktopLyric', title: t('setting__desktop_lyric') },
-        { id: 'SettingRecommend', title: t('setting__recommend') },
-        { id: 'SettingList', title: t('setting__list') },
-        { id: 'SettingLocalMusic', title: t('setting__local_music_webdav') },
-        { id: 'SettingDownload', title: t('setting__download') },
-        { id: 'SettingHotKey', title: t('setting__hot_key') },
-        { id: 'SettingSync', title: t('setting__sync') },
-        { id: 'SettingOpenAPI', title: t('setting__open_api') },
-        { id: 'SettingNetwork', title: t('setting__network') },
-        { id: 'SettingBackup', title: t('setting__backup') },
-        { id: 'SettingOther', title: t('setting__other') },
-        { id: 'SettingListeningTime', title: '听歌时间' },
-        { id: 'SettingAbout', title: t('setting__about') },
-      ]
+    const isTocScrolling = ref(false)
+    let tocScrollTimeout
+    const handleTocScroll = () => {
+      isTocScrolling.value = true
+      clearTimeout(tocScrollTimeout)
+      tocScrollTimeout = setTimeout(() => {
+        isTocScrolling.value = false
+      }, 3000)
+    }
+    onBeforeUnmount(() => {
+      clearTimeout(tocScrollTimeout)
     })
 
+    const tocGroups = computed(() => {
+      return [
+        {
+          id: 'common',
+          title: t('setting__group_common'),
+          items: [
+            { id: 'SettingGeneral', title: t('setting__general') },
+            { id: 'SettingAppearance', title: t('setting__appearance') },
+            { id: 'SettingPlay', title: t('setting__play') },
+            { id: 'SettingLyric', title: t('setting__lyric') },
+          ],
+        },
+        {
+          id: 'content',
+          title: t('setting__group_content'),
+          items: [
+            { id: 'SettingSource', title: t('setting__source') },
+            { id: 'SettingList', title: t('setting__list_and_search') },
+            { id: 'SettingRecommend', title: t('setting__recommend') },
+            { id: 'SettingLocalMusic', title: t('setting__local_music_webdav') },
+            { id: 'SettingDownload', title: t('setting__download') },
+          ],
+        },
+        {
+          id: 'connect',
+          title: t('setting__group_connect'),
+          items: [
+            { id: 'SettingHotKey', title: t('setting__hot_key') },
+            { id: 'SettingSync', title: t('setting__sync') },
+            { id: 'SettingNetwork', title: t('setting__network_and_open_api') },
+          ],
+        },
+        {
+          id: 'system',
+          title: t('setting__group_system'),
+          items: [
+            { id: 'SettingPerformance', title: t('setting__performance') },
+            { id: 'SettingStorage', title: t('setting__storage') },
+            { id: 'SettingBackup', title: t('setting__backup') },
+          ],
+        },
+        {
+          id: 'misc',
+          title: '',
+          items: [
+            { id: 'SettingListeningTime', title: t('setting__listening_time') },
+            { id: 'SettingAbout', title: t('setting__about') },
+          ],
+        },
+      ]
+    })
+    const tocList = computed(() => tocGroups.value.flatMap(group => group.items.map(item => ({ ...item, group: group.id }))))
+
     const getRouteComponentName = () => {
-      const name = Array.isArray(route.query.name) ? route.query.name[0] : route.query.name
+      let name = Array.isArray(route.query.name) ? route.query.name[0] : route.query.name
+      if (name && Object.hasOwn(SETTING_PAGE_ALIASES, name)) name = SETTING_PAGE_ALIASES[name]
       return name && tocList.value.some(t => t.id == name) ? name : null
     }
 
@@ -152,9 +201,12 @@ export default {
     })
 
     return {
+      tocGroups,
       tocList,
       avtiveComponentName,
       dom_content_ref,
+      isTocScrolling,
+      handleTocScroll,
       toggleTab,
     }
   },
@@ -209,6 +261,45 @@ export default {
 .toc {
   flex: 0 0 16%;
   overflow-y: scroll;
+  padding-bottom: 10px;
+
+  &:global(.scroll) {
+    &::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+
+    &::-webkit-scrollbar-thumb,
+    &::-webkit-scrollbar-thumb:hover {
+      background-color: transparent;
+      transition: none;
+    }
+
+    &.scrollbarVisible::-webkit-scrollbar-thumb {
+      background-color: rgba(128, 128, 128, .32);
+    }
+
+    &.scrollbarVisible::-webkit-scrollbar-thumb:hover {
+      background-color: rgba(128, 128, 128, .48);
+    }
+  }
+}
+.tocGroup {
+  + .tocGroup {
+    margin-top: 14px;
+  }
+}
+.tocGroupPlain {
+  border-top: var(--color-list-header-border-bottom);
+  padding-top: 8px;
+}
+.tocGroupTitle {
+  padding: 0 10px 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: normal;
+  color: var(--color-font-label);
+  .mixin-ellipsis-1();
 }
 .tocH2 {
   line-height: 1.5;
@@ -287,6 +378,17 @@ export default {
         border-radius: 999px;
         background: linear-gradient(180deg, var(--color-primary), var(--color-primary-light-300));
       }
+
+      &.section-title {
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--color-font-label);
+        margin: 26px 0 10px;
+
+        &::before {
+          display: none;
+        }
+      }
     }
 
     dd {
@@ -305,10 +407,31 @@ export default {
         background: var(--color-surface-background-hover);
       }
 
-      > div {
+      &:not(.setting-group) > div {
         padding: 0;
       }
 
+      &.setting-group {
+        padding: 4px 0;
+
+        > h3 {
+          margin: 0;
+          padding: 18px 24px 6px;
+        }
+      }
+    }
+    // A path shown below its row: one line, ellipsised, still clickable.
+    .setting-path {
+      display: block;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--color-font-label);
+      font-size: 13px;
+    }
+    .setting-block {
+      padding: 12px 24px;
     }
     h3 {
       color: var(--color-font);

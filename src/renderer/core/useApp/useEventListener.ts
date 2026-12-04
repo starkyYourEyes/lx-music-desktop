@@ -1,6 +1,7 @@
 import { getFontSizeWithScreen } from '@renderer/utils'
 import {
   minWindow,
+  onAudioCacheEntryCompleted,
   onFocus,
   onStorageCacheGeneration,
   onSettingChanged,
@@ -12,6 +13,7 @@ import {
   showHideWindowToggle,
 } from '@renderer/utils/ipc'
 import { adoptCacheGeneration } from '@renderer/core/music/utils'
+import { handleAudioCacheEntryCompleted } from '@renderer/core/music/audioCacheArchive'
 import {
   isFullscreen,
   themeId,
@@ -118,6 +120,10 @@ export default () => {
     adoptCacheGeneration(generation)
   })
 
+  const rAudioCacheCompleted = onAudioCacheEntryCompleted(({ params }) => {
+    void handleAudioCacheEntryCompleted(params).catch(() => {})
+  })
+
   const rThemeChange = onThemeChange(({ params: setting }) => {
     // console.log(setting)
     if (themeShouldUseDarkColors.value == setting.shouldUseDarkColors) {
@@ -159,6 +165,7 @@ export default () => {
     rSetConfig()
     rFocus()
     rCacheGeneration()
+    rAudioCacheCompleted()
     rThemeChange()
     rTrayMenuNavigate()
   })

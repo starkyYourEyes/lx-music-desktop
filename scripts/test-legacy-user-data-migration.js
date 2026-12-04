@@ -12,6 +12,14 @@ const {
   preparePortableUserDataPaths,
 } = require('../src/main/migration/legacyUserData')
 
+// Portable discovery is Windows-only; use native paths for real filesystem
+// fixtures on other hosts while retaining the production directory validation.
+const preparePortableFixturePaths = process.platform == 'win32'
+  ? preparePortableUserDataPaths
+  : loadTsModule(path.join(__dirname, '../src/main/migration/legacyUserData.js'), {
+    'node:path': { ...path, win32: path },
+  }).preparePortableUserDataPaths
+
 const fixtureByPath = new Map()
 const makeRoot = () => {
   const fixture = createTestStorageRoot('legacy-user-data')
@@ -127,8 +135,8 @@ const runMainStartup = async({ appDataPath, materializeApplicationData, mutateLe
       applicationLoaded = true
       await materializeApplicationData?.({ currentPath, paths })
     }, {
-      platform: 'win32',
-      env: { LOCALAPPDATA: localAppData },
+      platform: process.platform,
+      env: { LOCALAPPDATA: localAppData, XDG_CACHE_HOME: localAppData },
     })
   } finally {
     fs.open = originalOpen
@@ -660,7 +668,7 @@ test('creates a direct portable root from the wrapper directory on first launch'
   t.after(() => cleanupRoot(launcherRoot))
   const extractedExecutable = path.join(launcherRoot, 'nsis-temp', 'app.exe')
 
-  const result = preparePortableUserDataPaths({
+  const result = preparePortableFixturePaths({
     platform: 'win32',
     executablePath: extractedExecutable,
     portableExecutableDir: launcherRoot,
@@ -697,7 +705,7 @@ test('rejects linked launcher roots and portable children', t => {
   fs.mkdirSync(linkedLauncherTarget)
   if (!createDirectoryLink(t, linkedLauncherTarget, linkedLauncher)) return
 
-  assert.throws(() => preparePortableUserDataPaths({
+  assert.throws(() => preparePortableFixturePaths({
     platform: 'win32',
     executablePath: path.join(launcherRoot, 'nsis-temp', 'app.exe'),
     portableExecutableDir: linkedLauncher,
@@ -707,7 +715,7 @@ test('rejects linked launcher roots and portable children', t => {
   fs.mkdirSync(linkedPortableTarget)
   if (!createDirectoryLink(t, linkedPortableTarget, path.join(launcherRoot, 'portable'))) return
 
-  assert.throws(() => preparePortableUserDataPaths({
+  assert.throws(() => preparePortableFixturePaths({
     platform: 'win32',
     executablePath: path.join(launcherRoot, 'nsis-temp', 'app.exe'),
     portableExecutableDir: launcherRoot,
@@ -734,7 +742,10 @@ test('startup migrates legacy data before Electron materializes the default user
   })
 
   const migratedConfigPath = path.join(currentPath, 'LxDatas', 'config.json')
-  const electronUserDataPath = path.join(appDataPath, 'local', 'starky-lx-music-desktop', 'runtime', 'electron-user-data')
+  const runtimePath = process.platform == 'win32'
+    ? path.join(appDataPath, 'local', 'starky-lx-music-desktop', 'runtime')
+    : path.join(appDataPath, 'starky-lx-music-desktop-runtime')
+  const electronUserDataPath = path.join(runtimePath, 'electron-user-data')
   assert.equal(applicationLoaded, true)
   assert.equal(singleInstanceLockRequestCount, 1)
   assert.equal(fs.existsSync(migratedConfigPath), true, 'legacy config must exist before the Electron lock creates userData')

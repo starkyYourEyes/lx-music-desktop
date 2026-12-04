@@ -19,12 +19,12 @@
             </template>
             <template #default="{ item, index }">
               <div
-                class="list-item" :class="[{ selected: rightClickSelectedIndex == index }, { active: selectedList.includes(item) }]"
+                class="list-item" :class="[{ selected: rightClickSelectedIndex == index }, { active: selectedList.includes(item) }, { [$style.locatingCurrent]: locatingCurrentIndex == index }]"
                 @click="handleListItemClick($event, index)" @contextmenu="handleListItemRightClick($event, index)"
               >
                 <div class="list-item-cell no-select num" style="flex: 0 0 5%;" @click.stop>
                   <transition name="play-active">
-                    <div v-if="isCurrentPlayingRow(item, index)" :class="$style.playIcon">
+                    <div v-if="isCurrentPlayingRow(item)" :class="$style.playIcon">
                       <svg-icon name="headphones" :class="$style.headphoneIcon" />
                     </div>
                     <div v-else class="num">{{ index + 1 }}</div>
@@ -64,12 +64,12 @@
             </template>
             <template #default="{ item, index }">
               <div
-                class="list-item" :class="[{ selected: rightClickSelectedIndex == index }, { active: selectedList.includes(item) }]"
+                class="list-item" :class="[{ selected: rightClickSelectedIndex == index }, { active: selectedList.includes(item) }, { [$style.locatingCurrent]: locatingCurrentIndex == index }]"
                 @click="handleListItemClick($event, index)" @contextmenu="handleListItemRightClick($event, index)"
               >
                 <div class="list-item-cell no-select num" style="flex: 0 0 5%;" @click.stop>
                   <transition name="play-active">
-                    <div v-if="isCurrentPlayingRow(item, index)" :class="$style.playIcon">
+                    <div v-if="isCurrentPlayingRow(item)" :class="$style.playIcon">
                       <svg-icon name="headphones" :class="$style.headphoneIcon" />
                     </div>
                     <div v-else class="num">{{ index + 1 }}</div>
@@ -104,6 +104,21 @@
         </transition>
       </div>
     </div>
+    <transition name="play-active">
+      <button
+        v-if="canLocateCurrent || isLocatingCurrent"
+        type="button"
+        :class="$style.locateCurrentBtn"
+        :aria-label="$t('list__locate_current')"
+        :title="$t('list__locate_current')"
+        :disabled="isLocatingCurrent"
+        @click="handleLocateCurrent"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <use xlink:href="#icon-fm-focus" />
+        </svg>
+      </button>
+    </transition>
     <!-- </transition> -->
     <!-- <material-flow-btn :show="isShowEditBtn && assertApiSupport(source)" :remove-btn="false" @btn-click="handleFlowBtnClick" /> -->
     <!-- <common-download-modal v-model:show="isShowDownload" :music-info="selectedDownloadMusicInfo" teleport="#view" />
@@ -123,20 +138,12 @@ import { computed, ref } from '@common/utils/vueTools'
 import useList from './useList'
 import useMenu from './useMenu'
 import usePlay from './usePlay'
+import useLocateCurrent from './useLocateCurrent'
 import useMusicDownload from './useMusicDownload'
 import useMusicAdd from './useMusicAdd'
 import useMusicActions from './useMusicActions'
 import { appSetting } from '@renderer/store/setting'
-import { playInfo, playMusicInfo } from '@renderer/store/player/state'
-import { tempListMeta } from '@renderer/store/list/state'
-import { LIST_IDS } from '@common/constants'
 import OnlineListHeader from './Header.vue'
-
-const createMusicIdentity = musicInfo => {
-  if (!musicInfo) return ''
-  const targetMusicInfo = 'progress' in musicInfo ? musicInfo.metadata.musicInfo : musicInfo
-  return `${targetMusicInfo.source}:${targetMusicInfo.id}`
-}
 
 export default {
   name: 'MaterialOnlineList',
@@ -182,9 +189,17 @@ export default {
       type: Boolean,
       default: false,
     },
+    confirmListPlay: {
+      type: Boolean,
+      default: false,
+    },
     listContextId: {
       type: String,
       default: '',
+    },
+    loadPageForLocate: {
+      type: Function,
+      default: undefined,
     },
     localMusicUpload: {
       type: Boolean,
@@ -198,12 +213,6 @@ export default {
     const dom_listContent = ref(null)
     const listRef = ref(null)
     const virtualList = computed(() => props.noItem ? [] : props.list)
-    const currentMusicIdentity = computed(() => createMusicIdentity(playMusicInfo.musicInfo))
-    const isCurrentTempList = computed(() => {
-      return playInfo.playerListId == LIST_IDS.TEMP &&
-        !!props.listContextId &&
-        tempListMeta.id == props.listContextId
-    })
 
     const {
       selectedList,
@@ -212,6 +221,14 @@ export default {
       handleSelectData,
       removeAllSelect,
     } = useList({ props, listRef })
+
+    const {
+      canLocateCurrent,
+      isLocatingCurrent,
+      locatingCurrentIndex,
+      handleLocateCurrent,
+      isCurrentPlayingRow,
+    } = useLocateCurrent({ props, listRef, listItemHeight })
 
     const {
       handlePlayMusic,
@@ -280,7 +297,7 @@ export default {
     const handleListItemClick = (event, index) => {
       if (rightClickSelectedIndex.value > -1) return
       handleSelectData(index)
-      doubleClickPlay(index)
+      void doubleClickPlay(index)
     }
     const handleListItemRightClick = (event, index) => {
       rightClickSelectedIndex.value = index
@@ -323,11 +340,6 @@ export default {
     const scrollToTop = () => {
       listRef.value.scrollTo(0, true)
     }
-    const isCurrentPlayingRow = (musicInfo, index) => {
-      if (isCurrentTempList.value && playInfo.playerPlayIndex === index) return true
-      if (!currentMusicIdentity.value) return false
-      return createMusicIdentity(musicInfo) == currentMusicIdentity.value
-    }
 
     return {
       listItemHeight,
@@ -362,6 +374,10 @@ export default {
       scrollToTop,
       actionButtonsVisible,
       isCurrentPlayingRow,
+      canLocateCurrent,
+      isLocatingCurrent,
+      locatingCurrentIndex,
+      handleLocateCurrent,
     }
   },
 }
@@ -401,6 +417,60 @@ export default {
   padding: 15px 0;
   // left: 50%;
   // transform: translateX(-50%);
+}
+.locatingCurrent {
+  background-color: var(--color-secondary-bg-for-transparent, var(--color-primary-background-hover)) !important;
+  animation: locate-current-pulse 1.6s ease both;
+}
+.locateCurrentBtn {
+  position: absolute;
+  right: 26px;
+  bottom: 24px;
+  z-index: 2;
+  width: 42px;
+  height: 42px;
+  border: none;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-button-font);
+  background-color: var(--color-button-background);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .18), inset 0 0 0 1px rgba(255, 255, 255, .12);
+  cursor: pointer;
+  transition: transform .2s ease, background-color .2s ease;
+
+  svg {
+    width: 22px;
+    height: 22px;
+    opacity: .9;
+  }
+
+  &:hover {
+    transform: translateY(-1px);
+    background-color: var(--color-button-background-hover);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 3px;
+  }
+  &:active {
+    transform: translateY(0);
+    background-color: var(--color-button-background-active);
+  }
+  &:disabled {
+    opacity: .5;
+    cursor: default;
+  }
+}
+
+@keyframes locate-current-pulse {
+  0%, 100% {
+    box-shadow: inset 0 0 0 1px transparent;
+  }
+  28% {
+    box-shadow: inset 0 0 0 1px var(--color-primary-light-100-alpha-700), 0 0 18px var(--color-primary-alpha-600);
+  }
 }
 .noitem {
   position: absolute;

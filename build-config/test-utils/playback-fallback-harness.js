@@ -711,6 +711,7 @@ const createAdapterHarness = (options = {}) => {
   )
   const adapter = module.createPlaybackSourceAdapter({
     isCustomApi: apiId => /^user_api/.test(apiId) || ['a'].includes(apiId),
+    canCacheMusicUrl: options.canCacheMusicUrl,
     ensureUserApi: options.ensure ?? (async apiId => ({
       ok: true,
       value: { apiId, status: true, apiInfo: { id: apiId, sources: {} } },
@@ -837,7 +838,7 @@ const createPrimaryCapabilityHarness = (options) => {
     ensureWaiters.get(`${apiId}:${count}`)?.resolve()
   }
   const controller = module.createPrimarySourceCapabilityController({
-    getPrimaryId: () => primary,
+    getPrimaryId: source => options.platformSources?.[source] || primary,
     isInstalledCustom: apiId => customIds.has(apiId),
     isCustomRegistryLoaded: () => options.customRegistryLoaded ?? true,
     getBuiltinCapabilities: apiId => options.builtinCapabilities?.[apiId],
@@ -978,7 +979,10 @@ const createColdPrimaryMusicEntryHarness = () => {
       '@renderer/store/setting': { appSetting: { 'player.isS2t': false } },
       '@renderer/utils': { langS2T: async value => value, toNewMusicInfo: value => value, toOldMusicInfo: value => value },
       '@renderer/utils/message': { requestMsg: {} },
-      '@renderer/utils/musicSdk/api-source': { apis: () => compatibilityApi },
+      '@renderer/utils/musicSdk/api-source': {
+        apis: () => compatibilityApi,
+        isPersistentMusicUrlApi: loadTsModule(path.join(__dirname, '../../src/renderer/utils/musicSdk/api-source-info.ts')).isPersistentMusicUrlApi,
+      },
       './playback/candidates': candidateModule,
       './playback/cache': { playbackUrlCache: { adoptCacheGeneration() {} } },
     })
@@ -1198,6 +1202,7 @@ const createResolveSessionHarness = (options, musicInfo, candidateProvider) => {
     read: options.cacheRead,
     save: options.cacheCommit,
     remove: options.cacheDelete,
+    now: () => clock.now(),
   })
   const observedCache = {
     ...cache,
@@ -1224,6 +1229,8 @@ const createResolveSessionHarness = (options, musicInfo, candidateProvider) => {
     createId: () => `playback-${++id}`,
     diagnostics: { record: value => diagnostics.push(value) },
     reportPersistenceFailure,
+    ...(options.audioStreamCache ? { audioStreamCache: options.audioStreamCache } : {}),
+    ...(options.findOfflineFallback ? { findOfflineFallback: options.findOfflineFallback } : {}),
   })
 
   return {
@@ -1378,9 +1385,19 @@ const createMusicFacadeHarness = (options = {}) => {
           'common.apiSource': primary,
           'common.apiFallbackSources': [...fallbacks],
           'player.playQuality': requestedQuality,
+          'player.audioCache.enable': options.audioCacheEnabled ?? true,
         },
       },
+      '@renderer/store/download/state': { downloadList: options.downloadList ?? [] },
       '@renderer/store/download/utils': { buildSavePath: () => 'D:\\downloads' },
+      '@renderer/utils/ipc': {
+        lookupAudioCacheComplete: async() => null,
+        findBestAudioCacheComplete: async() => null,
+        registerAudioCacheStream: async() => null,
+        confirmAudioCacheStream: async() => {},
+        abortAudioCacheStream: async() => {},
+        deleteAudioCacheEntry: async() => {},
+      },
       '@renderer/plugins/player': { clearResourceIf() {} },
       '@renderer/utils/music': {
         getDownloadFilePath: async() => options.downloadedFileExists === false
@@ -1402,6 +1419,8 @@ const createMusicFacadeHarness = (options = {}) => {
       },
       './session': sessionModule,
       './sourceAdapter': { playbackSourceAdapter: adapter },
+      './audioCacheScope': { createAudioCacheWritePolicy: () => async() => true },
+      '@renderer/store/list/listManage/rendererListManage': { getMusicExistListIds: async() => [] },
     },
   )
   global.window = originalWindow
@@ -1440,9 +1459,12 @@ const createMusicFacadeHarness = (options = {}) => {
     ),
   })
   const facade = playbackModule.createPlaybackMusicFacade({
-    getDownloadFilePath: async() => options.downloadedFileExists === false
-      ? null
-      : 'D:\\downloads\\song.mp3',
+    getDownloadFilePath: async(item, savePath) => {
+      if (options.resolveDownloadFilePath) return options.resolveDownloadFilePath(item, savePath)
+      return options.downloadedFileExists === false
+        ? null
+        : 'D:\\downloads\\song.mp3'
+    },
     buildSavePath: () => 'D:\\downloads',
     getLocalFilePath: async() => 'D:\\music\\song.mp3',
     encodePath: value => `encoded:${value}`,
@@ -1450,6 +1472,11 @@ const createMusicFacadeHarness = (options = {}) => {
       webdavCalls++
       return 'https://dav.test/song.mp3'
     },
+    getDownloadList: () => options.downloadList ?? [],
+    getRequestedQuality: () => sessionSettings.requestedQuality,
+    isAudioCacheEnabled: () => options.audioCacheEnabled ?? true,
+    ...(options.lookupAudioCacheComplete ? { lookupAudioCacheComplete: options.lookupAudioCacheComplete } : {}),
+    ...(options.deleteAudioCacheEntry ? { deleteAudioCacheEntry: options.deleteAudioCacheEntry } : {}),
     ...sessionFactories,
   })
 
@@ -2148,7 +2175,16 @@ const loadPlayerIntegrationFactories = () => {
           'common.apiFallbackSources': ['fallback'],
         },
       },
+      '@renderer/store/download/state': { downloadList: [] },
       '@renderer/store/download/utils': { buildSavePath: () => '' },
+      '@renderer/utils/ipc': {
+        lookupAudioCacheComplete: async() => null,
+        findBestAudioCacheComplete: async() => null,
+        registerAudioCacheStream: async() => null,
+        confirmAudioCacheStream: async() => {},
+        abortAudioCacheStream: async() => {},
+        deleteAudioCacheEntry: async() => {},
+      },
       '@renderer/plugins/player': { clearResourceIf: noop },
       '@renderer/utils/music': {
         getDownloadFilePath: async() => null,
@@ -2166,6 +2202,8 @@ const loadPlayerIntegrationFactories = () => {
       },
       './session': sessionModule,
       './sourceAdapter': { playbackSourceAdapter: playbackAdapter },
+      './audioCacheScope': { createAudioCacheWritePolicy: () => async() => true },
+      '@renderer/store/list/listManage/rendererListManage': { getMusicExistListIds: async() => [] },
     })
   } finally {
     global.window = originalWindow
@@ -3419,7 +3457,7 @@ const createIntegrationHarness = (options = {}) => {
   }
 }
 
-const createCacheHarness = ({ rows = new Map(), read, save, remove } = {}) => {
+const createCacheHarness = ({ rows = new Map(), read, save, remove, now } = {}) => {
   const path = require('node:path')
   const loadTsModule = require('../../scripts/test-utils/load-ts-module')
   const durableRows = rows
@@ -3440,12 +3478,12 @@ const createCacheHarness = ({ rows = new Map(), read, save, remove } = {}) => {
   )
   const cache = cacheModule.createPlaybackUrlCache({
     read: async key => read ? read(key) : durableRows.get(musicUrlKeyLabel(key)) ?? null,
-    save: async(key, value) => {
+    save: async(key, value, providerExpiresAtMs) => {
       const label = musicUrlKeyLabel(key)
-      saveCalls.push({ key: structuredClone(key), value: structuredClone(value) })
+      saveCalls.push({ key: structuredClone(key), value: structuredClone(value), providerExpiresAtMs })
       persistenceMutations.push(`save:${label}:${value.url}`)
       try {
-        if (save) return await save(key, value)
+        if (save) return await save(key, value, providerExpiresAtMs)
         durableRows.set(label, value)
       } catch (error) {
         persistenceErrors.push(error)
@@ -3465,6 +3503,7 @@ const createCacheHarness = ({ rows = new Map(), read, save, remove } = {}) => {
       }
     },
     memory: memoryRows,
+    ...(now ? { now } : {}),
   })
 
   const legacyCacheApi = cache.lookup.length >= 2

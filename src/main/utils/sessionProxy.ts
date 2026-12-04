@@ -11,6 +11,7 @@ export const configureSessionProxy = async(
     await targetSession.setProxy({
       mode: 'fixed_servers',
       proxyRules: `http://${proxy.host}:${proxy.port}`,
+      proxyBypassRules: '<local>',
     })
     return
   }

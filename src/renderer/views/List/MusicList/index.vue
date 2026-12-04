@@ -27,7 +27,13 @@
                   <svg-icon name="pencil-outline" />
                 </button>
               </div>
-              <p v-if="createdTime" :class="$style.profileMeta">{{ createdTime }}{{ $t('list_profile__created_at') }}</p>
+              <p :class="$style.profileMeta">
+                <span>{{ $t('list_profile__song_count', { count: list.length }) }}</span>
+                <template v-if="createdTime">
+                  <span aria-hidden="true"> · </span>
+                  <span>{{ createdTime }}{{ $t('list_profile__created_at') }}</span>
+                </template>
+              </p>
               <p :class="$style.profileDesc">{{ listProfile.description || '' }}</p>
               <button type="button" :class="$style.playAllBtn" :disabled="!list.length" @click="handlePlayAll">
                 <svg-icon name="play-outline" />

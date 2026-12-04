@@ -6,7 +6,7 @@ import {
   init,
 } from './db'
 import { exposeWorker } from '../utils/worker'
-import { list, lyric, musicUrlCache, otherSourceCache, download, dislike_list, account_profile, app_state, playback, phase3, phase4, cacheLifecycle } from './modules/index'
+import { list, lyric, musicUrlCache, otherSourceCache, audioCache, download, dislike_list, account_profile, app_state, playback, phase3, phase4, cacheLifecycle } from './modules/index'
 import type { CachePhase4Result, CachePhasePrerequisiteV1 } from '../../../common/storage/cachePhase'
 import { closeCacheDatabase } from './cacheDb'
 
@@ -36,13 +36,14 @@ const common = {
   getDatabaseHealth,
 }
 
-exposeWorker(Object.assign(common, list, lyric, musicUrlCache, otherSourceCache, download, dislike_list, account_profile, app_state, playback, phase3, phase4, cacheLifecycle))
+exposeWorker(Object.assign(common, list, lyric, musicUrlCache, otherSourceCache, audioCache, download, dislike_list, account_profile, app_state, playback, phase3, phase4, cacheLifecycle))
 
 export type workerDBSeriveTypes = typeof common
   & typeof list
   & typeof lyric
   & typeof musicUrlCache
   & typeof otherSourceCache
+  & typeof audioCache
   & typeof download
   & typeof dislike_list
   & typeof account_profile

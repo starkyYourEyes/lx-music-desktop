@@ -1,20 +1,17 @@
 <template lang="pug">
 dt#backup {{ $t('setting__backup') }}
-dd
-  h3#backup_part {{ $t('setting__backup_part') }}
-  div
+SettingGroup(:title="$t('setting__backup_part')" title-id="backup_part")
+  .setting-block
     base-btn.btn.gap-left(min @click="handleImportPlayList") {{ $t('setting__backup_part_import_list') }}
     base-btn.btn.gap-left(min @click="handleExportPlayList") {{ $t('setting__backup_part_export_list') }}
     base-btn.btn.gap-left(min @click="handleImportSetting") {{ $t('setting__backup_part_import_setting') }}
     base-btn.btn.gap-left(min @click="handleExportSetting") {{ $t('setting__backup_part_export_setting') }}
-dd
-  h3#backup_all {{ $t('setting__backup_all') }}
-  div
+SettingGroup(:title="$t('setting__backup_all')" title-id="backup_all")
+  .setting-block
     base-btn.btn.gap-left(min @click="handleImportAllData") {{ $t('setting__backup_all_import') }}
     base-btn.btn.gap-left(min @click="handleExportAllData") {{ $t('setting__backup_all_export') }}
-dd
-  h3#backup_other {{ $t('setting__backup_other') }}
-  div
+SettingGroup(:title="$t('setting__backup_other')" title-id="backup_other")
+  .setting-block
     base-btn.btn.gap-left(min @click="handleExportPlayListToText") {{ $t('setting__backup_other_export_list_text') }}
     base-btn.btn.gap-left(min @click="handleExportPlayListToCsv") {{ $t('setting__backup_other_export_list_csv') }}
 </template>
@@ -49,10 +46,14 @@ import { BACKUP_IMPORT_EXTENSIONS, BACKUP_NAMES } from '@common/backupFormats'
 import useBackupExport from '@renderer/utils/compositions/useBackupExport'
 import { getListUpdateInfo, setUserListProfile } from '@renderer/utils/data'
 import { normalizeProfile } from '@common/utils/listProfile'
+import SettingGroup from './common/SettingGroup.vue'
 
 
 export default {
   name: 'SettingBackup',
+  components: {
+    SettingGroup,
+  },
   setup() {
     const t = useI18n()
     const saveBackup = useBackupExport()

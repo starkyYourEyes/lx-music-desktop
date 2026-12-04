@@ -46,6 +46,10 @@ import { appSetting, saveAgreePact } from '@renderer/store/setting'
 import { computed } from '@common/utils/vueTools'
 import { PROJECT_IDENTITY } from '@common/projectIdentity'
 
+// Grace period before the accept button becomes clickable. Used for both the
+// first launch and every re-display (settings reset / import), so keep it in one place.
+const PACT_COUNTDOWN_SECONDS = 3
+
 export default {
   setup() {
     const isAgreePact = computed(() => appSetting['common.isAgreePact'])
@@ -59,7 +63,7 @@ export default {
   },
   data() {
     return {
-      time: 20,
+      time: PACT_COUNTDOWN_SECONDS,
     }
   },
   computed: {
@@ -73,7 +77,7 @@ export default {
   watch: {
     isAgreePact(n) {
       if (n) return
-      this.time = 5
+      this.time = PACT_COUNTDOWN_SECONDS
       this.startTimeout()
     },
   },

@@ -159,6 +159,8 @@ const createApplicationHarness = () => {
     '@main/utils/tempLifecycle': { createRunTempHandle() {} },
     '@main/services/themeAssetManager': { createThemeAssetManager() {} },
     '@main/services/cacheManager': { createCacheManager: () => ({}) },
+    '@main/services/audioCacheStorage': { createAudioCacheStorage: () => ({}) },
+    '@main/services/audioStreamCacheServer': { createAudioStreamCacheServer: () => ({ async initialize() {}, async close() {} }) },
     '@main/services/defaultSessionLifetime': loadDefaultSessionLifetime(),
     '@common/storage/cache': { STORAGE_CACHE_GENERATION_EVENT: 'cache-generation' },
     '@main/modules/winMain/main': { sendEvent() {} },
@@ -972,7 +974,12 @@ test('QQ transient cache:false sessions await readiness and unregister after ide
         mainFrame: { frames: [frame] },
         on() {}, removeListener() {}, setWindowOpenHandler() {},
         executeJavaScript: async() => ({ x: 10, y: 10, width: 100, height: 100 }),
-        capturePage: async() => ({ isEmpty: () => false, toDataURL: () => 'data:image/png;base64,qr' }),
+        capturePage: async() => ({
+          isEmpty: () => false,
+          getSize: () => ({ width: 2, height: 1 }),
+          toBitmap: () => Buffer.from([0, 0, 0, 255, 255, 255, 255, 255]),
+          toDataURL: () => 'data:image/png;base64,qr',
+        }),
       }
       windows.push(this)
     }

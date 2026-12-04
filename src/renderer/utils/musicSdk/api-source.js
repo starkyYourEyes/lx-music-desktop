@@ -1,5 +1,8 @@
 import apiSourceInfo from './api-source-info'
-import { apiSource, userApi } from '@renderer/store'
+import { userApi } from '@renderer/store'
+import { appSetting } from '@renderer/store/setting'
+import { getPlaybackPrimarySource } from '@common/utils/playbackSourceSetting'
+import gdstudio from './gdstudio'
 // import api_temp_kw from './kw/api-temp'
 // // import api_test_bd from './bd/api-test'
 // import api_test_tx from './tx/api-test'
@@ -9,6 +12,7 @@ import { apiSource, userApi } from '@renderer/store'
 // import api_test_wy from './wy/api-test'
 
 const allApi = {
+  gdstudio_wy: gdstudio,
   // temp_kw: api_temp_kw,
   // // test_bd: api_test_bd,
   // test_tx: api_test_tx,
@@ -35,8 +39,10 @@ const getApiById = (apiId, source) => {
 }
 
 const apis = source => {
-  if (/^user_api/.test(apiSource.value)) return userApi.apis[source]
-  return getApiById(apiSource.value, source)
+  const apiId = getPlaybackPrimarySource(appSetting, source)
+  if (/^user_api/.test(apiId)) return userApi.apis[source]
+  return getApiById(apiId, source)
 }
 
 export { apis, getApiById, supportQuality }
+export { isPersistentMusicUrlApi } from './api-source-info'

@@ -111,6 +111,15 @@ export default () => {
     if (keys.includes('network.proxy.enable') || (global.lx.appSetting['network.proxy.enable'] && keys.some(k => k.includes('network.proxy.')))) {
       setProxy()
     }
+    if (keys.includes('player.audioCache.maxSizeMb')) {
+      const mb = setting['player.audioCache.maxSizeMb']
+      if (typeof mb == 'number' && mb > 0) {
+        void global.lx.audioStreamCache?.pruneNow(Math.floor(mb) * 1024 * 1024).catch(() => {})
+      }
+    }
+    if (keys.includes('player.audioCache.dir')) {
+      void global.lx.audioStreamCache?.switchCacheDir().catch(() => {})
+    }
   })
 }
 

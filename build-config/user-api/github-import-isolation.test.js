@@ -5,9 +5,8 @@ const actualZlib = require('node:zlib')
 const loadTsModule = require('../../scripts/test-utils/load-ts-module')
 const githubUserApi = require('../../src/common/utils/githubUserApi')
 
-const REPOSITORY = 'Macrohard0001/lx-ikun-music-sources'
-const VERSION = 'v260813'
-const GROUP = 'group'
+const REPOSITORY = 'pdone/lx-music-source'
+const VERSION = 'main'
 const COMMIT_SHA = 'a'.repeat(40)
 
 const validScript = name => `/*\n * @name ${name}\n * @description Test source\n * @version 1.0.0\n */\n`
@@ -18,8 +17,8 @@ const githubItem = (fileName, script, shaCharacter = 'b') => ({
     provider: 'github',
     repository: REPOSITORY,
     version: VERSION,
-    group: GROUP,
-    path: `${VERSION}/${GROUP}/${fileName}`,
+    group: fileName.replace(/\.js$/, ''),
+    path: `${fileName.replace(/\.js$/, '')}/latest.js`,
     blobSha: shaCharacter.repeat(40),
     commitSha: COMMIT_SHA,
   },
@@ -142,8 +141,8 @@ test('mixed GitHub batch keeps valid scripts in order and reports every invalid 
 
   assert.deepEqual(result.state.apiList.map(api => api.name), ['A', 'C'])
   assert.deepEqual(result.skipped, [
-    `${VERSION}/${GROUP}/invalid-b.js`,
-    `${VERSION}/${GROUP}/invalid-d.js`,
+    'invalid-b/latest.js',
+    'invalid-d/latest.js',
   ])
   assert.equal(result.state.scripts.size, 2)
 })
@@ -158,7 +157,7 @@ test('mixed GitHub replacement commits valid scripts and returns skipped paths',
     const result = await harness.module.replaceApisFromGitHub(harness.items)
 
     assert.deepEqual(result.apiList.map(api => api.name), ['A', 'C'])
-    assert.deepEqual(result.skipped, [`${VERSION}/${GROUP}/invalid-b.js`])
+    assert.deepEqual(result.skipped, ['invalid-b/latest.js'])
     assert.equal(harness.commitCount, 1)
     assert.deepEqual(harness.currentState.apiList.map(api => api.name), ['A', 'C'])
   } finally {
@@ -175,8 +174,8 @@ test('all-invalid GitHub batch rejects before replacement commits', async() => {
     await assert.rejects(
       () => harness.module.replaceApisFromGitHub(harness.items),
       error => error.code == 'GITHUB_INVALID_SCRIPT' &&
-        error.detail.includes('invalid-a.js') &&
-        error.detail.includes('invalid-b.js'),
+        error.detail.includes('invalid-a/latest.js') &&
+        error.detail.includes('invalid-b/latest.js'),
     )
     assert.equal(harness.commitCount, 0)
     assert.deepEqual(harness.currentState, harness.previousState)

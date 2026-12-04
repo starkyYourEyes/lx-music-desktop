@@ -1,7 +1,6 @@
 <template lang="pug">
-dd
-  h3#local_music_webdav_connection WebDAV 音乐
-  div
+SettingGroup(title="WebDAV 音乐" title-id="local_music_webdav_connection")
+  .setting-block
     .p
       | 地址
       input.input.gap-left(type="text" :value="appSetting['webdav.url']" :placeholder="PROJECT_IDENTITY.defaultWebdavUrl" @change="handleWebDAVUrlChange")
@@ -17,8 +16,9 @@ dd
       base-btn.btn(min :disabled="isUpdatingWebDAVCredentials || !webDAVCredentialStatus.configured" @click="handleRemoveWebDAVCredentials") 清除
     .p(v-if="webDAVCredentialStatus.configured")
       | 已保存：{{ webDAVCredentialStatus.usernameHint }}
-    .p
-      base-checkbox(id="setting_webdav_auto_refresh" :model-value="appSetting['webdav.autoRefresh']" label="启动时自动更新我的云盘" @update:model-value="updateSetting({'webdav.autoRefresh': $event})")
+  SettingRow(label="启动时自动更新我的云盘" label-for="setting_webdav_auto_refresh")
+    template(#control)
+      SettingSwitch(id="setting_webdav_auto_refresh" :model-value="appSetting['webdav.autoRefresh']" @update:model-value="updateSetting({'webdav.autoRefresh': $event})")
 </template>
 
 <script>
@@ -32,9 +32,17 @@ import {
 import { dialog } from '@renderer/plugins/Dialog'
 import { appSetting, updateSetting } from '@renderer/store/setting'
 import { PROJECT_IDENTITY } from '@common/projectIdentity'
+import SettingGroup from './common/SettingGroup.vue'
+import SettingRow from './common/SettingRow.vue'
+import SettingSwitch from './common/SettingSwitch.vue'
 
 export default {
   name: 'SettingWebDAV',
+  components: {
+    SettingGroup,
+    SettingRow,
+    SettingSwitch,
+  },
   setup() {
     const isTestingWebDAV = ref(false)
     const isUpdatingWebDAVCredentials = ref(false)

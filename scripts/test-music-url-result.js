@@ -159,11 +159,20 @@ const testPlaybackFacadeReturnsDirectOrSessionControlFlow = async() => {
         'player.playQuality': '320k',
       },
     },
+    '@renderer/store/download/state': { downloadList: [] },
     '@renderer/store/download/utils': { buildSavePath: () => '' },
     '@renderer/plugins/player': { clearResourceIf() {} },
     '@renderer/utils/music': {
       getDownloadFilePath: async() => null,
       getLocalFilePath: async() => null,
+    },
+    '@renderer/utils/ipc': {
+      lookupAudioCacheComplete: async() => null,
+      findBestAudioCacheComplete: async() => null,
+      registerAudioCacheStream: async() => null,
+      confirmAudioCacheStream: async() => {},
+      abortAudioCacheStream: async() => {},
+      deleteAudioCacheEntry: async() => {},
     },
     '../webdav': { getMusicUrl: async() => 'https://dav.test/song.mp3' },
     './cache': {
@@ -181,6 +190,8 @@ const testPlaybackFacadeReturnsDirectOrSessionControlFlow = async() => {
     },
     './session': { createPlaybackResolveSession: () => session },
     './sourceAdapter': { playbackSourceAdapter: {} },
+    './audioCacheScope': { createAudioCacheWritePolicy: () => async() => true },
+    '@renderer/store/list/listManage/rendererListManage': { getMusicExistListIds: async() => [] },
   })
   global.window = originalWindow
   const facade = playback.createPlaybackMusicFacade({

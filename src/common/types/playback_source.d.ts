@@ -37,6 +37,9 @@ declare namespace LX {
       quality: LX.Quality
       reportedQuality?: LX.Quality
       url: string
+      upstreamUrl?: string
+      streamCacheToken?: string
+      expiresAtMs?: number
       cacheKey?: LX.Music.AuthorizedMusicUrlKeyV1
       deadlineAt: number
     }
@@ -82,6 +85,7 @@ declare namespace LX {
       url: string
       source: LX.Source
       persistentCache: boolean
+      expiresAtMs?: number
     }
   }
 }

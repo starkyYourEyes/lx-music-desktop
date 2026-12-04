@@ -1192,6 +1192,7 @@ const testDailyPageComposablesUseSharedPlaybackAndDetailLoader = () => {
   const dailyData = fs.readFileSync(path.join(__dirname, '../src/renderer/views/QQRecommend/useQQDailyRecommendData.ts'), 'utf8')
   const dailyPlayback = fs.readFileSync(path.join(__dirname, '../src/renderer/views/QQRecommend/useQQDailyRecommendPlayback.ts'), 'utf8')
   const songListAction = fs.readFileSync(path.join(__dirname, '../src/renderer/store/songList/action.ts'), 'utf8')
+  const detailPage = fs.readFileSync(path.join(__dirname, '../src/renderer/views/songList/Detail/index.vue'), 'utf8')
 
   assert.match(dailyCard, /isQQDailyRecommend:\s*true/)
   assert.match(dailyCard, /QQ_DAILY_RECOMMEND_LIST_ID/)
@@ -1201,6 +1202,10 @@ const testDailyPageComposablesUseSharedPlaybackAndDetailLoader = () => {
   assert.match(dailyPlayback, /path:\s*'\/songList\/detail'/)
   assert.match(songListAction, /source == 'tx' && id == QQ_DAILY_RECOMMEND_LIST_ID/)
   assert.match(songListAction, /getQQDailyRecommendPlaylistDetail\(isRefresh, getQQMusicAccountKey\(\)\)/)
+  assert.match(detailPage, /:direct-list-play="isDirectListPlay"/,
+    'Daily 30 row playback should stay on the dedicated temporary list')
+  assert.match(detailPage, /source\.value == 'tx' && id\.value == QQ_DAILY_RECOMMEND_LIST_ID/,
+    'Direct list playback should be limited to the QQ Daily 30 detail')
 }
 
 const testAccountStoreResetsBothQQRecommendationStates = () => {

@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
 import type Database from 'better-sqlite3'
-import { CACHE_SCHEMA_SOURCE, CACHE_SCHEMA_V1_SOURCE } from './cacheTables'
+import { AUDIO_CACHE_ENTRIES_TABLE_SQL, CACHE_SCHEMA_SOURCE, CACHE_SCHEMA_V1_SOURCE } from './cacheTables'
 
 export const CACHE_SCHEMA_V1_VERSION = 1 as const
-export const CACHE_SCHEMA_VERSION = 2 as const
+export const CACHE_SCHEMA_V2_VERSION = 2 as const
+export const CACHE_SCHEMA_VERSION = 3 as const
 export const CACHE_MIGRATION_V1_NAME = 'cache_schema_v1' as const
 export const CACHE_MIGRATION_V1_CHECKSUM = createHash('sha256')
   .update(CACHE_SCHEMA_V1_SOURCE).digest('hex')
@@ -45,12 +46,19 @@ CREATE INDEX music_urls_lru
 ON music_urls(last_accessed_at_ms, created_at_ms, provider COLLATE BINARY,
   account_scope COLLATE BINARY, source_track_id COLLATE BINARY, quality COLLATE BINARY);`
 
-export const CACHE_MIGRATION_NAME = 'cache_schema_v2_reported_quality' as const
-export const CACHE_MIGRATION_CHECKSUM = createHash('sha256')
+export const CACHE_MIGRATION_V2_NAME = 'cache_schema_v2_reported_quality' as const
+export const CACHE_MIGRATION_V2_CHECKSUM = createHash('sha256')
   .update(CACHE_SCHEMA_V2_MIGRATION_SOURCE).digest('hex')
+
+export const CACHE_SCHEMA_V3_MIGRATION_SOURCE = AUDIO_CACHE_ENTRIES_TABLE_SQL
+
+export const CACHE_MIGRATION_NAME = 'cache_schema_v3_audio_cache' as const
+export const CACHE_MIGRATION_CHECKSUM = createHash('sha256')
+  .update(CACHE_SCHEMA_V3_MIGRATION_SOURCE).digest('hex')
 
 export interface CacheMigrationHooks {
   beforeCommitV2?: () => void
+  beforeCommitV3?: () => void
 }
 
 const assertTimestamp = (value: number): void => {
@@ -75,6 +83,10 @@ export const bootstrapCacheSchema = (db: Database.Database, appliedAtMs: number)
     db.prepare(`
       INSERT INTO cache_schema_migrations(version, name, checksum, applied_at_ms)
       VALUES (?, ?, ?, ?)
+    `).run(CACHE_SCHEMA_V2_VERSION, CACHE_MIGRATION_V2_NAME, CACHE_MIGRATION_V2_CHECKSUM, appliedAtMs)
+    db.prepare(`
+      INSERT INTO cache_schema_migrations(version, name, checksum, applied_at_ms)
+      VALUES (?, ?, ?, ?)
     `).run(CACHE_SCHEMA_VERSION, CACHE_MIGRATION_NAME, CACHE_MIGRATION_CHECKSUM, appliedAtMs)
     db.pragma(`user_version = ${CACHE_SCHEMA_VERSION}`)
   }).immediate()
@@ -95,9 +107,31 @@ export const migrateCacheSchemaV1ToV2 = (
     db.prepare(`
       INSERT INTO cache_schema_migrations(version, name, checksum, applied_at_ms)
       VALUES (?, ?, ?, ?)
+    `).run(CACHE_SCHEMA_V2_VERSION, CACHE_MIGRATION_V2_NAME, CACHE_MIGRATION_V2_CHECKSUM, appliedAtMs)
+    db.pragma(`user_version = ${CACHE_SCHEMA_V2_VERSION}`)
+    hooks.beforeCommitV2?.()
+    if (!verifyFinal(db)) throw new Error('cache_schema_invalid')
+  }).immediate()
+}
+
+export const migrateCacheSchemaV2ToV3 = (
+  db: Database.Database,
+  appliedAtMs: number,
+  verifyFinal: (db: Database.Database) => boolean,
+  hooks: CacheMigrationHooks = {},
+): void => {
+  assertTimestamp(appliedAtMs)
+  db.transaction(() => {
+    if (db.pragma('user_version', { simple: true }) != CACHE_SCHEMA_V2_VERSION) {
+      throw new Error('cache_schema_invalid')
+    }
+    db.exec(CACHE_SCHEMA_V3_MIGRATION_SOURCE)
+    db.prepare(`
+      INSERT INTO cache_schema_migrations(version, name, checksum, applied_at_ms)
+      VALUES (?, ?, ?, ?)
     `).run(CACHE_SCHEMA_VERSION, CACHE_MIGRATION_NAME, CACHE_MIGRATION_CHECKSUM, appliedAtMs)
     db.pragma(`user_version = ${CACHE_SCHEMA_VERSION}`)
-    hooks.beforeCommitV2?.()
+    hooks.beforeCommitV3?.()
     if (!verifyFinal(db)) throw new Error('cache_schema_invalid')
   }).immediate()
 }

@@ -8,8 +8,9 @@ import { playSongListDetail } from './action'
 export default () => {
   const listRef = ref<any>(null)
 
-  const getListData = async(source: LX.OnlineSource, id: string, page: number, refresh: boolean) => {
+  const getListData = async(source: LX.OnlineSource, id: string, page: number, refresh: boolean, scrollToTop = true) => {
     await getAndSetListDetail(id, source, page, refresh).then(() => {
+      if (!scrollToTop) return
       setTimeout(() => {
         if (listRef.value) listRef.value.scrollToTop()
       })

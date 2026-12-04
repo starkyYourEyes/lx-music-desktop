@@ -90,7 +90,9 @@ test('matched tx fallback persists only the matched track captured authorization
     value: {
       url: 'https://matched/tx',
       reportedQuality: null,
+      expiresAtMs: 900_000,
     },
+    providerExpiresAtMs: 900_000,
   }])
 })
 
@@ -119,7 +121,6 @@ test('built-in cache and network operations are preceded by authorization and on
   assert.deepEqual(events, [
     'authorize:wy:song:320k',
     'read:8:song:320k',
-    'read:8:song:128k',
     'authorize:wy:song:320k',
     'network:wy:song:320k',
   ])
@@ -936,13 +937,15 @@ test('post-commit recovery discards a matching validated preload before fresh pr
   assert.deepEqual(harness.createdReasons, ['preload', 'postCommitError', 'initial'])
 })
 
-test('playback cache looks from requested quality downward', async () => {
+test('playback cache matches requested quality exactly and exposes quality order for range invalidation', async () => {
   const cache = createCacheHarness({
-    rows: new Map([['song_flac', { url: 'https://cached/flac', reportedQuality: null }]]),
+    now: () => 1_000,
+    rows: new Map([['song_flac', { url: 'https://cached/flac', reportedQuality: null, expiresAtMs: 901_000 }]]),
   })
   assert.deepEqual(cache.getPlaybackQualityOrder('flac24bit'), ['flac24bit', 'flac', '320k', '128k'])
-  assert.deepEqual(await cache.lookup(musicUrlKey(onlineMusic, 'flac24bit')), {
-    key: musicUrlKey(onlineMusic, 'flac'), quality: 'flac', url: 'https://cached/flac', provisional: true,
+  assert.equal(await cache.lookup(musicUrlKey(onlineMusic, 'flac24bit')), null)
+  assert.deepEqual(await cache.lookup(musicUrlKey(onlineMusic, 'flac')), {
+    key: musicUrlKey(onlineMusic, 'flac'), quality: 'flac', url: 'https://cached/flac', expiresAtMs: 901_000, provisional: true,
   })
 })
 
@@ -991,11 +994,11 @@ test('a tombstone created while an exact database read is pending suppresses the
 
 test('commit publishes memory before database persistence settles', async () => {
   const gate = deferred()
-  const cache = createCacheHarness({ save: () => gate.promise })
+  const cache = createCacheHarness({ now: () => 1_000, save: () => gate.promise })
   const key = musicUrlKey(onlineMusic, '320k')
   const writing = cache.commit(key, 'https://valid')
   assert.deepEqual(await cache.lookup(key), {
-    key, quality: '320k', url: 'https://valid', provisional: false,
+    key, quality: '320k', url: 'https://valid', expiresAtMs: 901_000, provisional: false,
   })
   gate.resolve()
   await writing
@@ -1053,6 +1056,7 @@ test('per-key persistence cannot resurrect an old URL or delete a newer commit',
   const durableRows = new Map()
   let saveCount = 0
   const cache = createCacheHarness({
+    now: () => 1_000,
     rows: durableRows,
     save: async(key, value) => {
       saveCount++
@@ -1073,6 +1077,7 @@ test('per-key persistence cannot resurrect an old URL or delete a newer commit',
   assert.deepEqual(durableRows.get('song_320k'), {
     url: 'https://primary',
     reportedQuality: null,
+    expiresAtMs: 901_000,
   })
   assert.deepEqual(cache.persistenceMutations, [
     'save:song_320k:https://fallback',
@@ -1179,7 +1184,6 @@ test('a post-adoption lookup waits for stale same-key save cleanup before readin
     'release',
     'remove',
     'read:miss',
-    'read:miss',
   ])
 })
 
@@ -1189,6 +1193,7 @@ test('stale in-flight commit cleanup cannot delete a newer current-generation co
   const durableRows = new Map()
   let saveCount = 0
   const cache = createCacheHarness({
+    now: () => 1_000,
     rows: durableRows,
     save: async(key, value) => {
       saveCount++
@@ -1213,11 +1218,13 @@ test('stale in-flight commit cleanup cannot delete a newer current-generation co
     key,
     quality: '320k',
     url: currentUrl,
+    expiresAtMs: 901_000,
     provisional: false,
   })
   assert.deepEqual(durableRows.get('song_320k'), {
     url: currentUrl,
     reportedQuality: null,
+    expiresAtMs: 901_000,
   })
   assert.deepEqual(cache.persistenceMutations, [
     'save:song_320k:https://commit/pre-generation',
@@ -1280,17 +1287,20 @@ test('source media rejection tombstones its captured key before resuming under c
   assert.deepEqual(session.cacheRemoved, [musicUrlKey(onlineMusic, '320k', accountA)])
 })
 
-test('validated lower-quality memory is reused only for the current authorization', async() => {
+test('validated memory is reused only for exact quality and current authorization', async() => {
   const authorization = musicUrlAuthorization('wy', 'profile-v1:user-id:7', 3)
   const cache = createCacheHarness({
+    now: () => 1_000,
     read: async() => null,
     save: async() => {},
   })
   await cache.commit(musicUrlKey(onlineMusic, '128k', authorization), 'https://validated/lower')
-  assert.deepEqual(await cache.lookup(musicUrlKey(onlineMusic, 'flac', authorization)), {
+  assert.equal(await cache.lookup(musicUrlKey(onlineMusic, 'flac', authorization)), null)
+  assert.deepEqual(await cache.lookup(musicUrlKey(onlineMusic, '128k', authorization)), {
     key: musicUrlKey(onlineMusic, '128k', authorization),
     quality: '128k',
     url: 'https://validated/lower',
+    expiresAtMs: 901_000,
     provisional: false,
   })
 })

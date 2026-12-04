@@ -1,64 +1,56 @@
 <template lang="pug">
 dt#recommend {{ $t('setting__recommend') }}
-dd
-  router-link(to="/setting?name=SettingPerformance") {{ $t('performance_open_settings') }}
-
-dd
-  h3#recommend_qq_guess_like_api {{ $t('setting__recommend_qq_guess_like_api') }}
-  div(:class="$style.apiVersionOptions")
-    base-checkbox(
-      id="setting_qq_guess_like_api_new" name="setting_qq_guess_like_api_version" need
-      :model-value="appSetting['recommend.qqGuessLikeApiVersion']" value="new"
-      :label="$t('setting__recommend_qq_guess_like_api_new')"
-      @update:model-value="updateSetting({ 'recommend.qqGuessLikeApiVersion': $event })")
-    base-checkbox(
-      id="setting_qq_guess_like_api_legacy" name="setting_qq_guess_like_api_version" need
-      :model-value="appSetting['recommend.qqGuessLikeApiVersion']" value="legacy"
-      :label="$t('setting__recommend_qq_guess_like_api_legacy')"
-      @update:model-value="updateSetting({ 'recommend.qqGuessLikeApiVersion': $event })")
-  p(:class="$style.orderDesc") {{ $t('setting__recommend_qq_guess_like_api_tip') }}
-dd
-  h3#recommend_home_section_order {{ $t('setting__recommend_home_section_order') }}
-  div(:class="$style.orderPanel")
-    p(:class="$style.orderDesc") {{ $t('setting__recommend_home_section_order_tip') }}
-    ul(:class="$style.orderList")
-      li(v-for="(section, index) in sectionOrder" :key="section" :class="$style.orderItem")
-        span(:class="$style.orderIndex") {{ index + 1 }}
-        span(:class="$style.orderName") {{ getSectionName(section) }}
-        div(:class="$style.orderActions")
-          base-btn(:class="$style.orderBtn" min :disabled="index == 0" @click="moveSection(section, -1)") {{ $t('setting__recommend_section_move_up') }}
-          base-btn(:class="$style.orderBtn" min :disabled="index == sectionOrder.length - 1" @click="moveSection(section, 1)") {{ $t('setting__recommend_section_move_down') }}
-    base-btn(:class="$style.resetBtn" min @click="resetOrder") {{ $t('setting__recommend_section_reset') }}
-dd
-  h3#recommend_daily_song_category_tags {{ $t('setting__recommend_daily_song_category_tags') }}
-  div(:class="$style.tagPanel")
-    p(:class="$style.orderDesc") {{ $t('setting__recommend_daily_song_category_tags_tip') }}
-    p(v-if="isLoadingDailySongCategories" :class="$style.stateText") {{ $t('setting__recommend_daily_song_category_loading') }}
-    p(v-else-if="dailySongCategoryError" :class="$style.errorText") {{ dailySongCategoryError }}
-    template(v-else)
-      div(v-for="category in dailySongCategories" :key="category.categoryId" :class="$style.categoryGroup")
-        h4(:class="$style.categoryName") {{ category.categoryName }}
-        div(:class="$style.tagGrid")
-          button(
-            v-for="tag in category.tags" :key="getTagKey(tag)"
-            type="button"
-            :class="[$style.tagChip, { [$style.activeTagChip]: isDailySongTagSelected(tag) }]"
-            @click="toggleDailySongTag(tag)") {{ tag.tagName }}
-      div(:class="$style.selectedPanel")
-        div(:class="$style.selectedHead")
-          span {{ $t('setting__recommend_daily_song_category_selected') }}
-          div(:class="$style.selectedActions")
-            base-btn(min @click="resetDailySongTags") {{ $t('setting__recommend_daily_song_category_reset') }}
-            base-btn(min @click="clearDailySongTags") {{ $t('setting__recommend_daily_song_category_clear') }}
-        p(v-if="!selectedDailySongTags.length" :class="$style.stateText") {{ $t('setting__recommend_daily_song_category_empty') }}
-        ul(v-else :class="$style.orderList")
-          li(v-for="(tag, index) in selectedDailySongTags" :key="getTagKey(tag)" :class="$style.orderItem")
-            span(:class="$style.orderIndex") {{ index + 1 }}
-            span(:class="$style.orderName") {{ tag.tagName }}
-            small(:class="$style.orderMeta") {{ tag.categoryName }}
-            div(:class="$style.orderActions")
-              base-btn(:class="$style.orderBtn" min :disabled="index == 0" @click="moveDailySongTag(tag, -1)") {{ $t('setting__recommend_section_move_up') }}
-              base-btn(:class="$style.orderBtn" min :disabled="index == selectedDailySongTags.length - 1" @click="moveDailySongTag(tag, 1)") {{ $t('setting__recommend_section_move_down') }}
+SettingGroup
+  FeatureStatusRow(:features="[{ id: 'neteaseRecommend', label: $t('platform_playlist__provider_netease') }, { id: 'qqRecommend', label: $t('platform_playlist__provider_qq_music') }, { id: 'kugouRecommend', label: $t('platform_playlist__provider_kugou') }]")
+  SettingRow(:label="$t('setting__recommend_qq_guess_like_api')" :description="$t('setting__recommend_qq_guess_like_api_tip')" label-id="recommend_qq_guess_like_api")
+    template(#control)
+      SettingSegmented(
+        name="setting_qq_guess_like_api_version" aria-labelledby="recommend_qq_guess_like_api"
+        :options="[{ value: 'new', label: $t('setting__recommend_qq_guess_like_api_new'), id: 'setting_qq_guess_like_api_new' }, { value: 'legacy', label: $t('setting__recommend_qq_guess_like_api_legacy'), id: 'setting_qq_guess_like_api_legacy' }]"
+        :model-value="appSetting['recommend.qqGuessLikeApiVersion']"
+        @update:model-value="updateSetting({ 'recommend.qqGuessLikeApiVersion': $event })")
+SettingGroup(:title="$t('setting__recommend_home_section_order')" title-id="recommend_home_section_order")
+  .setting-block
+    div(:class="$style.orderPanel")
+      p(:class="$style.orderDesc") {{ $t('setting__recommend_home_section_order_tip') }}
+      ul(:class="$style.orderList")
+        li(v-for="(section, index) in sectionOrder" :key="section" :class="$style.orderItem")
+          span(:class="$style.orderIndex") {{ index + 1 }}
+          span(:class="$style.orderName") {{ getSectionName(section) }}
+          div(:class="$style.orderActions")
+            base-btn(:class="$style.orderBtn" min :disabled="index == 0" @click="moveSection(section, -1)") {{ $t('setting__recommend_section_move_up') }}
+            base-btn(:class="$style.orderBtn" min :disabled="index == sectionOrder.length - 1" @click="moveSection(section, 1)") {{ $t('setting__recommend_section_move_down') }}
+      base-btn(:class="$style.resetBtn" min @click="resetOrder") {{ $t('setting__recommend_section_reset') }}
+SettingGroup(:title="$t('setting__recommend_daily_song_category_tags')" title-id="recommend_daily_song_category_tags")
+  .setting-block
+    div(:class="$style.tagPanel")
+      p(:class="$style.orderDesc") {{ $t('setting__recommend_daily_song_category_tags_tip') }}
+      p(v-if="isLoadingDailySongCategories" :class="$style.stateText") {{ $t('setting__recommend_daily_song_category_loading') }}
+      p(v-else-if="dailySongCategoryError" :class="$style.errorText") {{ dailySongCategoryError }}
+      template(v-else)
+        div(v-for="category in dailySongCategories" :key="category.categoryId" :class="$style.categoryGroup")
+          h4(:class="$style.categoryName") {{ category.categoryName }}
+          div(:class="$style.tagGrid")
+            button(
+              v-for="tag in category.tags" :key="getTagKey(tag)"
+              type="button"
+              :class="[$style.tagChip, { [$style.activeTagChip]: isDailySongTagSelected(tag) }]"
+              @click="toggleDailySongTag(tag)") {{ tag.tagName }}
+        div(:class="$style.selectedPanel")
+          div(:class="$style.selectedHead")
+            span {{ $t('setting__recommend_daily_song_category_selected') }}
+            div(:class="$style.selectedActions")
+              base-btn(min @click="resetDailySongTags") {{ $t('setting__recommend_daily_song_category_reset') }}
+              base-btn(min @click="clearDailySongTags") {{ $t('setting__recommend_daily_song_category_clear') }}
+          p(v-if="!selectedDailySongTags.length" :class="$style.stateText") {{ $t('setting__recommend_daily_song_category_empty') }}
+          ul(v-else :class="$style.orderList")
+            li(v-for="(tag, index) in selectedDailySongTags" :key="getTagKey(tag)" :class="$style.orderItem")
+              span(:class="$style.orderIndex") {{ index + 1 }}
+              span(:class="$style.orderName") {{ tag.tagName }}
+              small(:class="$style.orderMeta") {{ tag.categoryName }}
+              div(:class="$style.orderActions")
+                base-btn(:class="$style.orderBtn" min :disabled="index == 0" @click="moveDailySongTag(tag, -1)") {{ $t('setting__recommend_section_move_up') }}
+                base-btn(:class="$style.orderBtn" min :disabled="index == selectedDailySongTags.length - 1" @click="moveDailySongTag(tag, 1)") {{ $t('setting__recommend_section_move_down') }}
 </template>
 
 <script>
@@ -68,6 +60,10 @@ import { getDailySongCategoryTagKey } from '@common/utils/neteaseDailySongCatego
 import { useI18n } from '@renderer/plugins/i18n'
 import { appSetting, updateSetting } from '@renderer/store/setting'
 import { getNeteaseDailySongCategories } from '@renderer/utils/ipc'
+import SettingGroup from './common/SettingGroup.vue'
+import SettingRow from './common/SettingRow.vue'
+import SettingSegmented from './common/SettingSegmented.vue'
+import FeatureStatusRow from './common/FeatureStatusRow.vue'
 import { moveRecommendHomeSection, normalizeRecommendHomeSectionOrder } from '@renderer/utils/recommendSectionOrder'
 
 const sectionNameKeys = {
@@ -81,6 +77,12 @@ const sectionNameKeys = {
 
 export default {
   name: 'SettingRecommend',
+  components: {
+    SettingGroup,
+    SettingRow,
+    SettingSegmented,
+    FeatureStatusRow,
+  },
   setup() {
     const t = useI18n()
     const dailySongCategories = ref([])
@@ -206,13 +208,6 @@ export default {
 
 .orderPanel {
   max-width: 560px;
-}
-
-.apiVersionOptions {
-  margin-bottom: 8px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 20px;
 }
 
 .tagPanel {

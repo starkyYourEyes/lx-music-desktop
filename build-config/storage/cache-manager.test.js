@@ -562,7 +562,10 @@ const loadMusicGenerationHarness = findMusic => {
     '@renderer/store/setting': { appSetting: { 'player.isS2t': false } },
     '@renderer/utils': { langS2T: async value => value, toNewMusicInfo: value => value, toOldMusicInfo: value => value },
     '@renderer/utils/message': { requestMsg: {} },
-    '@renderer/utils/musicSdk/api-source': { apis: () => ({}) },
+    '@renderer/utils/musicSdk/api-source': {
+      apis: () => ({}),
+      isPersistentMusicUrlApi: loadTsModule(path.join(root, 'src/renderer/utils/musicSdk/api-source-info.ts')).isPersistentMusicUrlApi,
+    },
     './playback/cache': {
       playbackUrlCache: {
         adoptCacheGeneration: generation => { playbackGenerations.push(generation) },
@@ -642,5 +645,86 @@ describe('renderer cache generation adaptation', () => {
       ['on', 'storage_cache_generation_v1', listener],
       ['off', 'storage_cache_generation_v1', listener],
     ])
+  })
+
+  it('syncs authorization invalidation, cache generation, and ownerGroups lyric count in music IPC handlers', async() => {
+    const handlers = new Map()
+    const events = []
+    const previousLx = global.lx
+    const manager = createManagerHarness()
+    global.lx = {
+      cacheManager: manager.manager,
+      musicUrlAuthorization: {
+        async clearAll(clear) {
+          events.push('authorization.clearAll')
+          return clear()
+        },
+      },
+      worker: {
+        dbService: {
+          async musicUrlClear() {
+            events.push('musicUrlClear')
+            return { status: 'stored' }
+          },
+          async otherSourcesClear() {
+            events.push('otherSourcesClear')
+            return { status: 'stored' }
+          },
+          async rawLyricCount() {
+            return { status: 'hit', value: { rows: 12, ownerGroups: 3 } }
+          },
+        },
+      },
+    }
+    try {
+      const registerMusic = loadTsModule(path.join(root, 'src/main/modules/winMain/rendererEvent/music.ts'), {
+        '@common/ipcNames': {
+          WIN_MAIN_RENDERER_EVENT_NAME: new Proxy({}, { get: (_t, key) => String(key) }),
+        },
+        '@common/mainIpc': {
+          mainHandle: (name, handler) => handlers.set(name, handler),
+        },
+        '@common/storage/cacheValidation': loadTsModule(path.join(root, 'src/common/storage/cacheValidation.ts')),
+      }).default
+      registerMusic()
+
+      assert.equal(await handlers.get('get_lyric_raw_count')({ params: undefined }), 3)
+      await handlers.get('music_url_clear')({ params: undefined })
+      await handlers.get('other_sources_clear')({ params: undefined })
+
+      assert.deepEqual(events, ['authorization.clearAll', 'musicUrlClear', 'otherSourcesClear'])
+      assert.deepEqual(manager.broadcasts, [1, 2])
+    } finally {
+      global.lx = previousLx
+    }
+  })
+
+  it('bypasses local loopback addresses when configuring a fixed session proxy', async() => {
+    const proxyCalls = []
+    const { configureSessionProxy } = loadTsModule(path.join(root, 'src/main/utils/sessionProxy.ts'))
+    const fakeSession = {
+      async setProxy(config) { proxyCalls.push(config) },
+    }
+    await configureSessionProxy(fakeSession, { host: '127.0.0.1', port: 7890 })
+    assert.deepEqual(proxyCalls[0], {
+      mode: 'fixed_servers',
+      proxyRules: 'http://127.0.0.1:7890',
+      proxyBypassRules: '<local>',
+    })
+  })
+
+  it('isolates and reclaims the owned audio-cache directory during clearOwnedArtifacts', async() => {
+    const cacheRoot = temporaryRoot()
+    write(path.join(cacheRoot, 'cache.db'), 'db-bytes')
+    write(path.join(cacheRoot, 'audio-cache', `${'a'.repeat(64)}.mp3`), 'audio-bytes')
+    write(path.join(cacheRoot, 'unrelated.txt'), 'keep')
+
+    const { createCacheArtifactInventory } = loadInventory()
+    const result = await createCacheArtifactInventory({ cacheRoot }).clearOwnedArtifacts()
+
+    assert.deepEqual(result, { status: 'cleared' })
+    assert.equal(fs.existsSync(path.join(cacheRoot, 'cache.db')), false)
+    assert.equal(fs.existsSync(path.join(cacheRoot, 'audio-cache')), false)
+    assert.equal(fs.readFileSync(path.join(cacheRoot, 'unrelated.txt'), 'utf8'), 'keep')
   })
 })

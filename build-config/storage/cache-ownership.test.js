@@ -748,7 +748,16 @@ const analyzeOwnershipFiles = files => {
         const hasUnsupportedOwner = node.arguments.some(argument =>
           /^(?:artwork|audio)$/i.test(staticString(argument, bindings) ?? ''),
         )
-        if (hasCacheRoot && hasUnsupportedOwner) addFinding('cache-artwork-audio-target', record, node)
+        const hasAudioCacheOwner = node.arguments.some(argument =>
+          /^audio-cache$/i.test(staticString(argument, bindings) ?? ''),
+        )
+        const allowedAudioCacheOwners = new Set([
+          'src/main/services/audioCacheStorage.ts',
+          'src/main/services/cacheArtifactInventory.ts',
+        ])
+        if (hasCacheRoot && (hasUnsupportedOwner || (record.kinds.includes('source') && hasAudioCacheOwner && !allowedAudioCacheOwners.has(record.file)))) {
+          addFinding('cache-artwork-audio-target', record, node)
+        }
       }
       if (isRendererBoundary(record)) {
         const lowerCallees = calleeValues.map(value => value.toLowerCase())

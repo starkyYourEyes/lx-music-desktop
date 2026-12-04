@@ -1,5 +1,5 @@
 import { computed, shallowRef, watch } from '@common/utils/vueTools'
-import { isRecommendationEnabled, useRecommendationPage } from '@renderer/core/features/recommendationAccess'
+import { isRecommendationEnabled, registerRecommendationCleanup } from '@renderer/core/features/recommendationAccess'
 
 type QQRadioCardSongKey = 'guessLike' | 'brushMode'
 
@@ -11,6 +11,11 @@ const accountOwners: Record<QQRadioCardSongKey, string | null> = {
   guessLike: null,
   brushMode: null,
 }
+
+registerRecommendationCleanup('qqRecommend', () => {
+  lastSongs.guessLike.value = null
+  lastSongs.brushMode.value = null
+})
 
 export const useQQRadioCardSong = (
   key: QQRadioCardSongKey,
@@ -33,8 +38,6 @@ export const useQQRadioCardSong = (
   watch(() => currentSong.value, song => {
     if (song && isRecommendationEnabled('qqRecommend')) lastSong.value = song
   }, { immediate: true, flush: 'sync' })
-
-  useRecommendationPage('qqRecommend', () => { lastSong.value = null })
 
   return {
     song: computed(() => currentSong.value ?? lastSong.value),

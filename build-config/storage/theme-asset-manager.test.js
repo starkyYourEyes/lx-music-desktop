@@ -419,12 +419,7 @@ test('caps reads from one source handle when the external image grows during sta
 
     assert.equal(grew, true)
     const stagingChild = path.join(runTempRoot, 'theme-editor')
-    if (process.platform == 'linux') {
-      assert.equal(await exists(stagingChild), true)
-      assert.deepEqual(await fsp.readdir(stagingChild), [])
-    } else {
-      assert.equal(await exists(stagingChild), false)
-    }
+    assert.equal(await exists(stagingChild), false)
   } finally {
     fixture.cleanup()
   }

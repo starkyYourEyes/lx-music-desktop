@@ -33,6 +33,11 @@ const cache = new BoundedCache<string, any>({
 })
 registerCacheProfile(profile => { cache.configure({ maxEntries: profile.onlineEntries, maxWeight: profile.onlineSongs }) })
 export const clearSongListCache = () => { cache.clear() }
+const deleteCacheByPrefix = (prefix: string) => {
+  for (const existingKey of [...cache.keys()]) {
+    if (existingKey.startsWith(prefix)) cache.delete(existingKey)
+  }
+}
 const neteasePrivateRadarPlaylistId = '3136952023'
 
 const isNeteasePrivateRadarPlaylist = (id: string, source: LX.OnlineSource) => {
@@ -51,7 +56,7 @@ const shouldUseNeteasePlaylistDetail = (id: string, source: LX.OnlineSource) => 
   return source == 'wy' && !isNeteaseDailyRecommendPlaylist(id, source)
 }
 
-const getListDetailCacheKey = (id: string, source: LX.OnlineSource, page: number) => {
+const getListDetailCachePrefix = (id: string, source: LX.OnlineSource) => {
   const detailType = isQQDailyRecommendPlaylist(id, source)
     ? `qq_daily_recommend__${getQQMusicAccountKey() ?? 'guest'}__${qqDailyRecommendGeneration.value}`
     : isNeteaseDailyRecommendPlaylist(id, source)
@@ -61,7 +66,11 @@ const getListDetailCacheKey = (id: string, source: LX.OnlineSource, page: number
         : source == 'tx'
           ? `qq_sdetail__${getQQMusicAccountKey() ?? 'guest'}`
           : 'sdetail'
-  return `${detailType}__${source}__${id}__${page}`
+  return `${detailType}__${source}__${id}__`
+}
+
+const getListDetailCacheKey = (id: string, source: LX.OnlineSource, page: number) => {
+  return `${getListDetailCachePrefix(id, source)}${page}`
 }
 
 const normalizeMusicSdkListDetail = (result: ListDetailInfo): ListDetailInfo => {
@@ -114,7 +123,7 @@ const loadListDetail = async(id: string, source: LX.OnlineSource, page: number, 
   const isQQDailyRecommend = isQQDailyRecommendPlaylist(id, source)
   const qqAccountKey = isQQDailyRecommend ? getQQMusicAccountKey() : null
   const qqPlaylistAccountKey = source == 'tx' && !isQQDailyRecommend ? getQQMusicAccountKey() : null
-  if (isRefresh) cache.clear()
+  if (isRefresh) deleteCacheByPrefix(getListDetailCachePrefix(id, source))
   if (!isRefresh && cache.has(key)) return cache.get(key)
   const cacheGeneration = cache.generation
 
@@ -217,12 +226,13 @@ export const getTags = async<T extends LX.OnlineSource>(source: T) => {
  * @returns
  */
 export const getAndSetList = async(source: LX.OnlineSource, tabId: string, sortId: string, page: number, isRefresh = false) => {
-  if (isRefresh) cache.clear()
+  const prefix = `slist__${source}__${sortId}__${tabId}__`
+  if (isRefresh) deleteCacheByPrefix(prefix)
   // let source = rootState.setting.songList.source
   // let tabId = rootState.setting.songList.tagInfo.id
   // let sortId = rootState.setting.songList.sortId
   // console.log(sortId)
-  let key = `slist__${source}__${sortId}__${tabId}__${page}`
+  let key = `${prefix}${page}`
   // if (state.list.list.length && state.list.key == key) return
   if (!isRefresh) {
     if (listInfo.key == key && listInfo.list.length) return

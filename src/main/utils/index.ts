@@ -46,8 +46,16 @@ export const parseEnvParams = (argv = process.argv): { cmdParams: LX.CmdParams, 
 
 const primitiveType = ['string', 'boolean', 'number']
 const checkPrimitiveType = (val: any): boolean => val === null || primitiveType.includes(typeof val)
-const checkSettingValueType = (val: any): boolean => checkPrimitiveType(val) || Array.isArray(val)
-const checkSameSettingValue = (a: any, b: any): boolean => {
+const checkSettingValueType = (val: any, key: keyof LX.AppSetting): boolean => (
+  checkPrimitiveType(val) || Array.isArray(val) ||
+  (key == 'common.apiSourceByPlatform' && typeof val == 'object')
+)
+const checkSameSettingValue = (a: any, b: any, key: keyof LX.AppSetting): boolean => {
+  if (key == 'common.apiSourceByPlatform' && a && b &&
+    typeof a == 'object' && typeof b == 'object' && !Array.isArray(a) && !Array.isArray(b)) {
+    const keys = Object.keys(a)
+    return keys.length == Object.keys(b).length && keys.every(platform => a[platform] === b[platform])
+  }
   if (!Array.isArray(a) || !Array.isArray(b)) return a == b
   if (a.length != b.length) return false
   return a.every((value, index) => value == b[index])
@@ -114,9 +122,9 @@ export const mergeSetting = (originSetting: LX.AppSetting, targetSetting?: Parti
     if (originSettingKeys.length > targetSettingKeys.length) {
       for (const key of targetSettingKeys as Array<keyof LX.AppSetting>) {
         const targetValue: any = targetSetting[key]
-        const isValidSettingValue = checkSettingValueType(targetValue)
+        const isValidSettingValue = checkSettingValueType(targetValue, key)
         // if (checkPrimitiveType(value)) {
-        if (!isValidSettingValue || checkSameSettingValue(targetValue, originSettingCopy[key]) || originSettingCopy[key] === undefined) continue
+        if (!isValidSettingValue || checkSameSettingValue(targetValue, originSettingCopy[key], key) || originSettingCopy[key] === undefined) continue
         updatedSettingKeys.push(key)
         updatedSetting[key] = targetValue
         // @ts-expect-error
@@ -128,9 +136,9 @@ export const mergeSetting = (originSetting: LX.AppSetting, targetSetting?: Parti
     } else {
       for (const key of originSettingKeys as Array<keyof LX.AppSetting>) {
         const targetValue: any = targetSetting[key]
-        const isValidSettingValue = checkSettingValueType(targetValue)
+        const isValidSettingValue = checkSettingValueType(targetValue, key)
         // if (checkPrimitiveType(value)) {
-        if (!isValidSettingValue || checkSameSettingValue(targetValue, originSettingCopy[key])) continue
+        if (!isValidSettingValue || checkSameSettingValue(targetValue, originSettingCopy[key], key)) continue
         updatedSettingKeys.push(key)
         updatedSetting[key] = targetValue
         // @ts-expect-error
@@ -154,7 +162,7 @@ const normalizePlaybackSettingResult = (result: ReturnType<typeof mergeSetting>)
   for (const [key, value] of Object.entries(normalized) as Array<
   [keyof typeof normalized, (typeof normalized)[keyof typeof normalized]]
   >) {
-    if (checkSameSettingValue(value, result.setting[key])) continue
+    if (checkSameSettingValue(value, result.setting[key], key)) continue
     result.setting[key] = value as never
     result.updatedSetting[key] = value as never
     if (!result.updatedSettingKeys.includes(key)) result.updatedSettingKeys.push(key)

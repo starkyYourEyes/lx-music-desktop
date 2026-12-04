@@ -20,7 +20,16 @@ export const CACHE_DB_ARTIFACT_NAMES = Object.freeze([
   'cache.db-shm',
 ] as const)
 
-type CacheArtifactName = typeof CACHE_DB_ARTIFACT_NAMES[number]
+export const CACHE_DIRECTORY_ARTIFACT_NAMES = Object.freeze([
+  'audio-cache',
+] as const)
+
+type CacheArtifactName = typeof CACHE_DB_ARTIFACT_NAMES[number] | typeof CACHE_DIRECTORY_ARTIFACT_NAMES[number]
+
+const ALL_CACHE_ARTIFACT_SPECS: ReadonlyArray<{ name: CacheArtifactName, kind: 'file' | 'directory' }> = [
+  ...CACHE_DB_ARTIFACT_NAMES.map(name => ({ name, kind: 'file' as const })),
+  ...CACHE_DIRECTORY_ARTIFACT_NAMES.map(name => ({ name, kind: 'directory' as const })),
+]
 
 export type CacheArtifactClearResult =
   | { status: 'cleared' }
@@ -75,6 +84,7 @@ export const createCacheArtifactInventory = ({
     root: DirectDirectoryGuard,
     expectedIdentity: NodeIdentity,
     payloadPath: string,
+    kind: 'file' | 'directory',
   ): void => {
     const resolvedPayload = pathModule.resolve(payloadPath)
     const relativePayload = pathModule.relative(resolvedRoot, resolvedPayload)
@@ -84,7 +94,10 @@ export const createCacheArtifactInventory = ({
     }
     const inspect = (): void => {
       const stats = fileSystem.lstatSync(resolvedPayload, { bigint: true })
-      if (stats.isSymbolicLink() || !stats.isFile() || String(stats.nlink) != '1' ||
+      const validKind = kind == 'file'
+        ? stats.isFile() && String(stats.nlink) == '1'
+        : stats.isDirectory()
+      if (stats.isSymbolicLink() || !validKind ||
         !sameNodeIdentity(nodeIdentity(stats), expectedIdentity)) {
         throw new Error('cache_delete_failed')
       }
@@ -100,6 +113,7 @@ export const createCacheArtifactInventory = ({
   const captureArtifact = (
     root: DirectDirectoryGuard,
     name: CacheArtifactName,
+    kind: 'file' | 'directory',
   ): CapturedArtifact | null => {
     revalidateDirectDirectory(root)
     const targetPath = pathModule.resolve(resolvedRoot, name)
@@ -114,7 +128,10 @@ export const createCacheArtifactInventory = ({
       }
       throw error
     }
-    if (stats.isSymbolicLink() || !stats.isFile() || String(stats.nlink) != '1') {
+    const validKind = kind == 'file'
+      ? stats.isFile() && String(stats.nlink) == '1'
+      : stats.isDirectory()
+    if (stats.isSymbolicLink() || !validKind) {
       throw new Error('cache_target_invalid')
     }
     const realTarget = pathModule.resolve(String(fileSystem.realpathSync(targetPath)))
@@ -127,7 +144,7 @@ export const createCacheArtifactInventory = ({
         path: targetPath,
         basename: name,
         identity: nodeIdentity(stats),
-        kind: 'file',
+        kind,
       },
     }
   }
@@ -142,12 +159,12 @@ export const createCacheArtifactInventory = ({
 
     try {
       const captured: CapturedArtifact[] = []
-      for (const name of CACHE_DB_ARTIFACT_NAMES) {
+      for (const spec of ALL_CACHE_ARTIFACT_SPECS) {
         try {
-          const artifact = captureArtifact(root, name)
+          const artifact = captureArtifact(root, spec.name, spec.kind)
           if (artifact != null) captured.push(artifact)
         } catch {
-          return { status: 'failed', code: 'cache_target_invalid', failedArtifact: name }
+          return { status: 'failed', code: 'cache_target_invalid', failedArtifact: spec.name }
         }
       }
 
@@ -158,7 +175,7 @@ export const createCacheArtifactInventory = ({
             source: artifact.source,
             prefix: `.${artifact.name}.isolate-`,
             verifySource: async payloadPath => {
-              verifyMovedPayload(root, artifact.source.identity, payloadPath)
+              verifyMovedPayload(root, artifact.source.identity, payloadPath, artifact.source.kind)
             },
           })
           if (result.state != 'isolated') {
@@ -171,14 +188,14 @@ export const createCacheArtifactInventory = ({
       }
 
       const verifyStableAbsence = (): CacheArtifactClearResult => {
-        for (const name of CACHE_DB_ARTIFACT_NAMES) {
+        for (const spec of ALL_CACHE_ARTIFACT_SPECS) {
           try {
             revalidateDirectDirectory(root)
-            fileSystem.lstatSync(pathModule.join(resolvedRoot, name), { bigint: true })
-            return { status: 'failed', code: 'cache_delete_failed', failedArtifact: name }
+            fileSystem.lstatSync(pathModule.join(resolvedRoot, spec.name), { bigint: true })
+            return { status: 'failed', code: 'cache_delete_failed', failedArtifact: spec.name }
           } catch (error) {
             if (errorCode(error) != 'ENOENT') {
-              return { status: 'failed', code: 'cache_delete_failed', failedArtifact: name }
+              return { status: 'failed', code: 'cache_delete_failed', failedArtifact: spec.name }
             }
           }
         }
@@ -197,7 +214,7 @@ export const createCacheArtifactInventory = ({
         const result = await reclaimIsolatedPayload({
           guard: artifact.guard,
           verifyPayload: async payloadPath => {
-            verifyMovedPayload(root, artifact.guard.expectedIdentity, payloadPath)
+            verifyMovedPayload(root, artifact.guard.expectedIdentity, payloadPath, artifact.guard.kind)
           },
         })
         if (result.state == 'retained') retained ??= artifact.name

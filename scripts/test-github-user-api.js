@@ -3,6 +3,7 @@ const path = require('node:path')
 
 const loadTsModule = require('./test-utils/load-ts-module')
 
+const githubUserApi = require('../src/common/utils/githubUserApi')
 const {
   GITHUB_USER_API_LIMITS,
   createGitHubUserApiError,
@@ -12,7 +13,7 @@ const {
   downloadGitHubUserApiScripts,
 } = require('../src/common/utils/githubUserApi')
 
-const repository = 'Macrohard0001/lx-ikun-music-sources'
+const repository = 'pdone/lx-music-source'
 const commitSha = 'a'.repeat(40)
 const branchUrl = `https://api.github.com/repos/${repository}/branches/main`
 const treeUrl = `https://api.github.com/repos/${repository}/git/trees/${commitSha}?recursive=1`
@@ -34,7 +35,7 @@ const createTreeEntry = path => ({
 
 const createSnapshot = files => ({
   commitSha,
-  version: 'v260724',
+  version: 'main',
   files,
 })
 
@@ -57,49 +58,24 @@ const loadGitHubUserApiClient = request => loadTsModule(
   path.join(__dirname, '../src/renderer/utils/githubUserApi.js'),
   {
     './request': { httpFetch: request },
-    '@common/utils/githubUserApi': {
-      createGitHubUserApiError,
-      parseGitHubUserApiSnapshot,
-      buildGitHubUserApiRawUrl,
-      buildGitHubUserApiCdnUrl,
-      downloadGitHubUserApiScripts,
-    },
+    '@common/utils/githubUserApi': githubUserApi,
   },
 )
 
 const treeData = createTreeData([
-  createTreeEntry('V260506'),
-  createTreeEntry('v260724'),
-  createTreeEntry('notes'),
-  createTreeEntry('v260724/V260720-其他'),
-  createTreeEntry('v260724/V260720-推荐'),
-  createTreeEntry('v260724/online'),
-  {
-    type: 'blob',
-    path: 'v260724/V260720-其他/中文 音源.js',
-    sha: 'b'.repeat(40),
-    size: 120,
-  },
-  {
-    type: 'blob',
-    path: 'v260724/V260720-推荐/recommend.JS',
-    sha: 'c'.repeat(40),
-    size: 220,
-  },
-  {
-    type: 'blob',
-    path: 'v260724/online/latest.js',
-    sha: 'd'.repeat(40),
-    size: 320,
-  },
-  {
-    type: 'blob',
-    path: 'v260724/direct.js',
-    sha: 'e'.repeat(40),
-    size: 20,
-  },
-  { type: 'blob', path: 'v260724/report.png', sha: 'f'.repeat(40), size: 420 },
-  { type: 'blob', path: 'outside.js', sha: '0'.repeat(40), size: 10 },
+  createTreeEntry('fish'),
+  createTreeEntry('中文 音源'),
+  createTreeEntry('.github'),
+  { type: 'blob', path: 'fish/1.9.0.js', sha: 'a'.repeat(40), size: 120 },
+  { type: 'blob', path: 'fish/latest.js', sha: 'b'.repeat(40), size: 220 },
+  { type: 'blob', path: '中文 音源/latest.js', sha: 'c'.repeat(40), size: 320 },
+  ...[
+    'README.md', 'outside.js', 'latest.js', '.github/latest.js',
+    'fish/archive/latest.js', 'fish/latest.js.map', 'fish/latest.json',
+    'v260724/online/old.js', '../latest.js', '/latest.js',
+  ].map(path => ({ type: 'blob', path, sha: 'd'.repeat(40), size: 10 })),
+  { type: 'tree', path: 'directory/latest.js', sha: 'e'.repeat(40) },
+  { type: 'commit', path: 'submodule/latest.js', sha: 'f'.repeat(40) },
 ])
 
 assert.deepStrictEqual(GITHUB_USER_API_LIMITS, {
@@ -121,39 +97,22 @@ const snapshot = parseGitHubUserApiSnapshot(
   treeData,
 )
 
-assert.strictEqual(snapshot.version, 'v260724')
+assert.strictEqual(snapshot.version, 'main')
 assert.strictEqual(snapshot.commitSha, commitSha)
 assert.deepStrictEqual(snapshot.files, [
-  {
-    path: 'v260724/V260720-其他/中文 音源.js',
-    blobSha: 'b'.repeat(40),
-    size: 120,
-    group: 'V260720-其他',
-  },
-  {
-    path: 'v260724/V260720-推荐/recommend.JS',
-    blobSha: 'c'.repeat(40),
-    size: 220,
-    group: 'V260720-推荐',
-  },
-  {
-    path: 'v260724/online/latest.js',
-    blobSha: 'd'.repeat(40),
-    size: 320,
-    group: 'online',
-  },
-  {
-    path: 'v260724/direct.js',
-    blobSha: 'e'.repeat(40),
-    size: 20,
-    group: 'v260724',
-  },
+  { path: 'fish/latest.js', blobSha: 'b'.repeat(40), size: 220, group: 'fish' },
+  { path: '中文 音源/latest.js', blobSha: 'c'.repeat(40), size: 320, group: '中文 音源' },
 ])
 
 assert.strictEqual(
-  buildGitHubUserApiRawUrl(commitSha, snapshot.files[0].path),
-  `https://raw.githubusercontent.com/${repository}/${commitSha}/v260724/V260720-%E5%85%B6%E4%BB%96/%E4%B8%AD%E6%96%87%20%E9%9F%B3%E6%BA%90.js`,
+  buildGitHubUserApiRawUrl(commitSha, snapshot.files[1].path),
+  `https://raw.githubusercontent.com/pdone/lx-music-source/${commitSha}/%E4%B8%AD%E6%96%87%20%E9%9F%B3%E6%BA%90/latest.js`,
 )
+assert.strictEqual(
+  buildGitHubUserApiCdnUrl(commitSha, snapshot.files[1].path),
+  `https://cdn.jsdelivr.net/gh/pdone/lx-music-source@${commitSha}/%E4%B8%AD%E6%96%87%20%E9%9F%B3%E6%BA%90/latest.js`,
+)
+
 assert.throws(
   () => buildGitHubUserApiRawUrl('bad', snapshot.files[0].path),
   expectGitHubError('GITHUB_INVALID_RESPONSE'),
@@ -165,7 +124,7 @@ assert.throws(
 )
 assert.throws(
   () => parseGitHubUserApiSnapshot({ commit: { sha: commitSha } }, createTreeData([])),
-  expectGitHubError('GITHUB_VERSION_NOT_FOUND'),
+  expectGitHubError('GITHUB_SCRIPTS_NOT_FOUND'),
 )
 assert.throws(
   () => parseGitHubUserApiSnapshot({ commit: { sha: 'bad' } }, createTreeData([])),
@@ -192,7 +151,7 @@ assert.throws(
     { type: 'commit', path: 'v260724/submodule', sha: 'bad' },
     {
       type: 'blob',
-      path: 'v260724/group/valid.js',
+      path: 'fish/latest.js',
       sha: '1'.repeat(40),
       size: 1,
     },
@@ -204,7 +163,7 @@ assert.throws(
     { type: 'tree', path: 'v260724', sha: 'bad' },
     {
       type: 'blob',
-      path: 'v260724/group/valid.js',
+      path: 'fish/latest.js',
       sha: '1'.repeat(40),
       size: 1,
     },
@@ -222,7 +181,7 @@ assert.throws(
     createTreeEntry('v260724'),
     ...Array.from({ length: 201 }, (_, index) => ({
       type: 'blob',
-      path: `v260724/group/${index}.js`,
+      path: `source-${index}/latest.js`,
       sha: index.toString(16).padStart(40, '0'),
       size: 1,
     })),
@@ -234,7 +193,7 @@ assert.throws(
     createTreeEntry('v260724'),
     {
       type: 'blob',
-      path: 'v260724/group/large.js',
+      path: 'fish/latest.js',
       sha: '1'.repeat(40),
       size: 9_000_001,
     },
@@ -246,7 +205,7 @@ assert.throws(
     createTreeEntry('v260724'),
     ...Array.from({ length: 6 }, (_, index) => ({
       type: 'blob',
-      path: `v260724/group/total-${index}.js`,
+      path: `source-${index}/latest.js`,
       sha: String(index + 1).repeat(40),
       size: 8_500_000,
     })),
@@ -256,23 +215,11 @@ assert.throws(
 
 const main = async() => {
   const clientTreeData = createTreeData([
-    createTreeEntry('v260724'),
-    createTreeEntry('v260724/V260720-\u5176\u4ed6'),
-    {
-      type: 'blob',
-      path: 'v260724/V260720-\u5176\u4ed6/\u4e2d\u6587 \u97f3\u6e90.js',
-      sha: 'b'.repeat(40),
-      size: 120,
-    },
+    createTreeEntry('中文 音源'),
+    { type: 'blob', path: '中文 音源/latest.js', sha: 'b'.repeat(40), size: 120 },
   ])
-  const rawUrl = buildGitHubUserApiRawUrl(
-    commitSha,
-    'v260724/V260720-\u5176\u4ed6/\u4e2d\u6587 \u97f3\u6e90.js',
-  )
-  const cdnUrl = buildGitHubUserApiCdnUrl(
-    commitSha,
-    'v260724/V260720-\u5176\u4ed6/\u4e2d\u6587 \u97f3\u6e90.js',
-  )
+  const rawUrl = buildGitHubUserApiRawUrl(commitSha, '中文 音源/latest.js')
+  const cdnUrl = buildGitHubUserApiCdnUrl(commitSha, '中文 音源/latest.js')
   const request = createResponseRequest(new Map([
     [branchUrl, { statusCode: 200, body: { commit: { sha: commitSha } } }],
     [treeUrl, { statusCode: 200, body: clientTreeData }],
@@ -287,12 +234,12 @@ const main = async() => {
   const discoveredSnapshot = await getGitHubUserApiSnapshot()
   assert.deepStrictEqual(discoveredSnapshot, {
     commitSha,
-    version: 'v260724',
+    version: 'main',
     files: [{
-      path: 'v260724/V260720-\u5176\u4ed6/\u4e2d\u6587 \u97f3\u6e90.js',
+      path: '中文 音源/latest.js',
       blobSha: 'b'.repeat(40),
       size: 120,
-      group: 'V260720-\u5176\u4ed6',
+      group: '中文 音源',
     }],
   })
   assert.deepStrictEqual(request.calls.slice(0, 2), [
@@ -320,9 +267,9 @@ const main = async() => {
     remote: {
       provider: 'github',
       repository,
-      version: 'v260724',
-      group: 'V260720-\u5176\u4ed6',
-      path: 'v260724/V260720-\u5176\u4ed6/\u4e2d\u6587 \u97f3\u6e90.js',
+      version: 'main',
+      group: '中文 音源',
+      path: '中文 音源/latest.js',
       blobSha: 'b'.repeat(40),
       commitSha,
     },
@@ -331,13 +278,6 @@ const main = async() => {
     url: rawUrl,
     options: { format: 'text', follow_max: 3, timeout: 30_000 },
   })
-  assert.match(rawUrl, new RegExp(
-    `${commitSha}/v260724/V260720-%E5%85%B6%E4%BB%96/%E4%B8%AD%E6%96%87%20%E9%9F%B3%E6%BA%90\\.js$`,
-  ))
-  assert.match(cdnUrl, new RegExp(
-    `lx-ikun-music-sources@${commitSha}/v260724/V260720-%E5%85%B6%E4%BB%96/` +
-    '%E4%B8%AD%E6%96%87%20%E9%9F%B3%E6%BA%90\\.js$',
-  ))
   const rawScriptCases = [
     {
       response: { statusCode: 200, body: {}, raw: Buffer.from('{}') },
@@ -528,21 +468,21 @@ const main = async() => {
     [[rawUrl, { statusCode: 200, body: Buffer.from('not text') }]],
     client => client.downloadSnapshot(discoveredSnapshot),
     'GITHUB_INVALID_SCRIPT',
-    /v260724\/V260720-\u5176\u4ed6\/\u4e2d\u6587 \u97f3\u6e90\.js/,
+    /中文 音源\/latest\.js/,
   )
 
   const concurrencySnapshot = createSnapshot(Array.from({ length: 9 }, (_, index) => ({
-    path: `v260724/online/${index}.js`,
+    path: `source-${index}/latest.js`,
     blobSha: index.toString(16).padStart(40, '0'),
     size: 1,
-    group: 'online',
+    group: `source-${index}`,
   })))
   let active = 0
   let maxActive = 0
   const scripts = await downloadGitHubUserApiScripts(concurrencySnapshot, async file => {
     active++
     maxActive = Math.max(maxActive, active)
-    const index = Number.parseInt(file.path.match(/(\d+)\.js$/)[1])
+    const index = Number.parseInt(file.group.substring('source-'.length))
     await new Promise(resolve => setTimeout(resolve, (9 - index) % 4))
     active--
     return `script-${index}`
@@ -556,9 +496,9 @@ const main = async() => {
   assert.deepStrictEqual(scripts[0].remote, {
     provider: 'github',
     repository,
-    version: 'v260724',
-    group: 'online',
-    path: 'v260724/online/0.js',
+    version: 'main',
+    group: 'source-0',
+    path: 'source-0/latest.js',
     blobSha: '0'.repeat(40),
     commitSha,
   })
@@ -574,16 +514,16 @@ const main = async() => {
 
   const observeControlledFailure = async rejectionReason => {
     const queuedSnapshot = createSnapshot(Array.from({ length: 6 }, (_, index) => ({
-      path: `v260724/online/queued-${index}.js`,
+      path: `source-${index}/latest.js`,
       blobSha: index.toString(16).padStart(40, '0'),
       size: 1,
-      group: 'online',
+      group: `source-${index}`,
     })))
     const started = []
     const controls = []
     let active = 0
     const controlledDownload = downloadGitHubUserApiScripts(queuedSnapshot, file => {
-      const index = Number.parseInt(file.path.match(/(\d+)\.js$/)[1])
+      const index = Number.parseInt(file.group.substring('source-'.length))
       started.push(index)
       active++
       if (index >= GITHUB_USER_API_LIMITS.maxConcurrency) {
@@ -651,7 +591,7 @@ const main = async() => {
       createTreeEntry('v260724'),
       ...Array.from({ length: 200 }, (_, index) => ({
         type: 'blob',
-        path: `v260724/online/exact-count-${index}.js`,
+        path: `source-${index}/latest.js`,
         sha: index.toString(16).padStart(40, '0'),
         size: 1,
       })),
@@ -670,7 +610,7 @@ const main = async() => {
       createTreeEntry('v260724'),
       ...exactSizes.map((size, index) => ({
         type: 'blob',
-        path: `v260724/online/exact-size-${index}.js`,
+        path: `source-${index}/latest.js`,
         sha: String(index + 1).repeat(40),
         size,
       })),
@@ -701,7 +641,7 @@ const main = async() => {
   )
   await assert.rejects(
     downloadGitHubUserApiScripts(createSnapshot([{
-      path: 'v260724/online/large.js',
+      path: 'online/latest.js',
       blobSha: '1'.repeat(40),
       size: 1,
       group: 'online',
@@ -710,7 +650,7 @@ const main = async() => {
   )
   await assert.rejects(
     downloadGitHubUserApiScripts(createSnapshot([{
-      path: 'v260724/online/unicode-large.js',
+      path: 'online/latest.js',
       blobSha: '2'.repeat(40),
       size: 1,
       group: 'online',
@@ -719,20 +659,20 @@ const main = async() => {
   )
   await assert.rejects(
     downloadGitHubUserApiScripts(createSnapshot(Array.from({ length: 6 }, (_, index) => ({
-      path: `v260724/online/total-${index}.js`,
+      path: `source-${index}/latest.js`,
       blobSha: String(index + 1).repeat(40),
       size: 1,
-      group: 'online',
+      group: `source-${index}`,
     }))), async() => 'x'.repeat(8_500_000)),
     expectGitHubError('GITHUB_BATCH_LIMIT'),
   )
   let fetched = false
   await assert.rejects(
     downloadGitHubUserApiScripts(createSnapshot(Array.from({ length: 201 }, (_, index) => ({
-      path: `v260724/online/${index}.js`,
+      path: `source-${index}/latest.js`,
       blobSha: index.toString(16).padStart(40, '0'),
       size: 1,
-      group: 'online',
+      group: `source-${index}`,
     }))), async() => {
       fetched = true
       return 'script'

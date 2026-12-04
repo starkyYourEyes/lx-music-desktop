@@ -4,10 +4,13 @@ import {
   CACHE_MIGRATION_NAME,
   CACHE_MIGRATION_V1_CHECKSUM,
   CACHE_MIGRATION_V1_NAME,
+  CACHE_MIGRATION_V2_CHECKSUM,
+  CACHE_MIGRATION_V2_NAME,
   CACHE_SCHEMA_V1_VERSION,
+  CACHE_SCHEMA_V2_VERSION,
   CACHE_SCHEMA_VERSION,
 } from './cacheMigrate'
-import { CACHE_SCHEMA_SOURCE, CACHE_SCHEMA_V1_SOURCE } from './cacheTables'
+import { CACHE_SCHEMA_SOURCE, CACHE_SCHEMA_V1_SOURCE, CACHE_SCHEMA_V2_SOURCE } from './cacheTables'
 import type { SchemaContract } from './schemaContract'
 import { verifyDatabaseAgainstContract } from './verifyDB'
 
@@ -18,7 +21,7 @@ export type CacheSchemaVerification =
   | { ok: false, diagnostic: CacheSchemaDiagnostic }
 
 export type CacheSchemaInspection =
-  | { ok: true, version: 1 | 2 }
+  | { ok: true, version: 1 | 2 | 3 }
   | { ok: false, diagnostic: CacheSchemaDiagnostic }
 
 interface ColumnRow {
@@ -131,6 +134,24 @@ v2Columns.set('music_urls', [
   ['last_accessed_at_ms', 'INTEGER', true, 0],
 ])
 
+const v3Columns = new Map(v2Columns)
+v3Columns.set('audio_cache_entries', [
+  ['provider', 'TEXT', true, 1],
+  ['source_track_id', 'TEXT', true, 2],
+  ['quality', 'TEXT', true, 3],
+  ['file_key', 'TEXT', true, 0],
+  ['state', 'TEXT', true, 0],
+  ['ext', 'TEXT', true, 0],
+  ['mime_type', 'TEXT', true, 0],
+  ['total_bytes', 'INTEGER', true, 0],
+  ['stored_bytes', 'INTEGER', true, 0],
+  ['ranges_json', 'TEXT', true, 0],
+  ['etag', 'TEXT', false, 0],
+  ['last_modified', 'TEXT', false, 0],
+  ['created_at_ms', 'INTEGER', true, 0],
+  ['last_accessed_at_ms', 'INTEGER', true, 0],
+])
+
 const indexSignature = (
   name: string | null,
   unique: boolean,
@@ -188,6 +209,13 @@ const expectedIndexes = new Map<string, readonly string[]>([
       'original_provider', 'original_track_id', 'candidate_provider', 'candidate_track_id',
     ]),
   ]],
+  ['audio_cache_entries', [
+    indexSignature(null, true, 'pk', false, ['provider', 'source_track_id', 'quality']),
+    indexSignature(null, true, 'u', false, ['file_key']),
+    indexSignature('audio_cache_entries_lru', false, 'c', false, [
+      'state', 'last_accessed_at_ms', 'created_at_ms', 'provider', 'source_track_id', 'quality',
+    ]),
+  ]],
 ])
 
 const foreignKeySignature = (
@@ -217,9 +245,10 @@ const expectedForeignKeys = new Map<string, readonly string[]>([
     'NO ACTION',
     'CASCADE',
   )]],
+  ['audio_cache_entries', []],
 ])
 
-const createCacheCheckContract = (includeReportedQuality: boolean): SchemaContract => ({
+const createCacheCheckContract = (includeReportedQuality: boolean, includeAudioCache: boolean): SchemaContract => ({
   tables: [
     {
       name: 'cache_schema_migrations',
@@ -290,6 +319,22 @@ const createCacheCheckContract = (includeReportedQuality: boolean): SchemaContra
         { name: 'byte_size.nonnegative', expression: 'byte_size >= 0' },
       ],
     },
+    ...(includeAudioCache ? [{
+      name: 'audio_cache_entries',
+      columns: [],
+      indexes: [],
+      foreignKeys: [],
+      checks: [
+        { name: 'quality.enum', expression: "quality IN ('128k','192k','320k','flac','flac24bit','ape','wav')" },
+        { name: 'file_key.length', expression: 'length(file_key) = 64' },
+        { name: 'state.enum', expression: "state IN ('partial','complete')" },
+        { name: 'total_bytes.nonnegative', expression: 'total_bytes >= 0' },
+        { name: 'stored_bytes.bounds', expression: 'stored_bytes >= 0 AND (total_bytes = 0 OR stored_bytes <= total_bytes)' },
+        { name: 'ranges_json.valid', expression: 'json_valid(ranges_json)' },
+        { name: 'created_at_ms.nonnegative', expression: 'created_at_ms >= 0' },
+        { name: 'last_accessed_at_ms.order', expression: 'last_accessed_at_ms >= created_at_ms' },
+      ],
+    }] : []),
   ],
 })
 
@@ -472,28 +517,40 @@ const isIntegrityError = (error: unknown): boolean =>
   /^(SQLITE_CORRUPT|SQLITE_NOTADB)(?:_|$)/.test(errorCode(error))
 
 interface CacheSchemaContract {
-  version: 1 | 2
+  version: 1 | 2 | 3
   columns: Map<string, readonly ColumnContract[]>
   checks: SchemaContract
   tableSql: Map<string, string>
-  ledger: ReadonlyArray<readonly [version: 1 | 2, name: string, checksum: string]>
+  ledger: ReadonlyArray<readonly [version: 1 | 2 | 3, name: string, checksum: string]>
 }
 
 const v1Contract: CacheSchemaContract = {
   version: CACHE_SCHEMA_V1_VERSION,
   columns: v1Columns,
-  checks: createCacheCheckContract(false),
+  checks: createCacheCheckContract(false, false),
   tableSql: expectedTableSql(CACHE_SCHEMA_V1_SOURCE),
   ledger: [[CACHE_SCHEMA_V1_VERSION, CACHE_MIGRATION_V1_NAME, CACHE_MIGRATION_V1_CHECKSUM]],
 }
 
 const v2Contract: CacheSchemaContract = {
-  version: CACHE_SCHEMA_VERSION,
+  version: CACHE_SCHEMA_V2_VERSION,
   columns: v2Columns,
-  checks: createCacheCheckContract(true),
+  checks: createCacheCheckContract(true, false),
+  tableSql: expectedTableSql(CACHE_SCHEMA_V2_SOURCE),
+  ledger: [
+    [CACHE_SCHEMA_V1_VERSION, CACHE_MIGRATION_V1_NAME, CACHE_MIGRATION_V1_CHECKSUM],
+    [CACHE_SCHEMA_V2_VERSION, CACHE_MIGRATION_V2_NAME, CACHE_MIGRATION_V2_CHECKSUM],
+  ],
+}
+
+const v3Contract: CacheSchemaContract = {
+  version: CACHE_SCHEMA_VERSION,
+  columns: v3Columns,
+  checks: createCacheCheckContract(true, true),
   tableSql: expectedTableSql(CACHE_SCHEMA_SOURCE),
   ledger: [
     [CACHE_SCHEMA_V1_VERSION, CACHE_MIGRATION_V1_NAME, CACHE_MIGRATION_V1_CHECKSUM],
+    [CACHE_SCHEMA_V2_VERSION, CACHE_MIGRATION_V2_NAME, CACHE_MIGRATION_V2_CHECKSUM],
     [CACHE_SCHEMA_VERSION, CACHE_MIGRATION_NAME, CACHE_MIGRATION_CHECKSUM],
   ],
 }
@@ -581,17 +638,22 @@ const verifyCacheSchemaVersion = (
 export const verifyCacheSchemaV1 = (db: Database.Database): CacheSchemaVerification =>
   verifyCacheSchemaVersion(db, v1Contract)
 
-export const verifyCacheSchema = (db: Database.Database): CacheSchemaVerification =>
+export const verifyCacheSchemaV2 = (db: Database.Database): CacheSchemaVerification =>
   verifyCacheSchemaVersion(db, v2Contract)
+
+export const verifyCacheSchema = (db: Database.Database): CacheSchemaVerification =>
+  verifyCacheSchemaVersion(db, v3Contract)
 
 export const inspectCacheSchema = (db: Database.Database): CacheSchemaInspection => {
   const version = db.pragma('user_version', { simple: true })
-  if (version !== CACHE_SCHEMA_V1_VERSION && version !== CACHE_SCHEMA_VERSION) {
+  if (version !== CACHE_SCHEMA_V1_VERSION && version !== CACHE_SCHEMA_V2_VERSION && version !== CACHE_SCHEMA_VERSION) {
     return { ok: false, diagnostic: 'cache_schema_invalid' }
   }
   const verification = version == CACHE_SCHEMA_V1_VERSION
     ? verifyCacheSchemaV1(db)
-    : verifyCacheSchema(db)
+    : version == CACHE_SCHEMA_V2_VERSION
+      ? verifyCacheSchemaV2(db)
+      : verifyCacheSchema(db)
   return verification.ok ? { ok: true, version } : verification
 }
 

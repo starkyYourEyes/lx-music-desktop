@@ -1,6 +1,101 @@
 export const STORAGE_CACHE_GENERATION_EVENT = 'storage_cache_generation_v1' as const
 
+export const AUDIO_CACHE_COMPLETED_EVENT = 'audio_cache_entry_completed' as const
+
+export const MUSIC_URL_FALLBACK_TTL_MS = 15 * 60 * 1000
+
+/** Longest a cached playback URL may be trusted, whatever expiry the provider or URL claims. */
+export const MUSIC_URL_MAX_TTL_MS = 24 * 60 * 60 * 1000
+
+export const AUDIO_CACHE_DEFAULT_MAX_BYTES = 2048 * 1024 * 1024
+
+export const AUDIO_CACHE_PARTIAL_MAX_IDLE_MS = 7 * 24 * 60 * 60 * 1000
+
 export type StorageCacheGenerationV1 = number
+
+export type ByteRangeTuple = readonly [start: number, end: number]
+
+export type AudioCacheEntryStateV1 = 'partial' | 'complete'
+
+export interface AudioCacheKeyV1 {
+  provider: LX.OnlineSource
+  sourceTrackId: string
+  quality: LX.Quality
+}
+
+export interface AudioCacheEntryV1 extends AudioCacheKeyV1 {
+  fileKey: string
+  state: AudioCacheEntryStateV1
+  ext: string
+  mimeType: string
+  totalBytes: number
+  storedBytes: number
+  ranges: ByteRangeTuple[]
+  etag: string | null
+  lastModified: string | null
+  createdAtMs: number
+  lastAccessedAtMs: number
+}
+
+export interface AudioCacheUpsertPartialInputV1 extends AudioCacheKeyV1 {
+  fileKey: string
+  ext: string
+  mimeType: string
+  totalBytes: number
+  storedBytes: number
+  ranges: ByteRangeTuple[]
+  etag: string | null
+  lastModified: string | null
+  nowMs: number
+}
+
+export interface AudioCachePromoteCompleteInputV1 extends AudioCacheKeyV1 {
+  fileKey: string
+  ext: string
+  mimeType: string
+  totalBytes: number
+  etag: string | null
+  lastModified: string | null
+  nowMs: number
+}
+
+export interface AudioCacheStatsV1 {
+  completeCount: number
+  partialCount: number
+  storedBytes: number
+  maxBytes: number
+  cacheDir?: string
+  defaultCacheDir?: string
+}
+
+export interface AudioCachePruneInputV1 {
+  nowMs: number
+  maxBytes: number
+  partialMaxIdleMs?: number
+  batchSize?: number
+  /** File keys owned by live stream sessions; never pruned. */
+  protectedFileKeys?: readonly string[]
+}
+
+export interface AudioCachePruneReportV1 {
+  status: 'completed'
+  deletedCount: number
+  deletedBytes: number
+  deletedEntries: Array<{ fileKey: string, ext: string, state: AudioCacheEntryStateV1 }>
+}
+
+export type AudioCachePruneResultV1 = AudioCachePruneReportV1 | {
+  status: 'unavailable'
+  code: CacheDiagnosticCodeV1
+}
+
+export interface AudioCacheCompletedEventV1 {
+  provider: LX.OnlineSource
+  sourceTrackId: string
+  quality: LX.Quality
+  ext: string
+  musicInfo: LX.Music.MusicInfoOnline
+}
 
 export type PersistentMusicUrlProviderV1 = 'wy' | 'tx'
 
@@ -28,6 +123,13 @@ export interface AuthorizedMusicUrlGetInputV1 extends AuthorizedMusicUrlKeyV1 {
 export interface MusicUrlCacheValueV1 {
   url: string
   reportedQuality: LX.Quality | null
+  expiresAtMs: number
+}
+
+export interface MusicUrlCacheWriteValueV1 {
+  url: string
+  reportedQuality: LX.Quality | null
+  expiresAtMs?: number
 }
 
 export interface AuthorizedMusicUrlPutInputV1 extends AuthorizedMusicUrlGetInputV1 {
@@ -149,4 +251,8 @@ export type CacheReadResultV1<T> =
 
 export type CacheWriteResultV1 =
   | { status: 'stored' }
+  | { status: 'unavailable', code: CacheDiagnosticCodeV1 }
+
+export type CacheExecutionResultV1<T> =
+  | { status: 'completed', value: T }
   | { status: 'unavailable', code: CacheDiagnosticCodeV1 }

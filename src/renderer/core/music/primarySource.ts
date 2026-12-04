@@ -1,4 +1,5 @@
 import { createPlaybackSourceError, toPlaybackSourceError } from '@common/utils/playbackSourceError'
+import { getPlaybackPrimarySource } from '@common/utils/playbackSourceSetting'
 import { qualityList, userApi } from '@renderer/store'
 import { appSetting } from '@renderer/store/setting'
 import { ensureUserApi, sendUserApiRequest, userApiRequestCancel } from '@renderer/utils/ipc'
@@ -6,7 +7,7 @@ import { supportQuality } from '@renderer/utils/musicSdk/api-source'
 import { deriveQualityListFromCapabilities } from './playback/sourceSelectors'
 
 export interface PrimarySourceCapabilityControllerDependencies {
-  getPrimaryId: () => string
+  getPrimaryId: (source?: LX.Source) => string
   isInstalledCustom: (apiId: string) => boolean
   isCustomRegistryLoaded: () => boolean
   getBuiltinCapabilities: (apiId: string) => LX.Playback.SourceCapabilities | undefined
@@ -27,7 +28,7 @@ export interface PrimarySourceActionInput {
 }
 
 export interface PrimarySourceCapabilityController {
-  ensurePrimaryCapabilities: () => Promise<LX.Playback.SourceCapabilities>
+  ensurePrimaryCapabilities: (source?: LX.Source) => Promise<LX.Playback.SourceCapabilities>
   requestPrimaryAction: <T>(input: PrimarySourceActionInput) => {
     canceleFn: () => void
     promise: Promise<T>
@@ -98,7 +99,7 @@ export const createPrimarySourceCapabilityController = (
     return created
   }
   const requestPrimaryAction = <T>(input: PrimarySourceActionInput) => {
-    const apiId = deps.getPrimaryId()
+    const apiId = deps.getPrimaryId(input.source)
     const requestId = deps.createRequestId()
     let isCancelled = false
     const canceleFn = () => {
@@ -169,7 +170,7 @@ export const createPrimarySourceCapabilityController = (
   }
   return {
     // eslint-disable-next-line @typescript-eslint/promise-function-async -- Forward the per-ID promise without wrapping it.
-    ensurePrimaryCapabilities: () => ensureFor(deps.getPrimaryId()),
+    ensurePrimaryCapabilities: source => ensureFor(deps.getPrimaryId(source)),
     requestPrimaryAction,
     invalidate(apiId) {
       invalidationTokenByApiId.set(apiId, tokenFor(apiId) + 1)
@@ -190,7 +191,7 @@ const builtinCapabilities = (apiId: string): LX.Playback.SourceCapabilities | un
 
 let requestSequence = 0
 export const primarySourceCapabilityController = createPrimarySourceCapabilityController({
-  getPrimaryId: () => appSetting['common.apiSource'],
+  getPrimaryId: source => getPlaybackPrimarySource(appSetting, source),
   isInstalledCustom: apiId => userApi.list.some(api => api.id == apiId),
   isCustomRegistryLoaded: () => userApi.listLoaded,
   getBuiltinCapabilities: builtinCapabilities,
@@ -209,5 +210,5 @@ export const primarySourceCapabilityController = createPrimarySourceCapabilityCo
 })
 
 // eslint-disable-next-line @typescript-eslint/promise-function-async -- Preserve the controller promise identity for callers.
-export const ensurePrimarySourceCapabilities = () => primarySourceCapabilityController.ensurePrimaryCapabilities()
+export const ensurePrimarySourceCapabilities = (source?: LX.Source) => primarySourceCapabilityController.ensurePrimaryCapabilities(source)
 export const requestPrimarySourceAction = <T>(input: PrimarySourceActionInput) => primarySourceCapabilityController.requestPrimaryAction<T>(input)

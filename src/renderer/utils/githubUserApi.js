@@ -1,5 +1,7 @@
 import { httpFetch } from './request'
 import {
+  GITHUB_USER_API_REPOSITORY,
+  GITHUB_USER_API_BRANCH,
   createGitHubUserApiError,
   parseGitHubUserApiSnapshot,
   buildGitHubUserApiRawUrl,
@@ -7,8 +9,8 @@ import {
   downloadGitHubUserApiScripts,
 } from '@common/utils/githubUserApi'
 
-const branchUrl = 'https://api.github.com/repos/Macrohard0001/lx-ikun-music-sources/branches/main'
-const treeUrlPrefix = 'https://api.github.com/repos/Macrohard0001/lx-ikun-music-sources/git/trees/'
+const branchUrl = `https://api.github.com/repos/${GITHUB_USER_API_REPOSITORY}/branches/${GITHUB_USER_API_BRANCH}`
+const treeUrlPrefix = `https://api.github.com/repos/${GITHUB_USER_API_REPOSITORY}/git/trees/`
 const apiHeaders = { Accept: 'application/vnd.github+json' }
 const commitShaRxp = /^[0-9a-f]{40}$/i
 const retryDelays = [250, 1_000]

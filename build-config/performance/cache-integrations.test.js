@@ -141,6 +141,105 @@ test('playback URLs bound validated memory and preserve tombstones after failed 
   assert.equal((await cache.lookup(key(129))).url, 'fresh')
 })
 
+test('playback URL cache enforces memory expiry, exact quality match, and non-renewing cache commits', async() => {
+  const { MUSIC_URL_FALLBACK_TTL_MS } = load('src/common/storage/cache.ts')
+  assert.equal(MUSIC_URL_FALLBACK_TTL_MS, 15 * 60 * 1000)
+  const { createPlaybackUrlCache } = load('src/renderer/core/music/playback/cache.ts', { '@renderer/utils/ipc': {} })
+  let nowMs = 1_000_000
+  const memory = new Map()
+  const persisted = new Map()
+  const saveCalls = []
+  const key = (id, quality = '320k') => ({
+    authorization: { version: 1, provider: 'wy', accountScope: 'profile-v1:user-id:1', generation: 1 },
+    sourceTrackId: String(id),
+    quality,
+  })
+  const cache = createPlaybackUrlCache({
+    memory,
+    now: () => nowMs,
+    read: async k => persisted.get(`${k.sourceTrackId}_${k.quality}`) ?? null,
+    save: async(k, value, providerExpiresAtMs) => {
+      saveCalls.push({ key: structuredClone(k), value: structuredClone(value), providerExpiresAtMs })
+      persisted.set(`${k.sourceTrackId}_${k.quality}`, { ...value })
+    },
+    remove: async k => { persisted.delete(`${k.sourceTrackId}_${k.quality}`) },
+  })
+
+  // 1. Source commit uses provider expiresAtMs when provided and shares exact timestamp between memory and disk
+  await cache.commit({
+    key: key('track-1', '320k'),
+    url: 'https://cdn.invalid/320',
+    reportedQuality: '320k',
+    origin: 'source',
+    expiresAtMs: nowMs + 60_000,
+  })
+  assert.equal(saveCalls.length, 1)
+  assert.equal(saveCalls[0].value.expiresAtMs, nowMs + 60_000)
+  assert.equal(saveCalls[0].providerExpiresAtMs, nowMs + 60_000)
+
+  // 2. Exact quality match: requesting flac does not hit 320k in memory or disk
+  assert.equal(await cache.lookup(key('track-1', 'flac')), null)
+  const freshHit = await cache.lookup(key('track-1', '320k'))
+  assert.equal(freshHit.url, 'https://cdn.invalid/320')
+  assert.equal(freshHit.expiresAtMs, nowMs + 60_000)
+  assert.equal(freshHit.provisional, false)
+
+  // 3. Memory entry expires at expiresAtMs, gets evicted, and falls through to disk
+  nowMs += 60_000
+  persisted.set('track-1_320k', {
+    url: 'https://cdn.invalid/320-refreshed-on-disk',
+    reportedQuality: '320k',
+    expiresAtMs: nowMs + 30_000,
+  })
+  const diskHit = await cache.lookup(key('track-1', '320k'))
+  assert.equal(diskHit.url, 'https://cdn.invalid/320-refreshed-on-disk')
+  assert.equal(diskHit.provisional, true)
+  assert.equal(diskHit.expiresAtMs, nowMs + 30_000)
+
+  // 4. Cache-origin commit updates memory with original expiresAtMs and does NOT write disk or extend TTL
+  const savesBefore = saveCalls.length
+  await cache.commit({
+    key: key('track-1', '320k'),
+    url: diskHit.url,
+    reportedQuality: diskHit.reportedQuality,
+    origin: 'cache',
+    expiresAtMs: diskHit.expiresAtMs,
+  })
+  assert.equal(saveCalls.length, savesBefore)
+  const memHit = await cache.lookup(key('track-1', '320k'))
+  assert.equal(memHit.provisional, false)
+  assert.equal(memHit.expiresAtMs, nowMs + 30_000)
+  assert.equal(persisted.get('track-1_320k').expiresAtMs, nowMs + 30_000)
+
+  // 5. Once disk entry also expires, lookup returns null
+  nowMs += 30_000
+  assert.equal(await cache.lookup(key('track-1', '320k')), null)
+})
+
+test('playback URL cache caps far-future provider expiry at 24 hours in memory and on disk', async() => {
+  const { MUSIC_URL_MAX_TTL_MS } = load('src/common/storage/cache.ts')
+  assert.equal(MUSIC_URL_MAX_TTL_MS, 24 * 60 * 60 * 1000)
+  const { createPlaybackUrlCache } = load('src/renderer/core/music/playback/cache.ts', { '@renderer/utils/ipc': {} })
+  const nowMs = 1_000_000
+  const saveCalls = []
+  const cache = createPlaybackUrlCache({
+    memory: new Map(),
+    now: () => nowMs,
+    read: async() => null,
+    save: async(k, value, providerExpiresAtMs) => { saveCalls.push({ value: structuredClone(value), providerExpiresAtMs }) },
+    remove: async() => {},
+  })
+  const key = {
+    authorization: { version: 1, provider: 'tx', accountScope: 'profile-v1:uin:1', generation: 1 },
+    sourceTrackId: 'far',
+    quality: '320k',
+  }
+  await cache.commit({ key, url: 'https://cdn.invalid/far', origin: 'source', expiresAtMs: 4_102_444_800_000 })
+  assert.equal(saveCalls[0].value.expiresAtMs, nowMs + MUSIC_URL_MAX_TTL_MS)
+  assert.equal(saveCalls[0].providerExpiresAtMs, nowMs + MUSIC_URL_MAX_TTL_MS)
+  assert.equal((await cache.lookup(key)).expiresAtMs, nowMs + MUSIC_URL_MAX_TTL_MS)
+})
+
 test('online playlist browsing bounds results, rejects oversized details and blocks refill after clear', async() => {
   let calls = 0
   let finish
@@ -220,4 +319,78 @@ test('lowering the saved profile immediately shrinks inactive lists while preser
   assert.equal(state.allMusicList.size, 4)
   assert.equal(state.allMusicList.get('webdav'), webdav)
   assert.equal(state.allMusicList.has('14'), true)
+})
+
+test('songList partial refresh invalidates only target playlist and leaderboard cache is bounded', async() => {
+  const profile = load('src/common/performance/cacheProfile.ts')
+  profile.applyCacheProfile('compact')
+  let songListCalls = 0
+  const songListApi = load('src/renderer/store/songList/action.ts', {
+    '@common/performance/cacheProfile': profile,
+    '@renderer/utils': { deduplicationList: value => value, toNewMusicInfo: value => value },
+    '@renderer/utils/musicSdk': {
+      __esModule: true,
+      default: {
+        kg: {
+          songList: {
+            getListDetail: async(id, page) => {
+              songListCalls++
+              return { list: [{ id: `${id}:${page}:${songListCalls}` }], source: 'kg', info: {}, total: 1, limit: 30 }
+            },
+          },
+        },
+      },
+    },
+    '@renderer/utils/ipc': {},
+    '@renderer/store/qqMusic': {},
+    '@renderer/store/dailyRecommend/action': {},
+    '@renderer/store/dailyRecommend/state': {},
+    '@renderer/store/qqDailyRecommend/action': {},
+    '@renderer/store/qqDailyRecommend/state': {},
+    '@common/utils/vueTools': { markRaw: value => value, markRawList: value => value },
+    './state': {},
+  })
+  await songListApi.getListDetail('p1', 'kg', 1, false)
+  await songListApi.getListDetail('p2', 'kg', 1, false)
+  assert.equal(songListCalls, 2)
+  // Refresh p1 only: p2 must remain cached!
+  await songListApi.getListDetail('p1', 'kg', 1, true)
+  assert.equal(songListCalls, 3)
+  await songListApi.getListDetail('p2', 'kg', 1, false)
+  assert.equal(songListCalls, 3)
+  songListApi.clearSongListCache()
+
+  let leaderboardCalls = 0
+  const leaderboardApi = load('src/renderer/store/leaderboard/action.ts', {
+    '@common/performance/cacheProfile': profile,
+    '@renderer/utils': { deduplicationList: value => value, toNewMusicInfo: value => value },
+    '@renderer/utils/musicSdk': {
+      __esModule: true,
+      default: {
+        kg: {
+          leaderboard: {
+            getList: async(bangId, page) => {
+              leaderboardCalls++
+              return { list: [{ id: `${bangId}:${page}` }], source: 'kg', total: 1, limit: 30 }
+            },
+          },
+        },
+      },
+    },
+    '@common/utils/vueTools': { markRaw: value => value, markRawList: value => value },
+    './state': { boards: {}, listDetailInfo: { list: [] } },
+  })
+  for (let id = 0; id < 21; id++) await leaderboardApi.getListDetail(`kg__${id}`, 1, false)
+  assert.equal(leaderboardCalls, 21)
+  // Entry 20 should still be cached, entry 0 should have been evicted by compact maxEntries (20)
+  await leaderboardApi.getListDetail('kg__20', 1, false)
+  assert.equal(leaderboardCalls, 21)
+  await leaderboardApi.getListDetail('kg__0', 1, false)
+  assert.equal(leaderboardCalls, 22)
+  // Refreshing kg__20 must not evict kg__19
+  await leaderboardApi.getListDetail('kg__20', 1, true)
+  assert.equal(leaderboardCalls, 23)
+  await leaderboardApi.getListDetail('kg__19', 1, false)
+  assert.equal(leaderboardCalls, 23)
+  leaderboardApi.clearLeaderboardCache?.()
 })

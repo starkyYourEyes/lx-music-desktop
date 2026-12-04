@@ -196,8 +196,8 @@ test('worker creates opaque exclusive files for colliding source basenames', {
     const second = await worker.getMusicFilePic(path.join(fixture.path, 'two', 'song.mp3'))
 
     assert.notEqual(first, second)
-    assert.match(path.basename(first), /^[a-f0-9]{32}\.img$/)
-    assert.match(path.basename(second), /^[a-f0-9]{32}\.img$/)
+    assert.match(path.basename(first), /^[a-f0-9]{64}\.img$/)
+    assert.match(path.basename(second), /^[a-f0-9]{64}\.img$/)
     assert.deepEqual(await fsp.readFile(first), createPicture(0x41).data)
     assert.deepEqual(await fsp.readFile(second), createPicture(0x42).data)
   } finally {
@@ -466,11 +466,31 @@ test('worker pins Linux output creation to the owned child across a swap and res
 
     assert.equal(swapped, true)
     assert.equal(path.dirname(output), config.childPath)
-    assert.match(path.basename(output), /^[a-f0-9]{32}\.img$/)
+    assert.match(path.basename(output), /^[a-f0-9]{64}\.img$/)
     assert.deepEqual(await fsp.readFile(output), createPicture(0x45).data)
     assert.deepEqual(await fsp.readdir(replacementChild), [])
   } finally {
     Object.defineProperty(process, 'platform', { value: originalPlatform })
+    fixture.cleanup()
+  }
+})
+
+test('worker deduplicates identical large artwork bytes using deterministic SHA-256 filenames', {
+  skip: process.platform != 'linux',
+}, async() => {
+  const fixture = createTestStorageRoot('worker-sha256-dedup')
+  try {
+    const { config } = await createOwnedArtworkConfig(fixture)
+    const worker = loadWorker(() => createPicture(0x55))
+    await worker.configureRunTempRoot(config)
+
+    const first = await worker.getMusicFilePic(path.join(fixture.path, 'a.mp3'))
+    const second = await worker.getMusicFilePic(path.join(fixture.path, 'b.mp3'))
+
+    assert.equal(first, second)
+    assert.match(path.basename(first), /^[a-f0-9]{64}\.img$/)
+    assert.deepEqual(await fsp.readdir(config.childPath), [path.basename(first)])
+  } finally {
     fixture.cleanup()
   }
 })

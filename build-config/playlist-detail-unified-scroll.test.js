@@ -58,9 +58,12 @@ test('playlist detail renders its metadata inside the online list scroll header'
     '@renderer/store/dailyRecommend/state': {
       DAILY_RECOMMEND_TEMP_LIST_ID: 'daily-recommend',
     },
+    '@renderer/store/qqDailyRecommend/state': {
+      QQ_DAILY_RECOMMEND_LIST_ID: 'qq_daily_30',
+    },
   }).default
 
-  const observed = { sourceTag: false }
+  const observed = { sourceTag: false, confirmListPlay: false, loadPageForLocate: null }
   const MaterialOnlineList = defineComponent({
     inheritAttrs: false,
     props: {
@@ -68,9 +71,13 @@ test('playlist detail renders its metadata inside the online list scroll header'
         type: Boolean,
         default: false,
       },
+      confirmListPlay: Boolean,
+      loadPageForLocate: Function,
     },
     setup(props, { slots }) {
       observed.sourceTag = props.sourceTag
+      observed.confirmListPlay = props.confirmListPlay
+      observed.loadPageForLocate = props.loadPageForLocate
       return () => h('main', { class: 'online-scroll-root' }, [
         ...(slots.header?.() ?? []),
         h('div', { class: 'song-list-marker' }, 'Song Rows'),
@@ -100,4 +107,6 @@ test('playlist detail renders its metadata inside the online list scroll header'
   assert.ok(songRows < scrollRootEnd)
   assert.equal((html.match(/class="songListHeader"/g) ?? []).length, 1)
   assert.equal(observed.sourceTag, true)
+  assert.equal(observed.confirmListPlay, true)
+  assert.equal(typeof observed.loadPageForLocate, 'function')
 })

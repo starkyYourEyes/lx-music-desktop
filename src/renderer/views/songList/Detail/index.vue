@@ -4,12 +4,15 @@
       <material-online-list
         ref="listRef"
         source-tag
+        confirm-list-play
         :page="listDetailInfo.page"
         :limit="listDetailInfo.limit"
         :total="listDetailInfo.total"
         :list="listDetailInfo.list"
         :no-item="listDetailInfo.noItemLabel"
         :list-context-id="listContextId"
+        :load-page-for-locate="loadPageForLocate"
+        :direct-list-play="isDirectListPlay"
         @play-list="handlePlayList"
         @toggle-page="togglePage"
       >
@@ -57,6 +60,7 @@ import useList from './useList'
 import useKeyBack from './useKeyBack'
 import { useQQDailyRecommendDetailAccount, useQQDailyRecommendDetailCover } from './useQQDailyRecommendAccount'
 import { DAILY_RECOMMEND_TEMP_LIST_ID } from '@renderer/store/dailyRecommend/state'
+import { QQ_DAILY_RECOMMEND_LIST_ID } from '@renderer/store/qqDailyRecommend/state'
 
 
 const source = ref<LX.OnlineSource>('kw')
@@ -122,6 +126,9 @@ export default {
     const router = useRouter()
     const listContextId = ref('')
     const qqAccountKey = computed(() => qqIsLoggedIn.value ? qqProfile.value?.uin ?? null : null)
+    // The Daily 30 row play button uses its dedicated queue. Double-clicks follow
+    // the playlist confirmation preference through confirm-list-play.
+    const isDirectListPlay = computed(() => source.value == 'tx' && id.value == QQ_DAILY_RECOMMEND_LIST_ID)
 
     const {
       listRef,
@@ -133,6 +140,10 @@ export default {
 
     const togglePage = (page: number) => {
       void getListData(source.value, id.value, page, refresh.value)
+    }
+
+    const loadPageForLocate = async(page: number) => {
+      await getListData(source.value, id.value, page, refresh.value, false)
     }
 
     const handleBack = () => {
@@ -180,8 +191,10 @@ export default {
       coverPicUrl,
       listDetailInfo,
       listContextId,
+      isDirectListPlay,
       listRef,
       togglePage,
+      loadPageForLocate,
       addSongListDetail,
       playSongListDetail,
       handlePlayList,

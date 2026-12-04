@@ -1,21 +1,18 @@
 <template lang="pug">
-dd
-  h3 {{ syncEnableServerTitle }}
-  div
+SettingGroup(:title="syncEnableServerTitle")
+  .setting-block
     .p.small {{ $t('setting__sync_server_auth_code', { code: sync.server.status.code || '' }) }}
     .p.small {{ $t('setting__sync_server_address', { address: sync.server.status.address.join(', ') || '' }) }}
     .p.small {{ $t('setting__sync_server_device', { devices: syncDevices }) }}
-    .p.gap-top
-      .p.small {{ $t('setting__sync_server_port') }}
-      div
-        base-input.gap-left(:class="$style.portInput" :model-value="appSetting['sync.server.port']" :disabled="sync.enable" type="number" :placeholder="$t('setting__sync_server_port_tip')" @update:model-value="setSyncServerPort")
-
-    .p.gap-top
-      base-checkbox(id="setting_sync_allow_user_api_push" :model-value="appSetting['sync.server.allowUserApiPush']" :label="$t('setting__sync_server_allow_user_api_push')" @update:model-value="updateSetting({ 'sync.server.allowUserApiPush': $event })")
-      .p.small {{ $t('setting__sync_server_allow_user_api_push_tip') }}
-    .p.gap-top
-      base-btn.btn(min :disabled="!sync.server.status.status" @click="refreshSyncCode") {{ $t('setting__sync_server_refresh_code') }}
-      base-btn.btn(min @click="isShowDeviceListModal = true") {{ $t('setting__sync_server_show_device_list') }}
+  SettingRow(:label="$t('setting__sync_server_port')" label-id="sync_server_port")
+    template(#control)
+      base-input(:class="$style.portInput" aria-labelledby="sync_server_port" :model-value="appSetting['sync.server.port']" :disabled="sync.enable" type="number" :placeholder="$t('setting__sync_server_port_tip')" @update:model-value="setSyncServerPort")
+  SettingRow(:label="$t('setting__sync_server_allow_user_api_push')" :description="$t('setting__sync_server_allow_user_api_push_tip')" label-for="setting_sync_allow_user_api_push")
+    template(#control)
+      SettingSwitch(id="setting_sync_allow_user_api_push" :model-value="appSetting['sync.server.allowUserApiPush']" @update:model-value="updateSetting({ 'sync.server.allowUserApiPush': $event })")
+  .setting-block
+    base-btn.btn(min :disabled="!sync.server.status.status" @click="refreshSyncCode") {{ $t('setting__sync_server_refresh_code') }}
+    base-btn.btn(min @click="isShowDeviceListModal = true") {{ $t('setting__sync_server_show_device_list') }}
   ServerDeviceListModal(v-model="isShowDeviceListModal")
 </template>
 
@@ -27,11 +24,17 @@ import { useI18n } from '@renderer/plugins/i18n'
 import { appSetting, updateSetting } from '@renderer/store/setting'
 import { debounce } from '@common/utils/common'
 import ServerDeviceListModal from './ServerDeviceListModal.vue'
+import SettingGroup from '../common/SettingGroup.vue'
+import SettingRow from '../common/SettingRow.vue'
+import SettingSwitch from '../common/SettingSwitch.vue'
 
 export default {
   name: 'SettingSyncServer',
   components: {
     ServerDeviceListModal,
+    SettingGroup,
+    SettingRow,
+    SettingSwitch,
   },
   setup() {
     const t = useI18n()

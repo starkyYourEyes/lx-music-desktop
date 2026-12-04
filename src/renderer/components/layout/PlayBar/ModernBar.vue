@@ -22,8 +22,8 @@
             {{ currentPlaybackQuality }}
           </span>
         </div>
-        <div :class="$style.singer" :title="playbackNotice || statusText || musicInfo.singer" aria-live="polite" :aria-label="playbackNotice || statusText || (musicInfo.singer + $t('copy_tip'))" @click="!playbackNotice && !statusText && handleCopy(musicInfo.singer)">
-          {{ playbackNotice || statusText || musicInfo.singer }}
+        <div :class="$style.singer" :title="playbackNotice || status || musicInfo.singer" aria-live="polite" :aria-label="playbackNotice || status || (musicInfo.singer + $t('copy_tip'))" @click="!playbackNotice && !status && handleCopy(musicInfo.singer)">
+          {{ playbackNotice || status || musicInfo.singer }}
         </div>
       </div>
       <control-btns show-favorite :show-add-to="false" :show-lyric="false" :show-volume="false" :show-play-mode="false" compact />
@@ -99,7 +99,7 @@ import PlayProgress from './PlayProgress.vue'
 import PlayQueue from '../PlayQueue.vue'
 import usePlayProgress from '@renderer/utils/compositions/usePlayProgress'
 import {
-  statusText,
+  status,
   playbackNotice,
   musicInfo,
   isShowPlayerDetail,
@@ -217,7 +217,7 @@ export default {
       handleTransitionEnd,
       handleCopy,
       imgError,
-      statusText,
+      status,
       playbackNotice,
       showPlayerDetail,
       isPlay,

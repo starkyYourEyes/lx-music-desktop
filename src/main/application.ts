@@ -20,7 +20,9 @@ import { acknowledgePortableProfileStartup } from '@main/migration/portableProfi
 import { createRunTempHandle } from '@main/utils/tempLifecycle'
 import { createThemeAssetManager } from '@main/services/themeAssetManager'
 import { createCacheManager } from '@main/services/cacheManager'
-import { STORAGE_CACHE_GENERATION_EVENT } from '@common/storage/cache'
+import { createAudioCacheStorage } from '@main/services/audioCacheStorage'
+import { createAudioStreamCacheServer } from '@main/services/audioStreamCacheServer'
+import { AUDIO_CACHE_COMPLETED_EVENT, AUDIO_CACHE_DEFAULT_MAX_BYTES, STORAGE_CACHE_GENERATION_EVENT } from '@common/storage/cache'
 import { sendEvent } from '@main/modules/winMain/main'
 import { createDefaultSessionLifetime, type DefaultSessionLifetime } from '@main/services/defaultSessionLifetime'
 
@@ -33,6 +35,28 @@ const getStorageCoordinator = () => {
     worker: global.lx.worker.dbService,
     sessionRegistry: global.lx.sessionRegistry,
     publishGeneration: generation => { sendEvent(STORAGE_CACHE_GENERATION_EVENT, generation) },
+  })
+  global.lx.audioStreamCache ??= createAudioStreamCacheServer({
+    storage: createAudioCacheStorage({
+      cacheRoot: global.storagePaths.cacheRoot,
+      getCustomDir: () => global.lx.appSetting?.['player.audioCache.dir'],
+    }),
+    db: global.lx.worker.dbService,
+    getMaxBytes: () => {
+      const mb = global.lx.appSetting?.['player.audioCache.maxSizeMb']
+      return typeof mb == 'number' && Number.isFinite(mb) && mb > 0
+        ? Math.floor(mb * 1024 * 1024)
+        : AUDIO_CACHE_DEFAULT_MAX_BYTES
+    },
+    getProxyConfig: () => {
+      if (!global.lx.appSetting?.['network.proxy.enable']) return null
+      const host = global.lx.appSetting['network.proxy.host']?.trim()
+      const port = Number(global.lx.appSetting['network.proxy.port'])
+      return host && Number.isInteger(port) && port > 0 ? { host, port } : null
+    },
+    onEntryCompleted: event => {
+      sendEvent(AUDIO_CACHE_COMPLETED_EVENT, event)
+    },
   })
   global.lx.storage ??= createStorageCoordinator({
     cacheManager: global.lx.cacheManager,
@@ -95,7 +119,11 @@ const getStorageCoordinator = () => {
         }),
     initSettings: initAppSetting,
     registerModules,
-    appInited: () => global.lx.event_app.app_inited(),
+    appInited: () => {
+      global.lx.event_app.app_inited()
+      // Settings and cache.db are ready now; adopt the configured audio cache dir and drop orphans.
+      void global.lx.audioStreamCache?.initialize().catch(() => {})
+    },
     showRecovery: showStorageRecovery,
     flushStores,
     reportShutdownFailure: diagnostic => {
@@ -131,8 +159,10 @@ app.on('before-quit', event => {
   if (coordinator == null || isFinishingStorageShutdown) return
   isFinishingStorageShutdown = true
   event.preventDefault()
-  void coordinator.shutdown().catch(() => {}).finally(() => {
-    app.quit()
+  void Promise.resolve(global.lx.audioStreamCache?.close()).catch(() => {}).finally(() => {
+    void coordinator.shutdown().catch(() => {}).finally(() => {
+      app.quit()
+    })
   })
 })
 registerDeeplink(init)

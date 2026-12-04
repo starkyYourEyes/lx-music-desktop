@@ -79,6 +79,7 @@ const createUrlRaceHarness = ({
     saveLyric: async() => {},
   }
   const appSetting = { 'player.playQuality': '320k', 'player.isS2t': false }
+  Object.defineProperty(appSetting, 'common.apiSource', { get: () => apiSource.value })
   const candidates = loadTsModule(path.join(root, 'src/renderer/core/music/playback/candidates.ts'), {
     '@renderer/utils/musicSdk': { findMusic },
     '@renderer/utils': { toNewMusicInfo: value => value },
@@ -86,6 +87,7 @@ const createUrlRaceHarness = ({
   const utils = loadTsModule(path.join(root, 'src/renderer/core/music/utils.ts'), {
     '@renderer/store': {
       apiSource,
+      userApi: { capabilities: {} },
       qualityList: { value: { wy: ['128k', '320k'], tx: ['128k', '320k'] } },
     },
     '@renderer/store/netease': { profile: neteaseProfile, isLoggedIn: neteaseLoggedIn },
@@ -97,7 +99,11 @@ const createUrlRaceHarness = ({
     '@renderer/store/setting': { appSetting },
     '@renderer/utils': { langS2T: async value => value, toNewMusicInfo: value => value, toOldMusicInfo: value => value },
     '@renderer/utils/message': { requestMsg: { tooManyRequests: 'too many requests' } },
-    '@renderer/utils/musicSdk/api-source': { apis: () => localMusicApi },
+    '@renderer/utils/musicSdk/api-source': {
+      supportQuality: {},
+      apis: () => localMusicApi,
+      isPersistentMusicUrlApi: loadTsModule(path.join(root, 'src/renderer/utils/musicSdk/api-source-info.ts')).isPersistentMusicUrlApi,
+    },
     './playback/candidates': candidates,
     './playback/cache': { playbackUrlCache: { adoptCacheGeneration() {} } },
   })
@@ -109,6 +115,25 @@ const createUrlRaceHarness = ({
   })
   return { apiSource, cacheReads, neteaseProfile, online, qqMusicProfile, requestEvents, saves, utils }
 }
+
+it('legacy GD playback also skips an authenticated platform cache', async() => {
+  let gdCalls = 0
+  const harness = createUrlRaceHarness({
+    musicSdk: {
+      wy: { getMusicUrl: () => {
+        gdCalls++
+        return { promise: Promise.resolve({ url: 'https://audio.example/gd.mp3', type: '320k', persistentCache: false }) }
+      } },
+    },
+    getCachedMusicUrl: async() => ({ url: 'https://audio.example/other-source.mp3' }),
+  })
+  harness.apiSource.value = 'gdstudio'
+  const result = await harness.online.getPrimaryMusicUrl({ musicInfo: music('35847388', 'wy'), quality: '320k', isRefresh: false })
+  assert.equal(result.url, 'https://audio.example/gd.mp3')
+  assert.equal(gdCalls, 1)
+  assert.deepEqual(harness.cacheReads, [])
+  assert.deepEqual(harness.requestEvents, [])
+})
 
 const loadMusicUrlIpcBoundary = authorization => {
   const handlers = new Map()
@@ -217,7 +242,7 @@ describe('scoped cache ownership callsites', () => {
         async read() {
           return {
             status: 'hit',
-            value: { url: 'https://media.invalid/cached', reportedQuality: '192k' },
+            value: { url: 'https://media.invalid/cached', reportedQuality: '192k', expiresAtMs: 900_001 },
           }
         },
       },
@@ -226,7 +251,7 @@ describe('scoped cache ownership callsites', () => {
     try {
       const { ipc } = loadMusicUrlIpcBoundary(global.lx.musicUrlAuthorization)
       assert.deepEqual(await ipc.getMusicUrl(authorizedKey), {
-        url: 'https://media.invalid/cached', reportedQuality: '192k',
+        url: 'https://media.invalid/cached', reportedQuality: '192k', expiresAtMs: 900_001,
       })
       assert.equal(await ipc.getMusicUrlByKey('wy_track_320k'), 'https://media.invalid/cached')
     } finally {
@@ -443,6 +468,20 @@ describe('scoped cache ownership callsites', () => {
         sourceTrackId: 'wy-track',
         quality: '320k',
       }])
+      assert.equal(harness.saves.length, 1)
+      assert.deepEqual(harness.saves[0].key, {
+        authorization: {
+          version: 1,
+          provider: 'wy',
+          accountScope: 'profile-v1:user-id:1',
+          generation: 1,
+        },
+        sourceTrackId: 'wy-track',
+        quality: '320k',
+      })
+      assert.equal(harness.saves[0].url.url, 'https://media.invalid/account-a')
+      assert.equal(harness.saves[0].url.reportedQuality, '320k')
+      assert.equal(Number.isSafeInteger(harness.saves[0].url.expiresAtMs), true)
     } finally {
       global.window = previousWindow
     }

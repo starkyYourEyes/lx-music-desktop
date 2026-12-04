@@ -32,7 +32,9 @@ const harness = async(lang, replacement) => {
   const renderer = new EventEmitter()
   renderer.send = () => {}
   class Window extends EventEmitter {
-    constructor() { super(); windows.push(this); this.loads = 0; this.webContents = new EventEmitter(); this.webContents.isDestroyed = () => false; this.webContents.send = (channel, state) => { this.state = state; renderer.emit(channel, {}, state) } }
+    constructor(options) { super(); this.bounds = { x: 0, y: 0, width: options.width, height: options.height }; windows.push(this); this.loads = 0; this.webContents = new EventEmitter(); this.webContents.isDestroyed = () => false; this.webContents.send = (channel, state) => { this.state = state; renderer.emit(channel, {}, state) } }
+    getBounds() { return this.bounds }
+    setBounds(bounds) { this.bounds = bounds }
     isDestroyed() { return false }
     isVisible() { return false }
     setMenu() {}

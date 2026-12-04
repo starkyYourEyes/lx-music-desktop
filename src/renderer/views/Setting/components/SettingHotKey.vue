@@ -1,30 +1,32 @@
 <template lang="pug">
 dt#hot_key {{ $t('setting__hot_key') }}
-dd
-  h3#hot_key_local_title {{ $t('setting__hot_key_local_title') }}
-  div
-    base-checkbox(id="setting_download_hotKeyLocal" v-model="current_hot_key.local.enable" :label="$t('setting__is_enable')" @change="handleHotKeySaveConfig")
-  div(:class="$style.hotKeyContainer" :style="{ opacity: current_hot_key.local.enable ? 1 : .6 }")
-    div(v-for="(item, index) in allHotKeys.local" :key="index" :class="$style.hotKeyItem")
-      h4(:class="$style.hotKeyItemTitle") {{ $t('setting__hot_key_' + item.name) }}
-      base-input(
-        :class="$style.hotKeyItemInput" readonly :auto-paste="false"
-        :placeholder="$t('setting__hot_key_unset_input')" :value="hotKeyConfig.local[item.name] && formatHotKeyName(hotKeyConfig.local[item.name].key)"
-        @keyup.prevent
-        @focus="handleHotKeyFocus($event, item, 'local')"
-        @blur="handleHotKeyBlur($event, item, 'local')")
-dd
-  h3#hot_key_global_title {{ $t('setting__hot_key_global_title') }}
-  div
-    base-checkbox(id="setting_download_hotKeyGlobal" v-model="current_hot_key.global.enable" :label="$t('setting__is_enable')" @change="handleEnableHotKey")
-  div(:class="$style.hotKeyContainer" :style="{ opacity: current_hot_key.global.enable ? 1 : .6 }")
-    div(v-for="(item, index) in allHotKeys.global" :key="index" :class="$style.hotKeyItem")
-      h4(:class="$style.hotKeyItemTitle") {{ $t('setting__hot_key_' + item.name) }}
-      base-input(
-        :class="[$style.hotKeyItemInput, hotKeyConfig.global[item.name] && hotKeyStatus[hotKeyConfig.global[item.name].key] && hotKeyStatus[hotKeyConfig.global[item.name].key].status === false ? $style.hotKeyFailed : null]"
-        :value="hotKeyConfig.global[item.name] && formatHotKeyName(hotKeyConfig.global[item.name].key)" :auto-paste="false" readonly :placeholder="$t('setting__hot_key_unset_input')" @input.prevent
-        @focus="handleHotKeyFocus($event, item, 'global')"
-        @blur="handleHotKeyBlur($event, item, 'global')")
+SettingGroup(:title="$t('setting__hot_key_local_title')" title-id="hot_key_local_title")
+  SettingRow(:label="$t('setting__is_enable')" label-for="setting_download_hotKeyLocal")
+    template(#control)
+      SettingSwitch(id="setting_download_hotKeyLocal" v-model="current_hot_key.local.enable" @change="handleHotKeySaveConfig")
+  .setting-block
+    div(:class="$style.hotKeyContainer" :style="{ opacity: current_hot_key.local.enable ? 1 : .6 }")
+      div(v-for="(item, index) in allHotKeys.local" :key="index" :class="$style.hotKeyItem")
+        h4(:class="$style.hotKeyItemTitle") {{ $t('setting__hot_key_' + item.name) }}
+        base-input(
+          :class="$style.hotKeyItemInput" readonly :auto-paste="false"
+          :placeholder="$t('setting__hot_key_unset_input')" :value="hotKeyConfig.local[item.name] && formatHotKeyName(hotKeyConfig.local[item.name].key)"
+          @keyup.prevent
+          @focus="handleHotKeyFocus($event, item, 'local')"
+          @blur="handleHotKeyBlur($event, item, 'local')")
+SettingGroup(:title="$t('setting__hot_key_global_title')" title-id="hot_key_global_title")
+  SettingRow(:label="$t('setting__is_enable')" label-for="setting_download_hotKeyGlobal")
+    template(#control)
+      SettingSwitch(id="setting_download_hotKeyGlobal" v-model="current_hot_key.global.enable" @change="handleEnableHotKey")
+  .setting-block
+    div(:class="$style.hotKeyContainer" :style="{ opacity: current_hot_key.global.enable ? 1 : .6 }")
+      div(v-for="(item, index) in allHotKeys.global" :key="index" :class="$style.hotKeyItem")
+        h4(:class="$style.hotKeyItemTitle") {{ $t('setting__hot_key_' + item.name) }}
+        base-input(
+          :class="[$style.hotKeyItemInput, hotKeyConfig.global[item.name] && hotKeyStatus[hotKeyConfig.global[item.name].key] && hotKeyStatus[hotKeyConfig.global[item.name].key].status === false ? $style.hotKeyFailed : null]"
+          :value="hotKeyConfig.global[item.name] && formatHotKeyName(hotKeyConfig.global[item.name].key)" :auto-paste="false" readonly :placeholder="$t('setting__hot_key_unset_input')" @input.prevent
+          @focus="handleHotKeyFocus($event, item, 'global')"
+          @blur="handleHotKeyBlur($event, item, 'global')")
 </template>
 
 <script>
@@ -32,6 +34,9 @@ import { ref, onBeforeUnmount, toRaw, shallowReactive } from '@common/utils/vueT
 import { allHotKeys, hotKeySetEnable, hotKeySetConfig, hotKeyGetStatus } from '@renderer/utils/ipc'
 import { isMac } from '@common/utils'
 import { useI18n } from '@renderer/plugins/i18n'
+import SettingGroup from './common/SettingGroup.vue'
+import SettingRow from './common/SettingRow.vue'
+import SettingSwitch from './common/SettingSwitch.vue'
 
 
 const formatHotKeyName = (name) => {
@@ -53,6 +58,11 @@ const formatHotKeyName = (name) => {
 
 export default {
   name: 'SettingHotKey',
+  components: {
+    SettingGroup,
+    SettingRow,
+    SettingSwitch,
+  },
   setup() {
     const t = useI18n()
     const current_hot_key = ref({

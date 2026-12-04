@@ -70,7 +70,7 @@ const createAuthorizationFixture = () => {
       events.push({ get: structuredClone(input) })
       return {
         status: 'hit',
-        value: { url: 'https://media.invalid/cached', reportedQuality: '192k' },
+        value: { url: 'https://media.invalid/cached', reportedQuality: '192k', expiresAtMs: 900_001 },
       }
     },
     async musicUrlPut(input) {
@@ -200,7 +200,7 @@ describe('main-owned music URL account generations', () => {
     }
     assert.deepEqual(await fixture.service.read(key), {
       status: 'hit',
-      value: { url: 'https://media.invalid/cached', reportedQuality: '192k' },
+      value: { url: 'https://media.invalid/cached', reportedQuality: '192k', expiresAtMs: 900_001 },
     })
     await fixture.service.write({
       ...key,
@@ -258,6 +258,26 @@ describe('main-owned music URL account generations', () => {
     fixture.releasePut.resolve()
     await Promise.all([writing, transition])
     assert.deepEqual(fixture.events, ['put', 'account.clear', 'invalidate'])
+  })
+
+  it('clears music URLs after in-flight writes and rejects writes authorized before the clear', async() => {
+    const fixture = createAuthorizationFixture()
+    const authorization = await fixture.service.authorize('wy')
+    fixture.blockNextPut()
+    const writing = fixture.service.write(fixture.put(authorization))
+    await fixture.putStarted.promise
+    const clearing = fixture.service.clearAll(async() => {
+      fixture.events.push('clear')
+      return { status: 'stored' }
+    })
+    const lateWrite = fixture.service.write(fixture.put(authorization))
+    fixture.releasePut.resolve()
+    await writing
+    assert.deepEqual(await clearing, { status: 'stored' })
+    await assert.rejects(lateWrite, error => error.code == 'music_url_authorization_stale')
+    assert.deepEqual(fixture.events, ['put', 'clear'])
+    const fresh = await fixture.service.authorize('wy')
+    assert.equal(fresh.generation, authorization.generation + 1)
   })
 
   it('rejects a queued write after a transition advances the generation', async() => {

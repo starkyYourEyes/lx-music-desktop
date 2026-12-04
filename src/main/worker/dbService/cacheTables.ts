@@ -79,7 +79,7 @@ CREATE INDEX other_source_groups_lru
 ON other_source_groups(last_accessed_at_ms, created_at_ms,
   original_provider COLLATE BINARY, original_track_id COLLATE BINARY);`
 
-export const CACHE_SCHEMA_SOURCE = CACHE_SCHEMA_V1_SOURCE.replace(
+export const CACHE_SCHEMA_V2_SOURCE = CACHE_SCHEMA_V1_SOURCE.replace(
   `  url TEXT NOT NULL,
   expires_at_ms INTEGER NOT NULL CHECK(expires_at_ms >= 0),`,
   `  url TEXT NOT NULL,
@@ -89,5 +89,29 @@ export const CACHE_SCHEMA_SOURCE = CACHE_SCHEMA_V1_SOURCE.replace(
   ),
   expires_at_ms INTEGER NOT NULL CHECK(expires_at_ms >= 0),`,
 )
+
+export const AUDIO_CACHE_ENTRIES_TABLE_SQL = `CREATE TABLE audio_cache_entries (
+  provider TEXT NOT NULL,
+  source_track_id TEXT NOT NULL,
+  quality TEXT NOT NULL CHECK(quality IN ('128k','192k','320k','flac','flac24bit','ape','wav')),
+  file_key TEXT NOT NULL UNIQUE CHECK(length(file_key) = 64),
+  state TEXT NOT NULL CHECK(state IN ('partial','complete')),
+  ext TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  total_bytes INTEGER NOT NULL CHECK(total_bytes >= 0),
+  stored_bytes INTEGER NOT NULL CHECK(stored_bytes >= 0 AND (total_bytes = 0 OR stored_bytes <= total_bytes)),
+  ranges_json TEXT NOT NULL CHECK(json_valid(ranges_json)),
+  etag TEXT,
+  last_modified TEXT,
+  created_at_ms INTEGER NOT NULL CHECK(created_at_ms >= 0),
+  last_accessed_at_ms INTEGER NOT NULL CHECK(last_accessed_at_ms >= created_at_ms),
+  PRIMARY KEY(provider, source_track_id, quality)
+);
+
+CREATE INDEX audio_cache_entries_lru
+ON audio_cache_entries(state COLLATE BINARY, last_accessed_at_ms, created_at_ms,
+  provider COLLATE BINARY, source_track_id COLLATE BINARY, quality COLLATE BINARY);`
+
+export const CACHE_SCHEMA_SOURCE = `${CACHE_SCHEMA_V2_SOURCE}\n\n${AUDIO_CACHE_ENTRIES_TABLE_SQL}`
 
 export default CACHE_SCHEMA_SOURCE

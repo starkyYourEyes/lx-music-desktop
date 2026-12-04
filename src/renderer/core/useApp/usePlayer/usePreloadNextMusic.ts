@@ -232,6 +232,7 @@ export default () => {
     () => [
       appSetting['player.togglePlayMethod'], appSetting['player.preloadNext'],
       appSetting['player.playQuality'], appSetting['common.apiSource'],
+      { ...appSetting['common.apiSourceByPlatform'] },
       [...appSetting['common.apiFallbackSources']], appSetting['player.autoSkipOnError'],
     ],
     () => {

@@ -1,7 +1,9 @@
+import { getPlaybackPrimarySource } from '@common/utils/playbackSourceSetting'
+
 type PlaybackSettingSnapshot = Pick<
 LX.AppSetting,
 'common.apiSource' | 'common.apiFallbackSources'
->
+> & Partial<Pick<LX.AppSetting, 'common.apiSourceByPlatform'>>
 
 export const canStartPlaybackWithRegistry = (
   source: LX.Source,
@@ -9,7 +11,7 @@ export const canStartPlaybackWithRegistry = (
   installedApiIds: ReadonlySet<string>,
 ): boolean => {
   if (source == 'local' || source == 'webdav') return true
-  return [setting['common.apiSource'], ...setting['common.apiFallbackSources']]
+  return [getPlaybackPrimarySource(setting, source), ...setting['common.apiFallbackSources']]
     .some(apiId => installedApiIds.has(apiId))
 }
 

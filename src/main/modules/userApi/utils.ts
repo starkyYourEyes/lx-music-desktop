@@ -3,7 +3,13 @@ import { STORE_NAMES } from '@common/constants'
 import getStore from '@main/utils/store'
 import { assertUserApiSyncData, createUserApiSyncData } from '@common/utils/userApiSync'
 import { log } from '@common/utils'
-import { createGitHubUserApiError, GITHUB_USER_API_LIMITS } from '@common/utils/githubUserApi'
+import {
+  createGitHubUserApiError,
+  getGitHubUserApiSourceGroup,
+  GITHUB_USER_API_LIMITS,
+  GITHUB_USER_API_REPOSITORY,
+  GITHUB_USER_API_BRANCH,
+} from '@common/utils/githubUserApi'
 import { createHash } from 'node:crypto'
 import zlib from 'node:zlib'
 
@@ -151,8 +157,6 @@ const inflateScript = async(script: string) => new Promise<string>((resolve, rej
   } else resolve(script)
 })
 
-const GITHUB_REPOSITORY = 'Macrohard0001/lx-ikun-music-sources'
-const GITHUB_VERSION_RXP = /^[vV]\d{6}$/
 const GITHUB_SHA_RXP = /^[0-9a-f]{40}$/i
 const isWellFormedUnicode = (value: string) => {
   for (let index = 0; index < value.length; index++) {
@@ -223,8 +227,8 @@ const validateGitHubImportItems = (items: LX.UserApi.GitHubImportItem[]): GitHub
     const remotePath = remoteValue.path
     const blobSha = remoteValue.blobSha
     const commitSha = remoteValue.commitSha
-    if (provider != 'github' || repository != GITHUB_REPOSITORY ||
-      typeof version != 'string' || !GITHUB_VERSION_RXP.test(version) ||
+    if (provider !== 'github' || repository !== GITHUB_USER_API_REPOSITORY ||
+      version !== GITHUB_USER_API_BRANCH ||
       typeof group != 'string' || !group || !isWellFormedUnicode(group) ||
       typeof remotePath != 'string' || !isWellFormedUnicode(remotePath) ||
       typeof blobSha != 'string' || !GITHUB_SHA_RXP.test(blobSha) ||
@@ -235,17 +239,11 @@ const validateGitHubImportItems = (items: LX.UserApi.GitHubImportItem[]): GitHub
     batchVersion ??= version
     batchCommit ??= commitSha
     if (version != batchVersion || commitSha != batchCommit ||
-      paths.has(remotePath) || !remotePath.startsWith(version + '/') ||
-      !/\.js$/i.test(remotePath) || remotePath.includes('\\')) {
+      paths.has(remotePath)) {
       throw new Error('Invalid or duplicate GitHub user API path')
     }
 
-    const relativeParts = remotePath.substring(version.length + 1).split('/')
-    const fileName = relativeParts.at(-1)
-    const expectedGroup = relativeParts.length > 1 ? relativeParts[0] : version
-    if (!fileName || fileName.length <= 3 ||
-      relativeParts.some(part => !part || part == '.' || part == '..') ||
-      group != expectedGroup) {
+    if (group !== getGitHubUserApiSourceGroup(remotePath)) {
       throw new Error('Invalid GitHub user API group')
     }
 
@@ -263,7 +261,7 @@ const validateGitHubImportItems = (items: LX.UserApi.GitHubImportItem[]): GitHub
       script,
       remote: {
         provider: 'github',
-        repository: GITHUB_REPOSITORY,
+        repository: GITHUB_USER_API_REPOSITORY,
         version,
         group,
         path: remotePath,

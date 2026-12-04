@@ -66,6 +66,11 @@ export const useNeteaseLoginQr = (onLoginSuccess: () => Promise<void>) => {
     if (!canPoll(key)) return
     if (status.code == 803) {
       clearQrTimer()
+      if (!status.isLoggedIn) {
+        qrInfo.value = null
+        qrStatusText.value = '扫码授权已完成，但未能确认登录，请重新获取二维码'
+        return
+      }
       setNeteaseAccountStatus(status)
       qrStatusText.value = '登录成功'
       try {
@@ -76,6 +81,7 @@ export const useNeteaseLoginQr = (onLoginSuccess: () => Promise<void>) => {
 
     if (status.code == 800) {
       clearQrTimer()
+      qrInfo.value = null
       qrStatusText.value = '二维码已过期，请重新获取'
       return
     }

@@ -1004,20 +1004,45 @@ describe('typed cache ownership and guarded schema-7 cutover', () => {
     const paths = await createSchema6Fixture('cache-cutover-unavailable-schema6')
     const db = dbService.getAppDB()
     seedLyrics(db)
-    fs.mkdirSync(paths.cacheRoot, { recursive: true })
-    const invalidCache = Buffer.from('preserve-invalid-schema6-cache')
-    fs.writeFileSync(paths.cachePath, invalidCache)
+    // A directory at the cache path is not recoverable by preserve-and-recreate.
+    fs.mkdirSync(paths.cachePath, { recursive: true })
+    const occupantMarker = path.join(paths.cachePath, 'occupant')
+    fs.writeFileSync(occupantMarker, 'preserve-unavailable-schema6-cache')
 
     assert.deepEqual(await loadPhase4().initializePhase4(), {
       schemaVersion: 6,
       typedOwnershipVerified: false,
     })
-    assert.deepEqual(fs.readFileSync(paths.cachePath), invalidCache)
+    assert.equal(fs.readFileSync(occupantMarker, 'utf8'), 'preserve-unavailable-schema6-cache')
     assert.equal(loadRawMigration().countAuthoritativeRawRows(db), 2)
     assert.equal(markerRow(db, 'legacy_cache_v1.raw_lyrics'), null)
     assert.equal(markerRow(db, 'legacy_cache_v1.read_write_verified'), null)
     assert.equal(await cacheDb.getCacheLifecycleState(), 'unavailable')
     assert.equal(loadRawRepository().getRawLyricFallbackState(), 'schema6-fallback')
+    assert.deepEqual(await loadRawRepository().rawLyricGet({
+      provider: 'tx', sourceTrackId: 'raw-track', nowMs: 100,
+    }), {
+      status: 'hit',
+      value: { lyric: 'raw lyric', tlyric: 'raw translation' },
+    })
+  })
+
+  it('preserves a corrupt cache, recreates it, and completes the schema-6 cutover', async() => {
+    const paths = await createSchema6Fixture('cache-cutover-corrupt-schema6')
+    const db = dbService.getAppDB()
+    seedLyrics(db)
+    fs.mkdirSync(paths.cacheRoot, { recursive: true })
+    const invalidCache = Buffer.from('preserve-invalid-schema6-cache')
+    fs.writeFileSync(paths.cachePath, invalidCache)
+
+    assert.deepEqual(await loadPhase4().initializePhase4(), {
+      schemaVersion: 7,
+      typedOwnershipVerified: true,
+    })
+    const preserved = fs.readdirSync(paths.cacheRoot).filter(name => name.startsWith('.cache.db.corrupt-'))
+    assert.equal(preserved.length, 1)
+    assert.deepEqual(fs.readFileSync(path.join(paths.cacheRoot, preserved[0])), invalidCache)
+    assert.equal(await cacheDb.getCacheLifecycleState(), 'ready')
     assert.deepEqual(await loadRawRepository().rawLyricGet({
       provider: 'tx', sourceTrackId: 'raw-track', nowMs: 100,
     }), {
@@ -1495,8 +1520,9 @@ describe('typed cache ownership and guarded schema-7 cutover', () => {
     assert.deepEqual(await loadPhase4().initializePhase4(), { schemaVersion: 7, typedOwnershipVerified: true })
     await closeServices()
 
-    const invalidCache = Buffer.from('preserve-invalid-schema7-cache')
-    fs.writeFileSync(paths.cachePath, invalidCache)
+    // A directory at the cache path is not recoverable by preserve-and-recreate.
+    for (const suffix of ['', '-wal', '-shm']) fs.rmSync(`${paths.cachePath}${suffix}`, { force: true })
+    fs.mkdirSync(paths.cachePath)
     const relaunched = await dbService.init({
       dataPath: paths.profileRoot,
       cacheRoot: paths.cacheRoot,
@@ -1510,7 +1536,7 @@ describe('typed cache ownership and guarded schema-7 cutover', () => {
       schemaVersion: 7,
       typedOwnershipVerified: false,
     })
-    assert.deepEqual(fs.readFileSync(paths.cachePath), invalidCache)
+    assert.equal(fs.statSync(paths.cachePath).isDirectory(), true)
     dbService.getAppDB().prepare('INSERT INTO lyric(id, source, type, text) VALUES (?, ?, ?, ?)')
       .run('schema7-degraded-raw', 'raw', 'lyric', Buffer.from('must-not-read').toString('base64'))
 

@@ -1,10 +1,32 @@
 import { computed, ref, shallowRef } from '@common/utils/vueTools'
 import { initQQMusicAccount } from '@renderer/store/qqMusic'
 import { getQQMusicHomeRecommendation } from '@renderer/utils/ipc'
-import { useRecommendationPage } from '@renderer/core/features/recommendationAccess'
+import { registerRecommendationCleanup, useRecommendationPage } from '@renderer/core/features/recommendationAccess'
 
 const LOAD_ERROR = 'QQ 音乐推荐加载失败，请稍后重试'
 const cache = new Map<string, LX.QQMusic.HomeRecommendation>()
+const requests = new Map<string, Promise<LX.QQMusic.HomeRecommendation | null>>()
+
+// Share pending requests and results across page instances for this app session.
+const requestRecommendation = async(key: string, force: boolean): Promise<LX.QQMusic.HomeRecommendation | null> => {
+  const pending = requests.get(key)
+  if (!force && pending) return pending
+
+  const task = getQQMusicHomeRecommendation().then(data => {
+    if (requests.get(key) != task) return null
+    cache.set(key, data)
+    return data
+  }).finally(() => {
+    if (requests.get(key) == task) requests.delete(key)
+  })
+  requests.set(key, task)
+  return task
+}
+
+registerRecommendationCleanup('qqRecommend', () => {
+  cache.clear()
+  requests.clear()
+})
 
 export const useQQHomeRecommendData = ({
   accountKey,
@@ -27,7 +49,7 @@ export const useQQHomeRecommendData = ({
       return null
     }
 
-    if (!force) {
+    if (!force && !requests.has(key)) {
       const cached = cache.get(key)
       if (cached) {
         data.value = cached
@@ -41,9 +63,8 @@ export const useQQHomeRecommendData = ({
     isRefreshing.value = force && data.value != null
     loadError.value = ''
     try {
-      const nextData = await getQQMusicHomeRecommendation()
-      if (revision != requestRevision || accountKey.value != key) return null
-      cache.set(key, nextData)
+      const nextData = await requestRecommendation(key, force)
+      if (!nextData || revision != requestRevision || accountKey.value != key) return null
       data.value = nextData
       return nextData
     } catch {
@@ -67,10 +88,7 @@ export const useQQHomeRecommendData = ({
     loadError.value = ''
   }
 
-  const isEnabled = useRecommendationPage('qqRecommend', () => {
-    cache.clear()
-    clear()
-  })
+  const isEnabled = useRecommendationPage('qqRecommend', clear)
 
   return {
     data,

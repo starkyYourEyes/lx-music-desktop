@@ -1,12 +1,24 @@
 type PlaybackSourceSetting = Pick<
 LX.AppSetting,
-'common.apiSource' | 'common.apiFallbackSources' | 'common.apiFallbackMode'
+'common.apiSource' | 'common.apiFallbackSources' | 'common.apiFallbackMode' | 'common.apiSourceByPlatform'
 >
+
+export const PLAYBACK_PLATFORMS: readonly LX.OnlineSource[] = ['kw', 'kg', 'tx', 'wy', 'mg']
+
+export const getPlaybackPrimarySource = (
+  setting: Pick<LX.AppSetting, 'common.apiSource'> & Partial<Pick<LX.AppSetting, 'common.apiSourceByPlatform'>>,
+  platform?: LX.Source,
+): string => {
+  const apiId = platform && platform != 'local' && platform != 'webdav'
+    ? setting['common.apiSourceByPlatform']?.[platform]
+    : undefined
+  return typeof apiId == 'string' && apiId ? apiId : setting['common.apiSource']
+}
 
 export const normalizePlaybackSourceSetting = (
   setting: Partial<PlaybackSourceSetting>,
   availableApiIds?: ReadonlySet<string>,
-): Pick<PlaybackSourceSetting, 'common.apiFallbackSources' | 'common.apiFallbackMode'> => {
+): Pick<PlaybackSourceSetting, 'common.apiFallbackSources' | 'common.apiFallbackMode' | 'common.apiSourceByPlatform'> => {
   const primaryId = typeof setting['common.apiSource'] == 'string' ? setting['common.apiSource'] : ''
   const fallbackIds = Array.isArray(setting['common.apiFallbackSources'])
     ? setting['common.apiFallbackSources']
@@ -19,7 +31,17 @@ export const normalizePlaybackSourceSetting = (
     seen.add(id)
     normalizedIds.push(id)
   }
+  const platformSources: PlaybackSourceSetting['common.apiSourceByPlatform'] = {}
+  const configured = setting['common.apiSourceByPlatform']
+  if (configured && typeof configured == 'object' && !Array.isArray(configured)) {
+    for (const platform of PLAYBACK_PLATFORMS) {
+      const id = configured[platform]
+      if (typeof id != 'string' || !id || (availableApiIds && !availableApiIds.has(id))) continue
+      platformSources[platform] = id
+    }
+  }
   return {
+    'common.apiSourceByPlatform': platformSources,
     'common.apiFallbackSources': normalizedIds,
     'common.apiFallbackMode': 'serial',
   }

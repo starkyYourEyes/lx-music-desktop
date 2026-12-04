@@ -273,6 +273,7 @@ const loadSettingBackup = ({ backupData, groups = {}, importedData, metadata = {
     },
   }
   const component = loadVueSfc(settingBackupPath, {
+    './common/SettingGroup.vue': { __esModule: true, default: {} },
     '@renderer/utils/data': { getListUpdateInfo: async() => metadata, setUserListProfile: setProfile },
     '@common/utils/listProfile': require('../src/common/utils/listProfile'),
     vue: vueRuntime,

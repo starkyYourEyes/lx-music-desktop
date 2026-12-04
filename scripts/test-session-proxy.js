@@ -31,6 +31,7 @@ const run = async() => {
     {
       mode: 'fixed_servers',
       proxyRules: 'http://127.0.0.1:7890',
+      proxyBypassRules: '<local>',
     },
     {
       mode: 'direct',

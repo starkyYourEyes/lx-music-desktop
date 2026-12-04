@@ -21,6 +21,15 @@ module.exports = (filePath, mocks = {}) => {
   const originalLoad = Module._load
   Module._load = (request, parent, isMain) => {
     if (Object.prototype.hasOwnProperty.call(mocks, request)) return mocks[request]
+    if (request == '@common/utils/playbackSourceSetting') {
+      return module.exports(path.resolve(__dirname, '../../src/common/utils/playbackSourceSetting.ts'))
+    }
+    if (request == '@common/storage/cache') {
+      return module.exports(path.resolve(__dirname, '../../src/common/storage/cache.ts'))
+    }
+    if (request == '@common/utils/byteRanges') {
+      return module.exports(path.resolve(__dirname, '../../src/common/utils/byteRanges.ts'))
+    }
     if (request == '@renderer/core/features/recommendationAccess') return require('./recommendation-access-enabled')
     if (/^@common\/performance\/[a-zA-Z]+$/.test(request)) {
       const target = path.resolve(__dirname, '../../src/common/performance', `${request.split('/').at(-1)}.ts`)

@@ -8,12 +8,16 @@ import {
   parseOtherSourcesGetInput,
   parseOtherSourcesPutInput,
 } from '@common/storage/cacheValidation'
-import type {
-  CacheReadResultV1,
-  CacheWriteResultV1,
-  MusicUrlAuthorizationV1,
-  MusicUrlCacheValueV1,
+import {
+  AUDIO_CACHE_DEFAULT_MAX_BYTES,
+  type AudioCacheKeyV1,
+  type AudioCacheStatsV1,
+  type CacheReadResultV1,
+  type CacheWriteResultV1,
+  type MusicUrlAuthorizationV1,
+  type MusicUrlCacheValueV1,
 } from '@common/storage/cache'
+import type { StreamSessionRegistrationInput } from '@main/services/audioStreamCacheServer'
 
 
 export default () => {
@@ -37,7 +41,7 @@ export default () => {
   })
   mainHandle(WIN_MAIN_RENDERER_EVENT_NAME.get_lyric_raw_count, async() => {
     const result = await global.lx.worker.dbService.rawLyricCount()
-    return result.status == 'hit' ? result.value.rows : 0
+    return result.status == 'hit' ? result.value.ownerGroups : 0
   })
 
   // 已编辑的歌词
@@ -81,7 +85,15 @@ export default () => {
     return authorization.delete(parseAuthorizedMusicUrlDeleteInput(params))
   })
   mainHandle(WIN_MAIN_RENDERER_EVENT_NAME.music_url_clear, async() => {
-    return global.lx.worker.dbService.musicUrlClear()
+    const authorization = global.lx.musicUrlAuthorization
+    const clear = async() => global.lx.worker.dbService.musicUrlClear()
+    // Clearing inside the authorization queues keeps already-queued writes from landing afterwards.
+    const result = authorization == null ? await clear() : await authorization.clearAll(clear)
+    if (result.status == 'stored') {
+      const generation = global.lx.cacheManager?.bumpGeneration()
+      return generation == null ? result : { ...result, generation }
+    }
+    return result
   })
   mainHandle(WIN_MAIN_RENDERER_EVENT_NAME.music_url_count, async() => {
     const result = await global.lx.worker.dbService.musicUrlCount()
@@ -96,12 +108,109 @@ export default () => {
     return global.lx.worker.dbService.otherSourcesPut(parseOtherSourcesPutInput(params))
   })
   mainHandle(WIN_MAIN_RENDERER_EVENT_NAME.other_sources_clear, async() => {
-    return global.lx.worker.dbService.otherSourcesClear()
+    const result = await global.lx.worker.dbService.otherSourcesClear()
+    if (result.status == 'stored') {
+      const generation = global.lx.cacheManager?.bumpGeneration()
+      return generation == null ? result : { ...result, generation }
+    }
+    return result
   })
   mainHandle(WIN_MAIN_RENDERER_EVENT_NAME.other_sources_count, async() => {
     const result = await global.lx.worker.dbService.otherSourcesCount()
     return result.status == 'hit' ? result.value : 0
   })
+
+  // =========================歌曲音频缓存=========================
+  mainHandle<AudioCacheKeyV1, { filePath: string, quality: LX.Quality, ext: string } | null>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_lookup_complete,
+    async({ params }) => {
+      const server = global.lx.audioStreamCache
+      if (server == null || !params?.provider || !params?.sourceTrackId || !params?.quality) return null
+      const found = await server.lookupCompleteFile(params)
+      if (found == null) return null
+      return { filePath: found.filePath, quality: found.entry.quality, ext: found.entry.ext }
+    },
+  )
+  mainHandle<{ provider: LX.OnlineSource, sourceTrackId: string }, { filePath: string, quality: LX.Quality, ext: string } | null>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_find_best_complete,
+    async({ params }) => {
+      const server = global.lx.audioStreamCache
+      if (server == null || !params?.provider || !params?.sourceTrackId) return null
+      const found = await server.findBestCompleteFile(params)
+      if (found == null) return null
+      return { filePath: found.filePath, quality: found.entry.quality, ext: found.entry.ext }
+    },
+  )
+  mainHandle<StreamSessionRegistrationInput, { token: string, proxyUrl: string } | null>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_register_stream,
+    async({ params }) => {
+      const server = global.lx.audioStreamCache
+      if (server == null || !params?.upstreamUrl || !/^https?:\/\//i.test(params.upstreamUrl)) return null
+      return server.registerStreamSession(params)
+    },
+  )
+  mainHandle<{ token: string }>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_confirm_stream,
+    async({ params }) => {
+      if (!params?.token) return
+      await global.lx.audioStreamCache?.confirmSessionValidated(params.token)
+    },
+  )
+  mainHandle<{ token: string, discardPartial?: boolean }>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_abort_stream,
+    async({ params }) => {
+      if (!params?.token) return
+      await global.lx.audioStreamCache?.abortStreamSession(params.token, {
+        discardPartial: Boolean(params.discardPartial),
+      })
+    },
+  )
+  mainHandle<AudioCacheStatsV1>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_get_stats,
+    async() => {
+      const server = global.lx.audioStreamCache
+      if (server == null) {
+        const mb = global.lx.appSetting?.['player.audioCache.maxSizeMb']
+        const maxBytes = typeof mb == 'number' && mb > 0 ? Math.floor(mb) * 1024 * 1024 : AUDIO_CACHE_DEFAULT_MAX_BYTES
+        return { completeCount: 0, partialCount: 0, storedBytes: 0, maxBytes }
+      }
+      return server.getStats()
+    },
+  )
+  mainHandle(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_clear,
+    async() => {
+      await global.lx.audioStreamCache?.clearAll()
+    },
+  )
+  mainHandle<{ maxBytes?: number } | undefined>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_prune,
+    async({ params }) => {
+      await global.lx.audioStreamCache?.pruneNow(params?.maxBytes)
+    },
+  )
+  mainHandle<AudioCacheKeyV1>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_delete_entry,
+    async({ params }) => {
+      if (!params?.provider || !params?.sourceTrackId || !params?.quality) return
+      await global.lx.audioStreamCache?.deleteEntry(params)
+    },
+  )
+  mainHandle<AudioCacheKeyV1 & { targetPath: string }, boolean>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_archive_copy,
+    async({ params }) => {
+      const server = global.lx.audioStreamCache
+      const allowedRootDir = global.lx.appSetting?.['download.savePath']
+      if (server == null || !allowedRootDir || !params?.targetPath) return false
+      return server.copyCompleteToDownload({
+        provider: params.provider,
+        sourceTrackId: params.sourceTrackId,
+        quality: params.quality,
+        targetPath: params.targetPath,
+        allowedRootDir,
+      })
+    },
+  )
 
   // mainHandle<string[]>(WIN_MAIN_RENDERER_EVENT_NAME.remove_dislike_music_infos, async({ params: ids }) => {
   //   await global.lx.worker.dbService.dislikeInfoRemove(ids)

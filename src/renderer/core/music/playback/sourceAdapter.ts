@@ -10,7 +10,7 @@ import {
   userApiRequestCancel,
 } from '@renderer/utils/ipc'
 import { requestMsg } from '@renderer/utils/message'
-import { getApiById, supportQuality } from '@renderer/utils/musicSdk/api-source'
+import { getApiById, supportQuality, isPersistentMusicUrlApi } from '@renderer/utils/musicSdk/api-source'
 import { getMusicUrlCacheKey } from '../utils'
 
 export interface PlaybackSourceAdapter {
@@ -42,10 +42,12 @@ export interface PlaybackSourceResult {
   url: string
   resolvedQuality: LX.Quality
   reportedQuality?: LX.Quality
+  expiresAtMs?: number
 }
 
 export interface PlaybackSourceAdapterDependencies {
   isCustomApi: (apiId: string) => boolean
+  canCacheMusicUrl?: (apiId: string) => boolean
   ensureUserApi: (apiId: string) => Promise<LX.UserApi.UserApiEnsureResult>
   requestUserApi: (params: LX.UserApi.UserApiRequestParams) => Promise<LX.UserApi.UserApiRequestResult>
   cancelUserApi: (params: LX.UserApi.UserApiRequestCancelParams) => void
@@ -100,13 +102,45 @@ const isPlaybackQuality = (value: unknown): value is LX.Quality => (
   typeof value == 'string' && (QUALITYS as readonly string[]).includes(value)
 )
 
+const MIN_EXPIRY_TIMESTAMP_MS = 1_500_000_000_000
+const MAX_EXPIRY_TIMESTAMP_MS = 4_102_444_800_000
+
+const toSafeExpiryMs = (value: unknown): number | undefined => {
+  if (typeof value == 'number' && Number.isSafeInteger(value) && value >= 0) return value
+  return undefined
+}
+
+const extractUrlExpiresAtMs = (url: string): number | undefined => {
+  try {
+    const parsed = new URL(url)
+    const wsTime = parsed.searchParams.get('wsTime')
+    if (wsTime && /^[0-9a-f]{8}$/i.test(wsTime)) {
+      const ms = Number.parseInt(wsTime, 16) * 1000
+      if (Number.isSafeInteger(ms) && ms >= MIN_EXPIRY_TIMESTAMP_MS && ms <= MAX_EXPIRY_TIMESTAMP_MS) return ms
+    }
+    for (const key of ['etime', 'expire', 'expires']) {
+      const raw = parsed.searchParams.get(key)
+      if (raw && /^\d{10}$/.test(raw)) {
+        const ms = Number(raw) * 1000
+        if (Number.isSafeInteger(ms) && ms >= MIN_EXPIRY_TIMESTAMP_MS && ms <= MAX_EXPIRY_TIMESTAMP_MS) return ms
+      }
+    }
+  } catch {}
+  return undefined
+}
+
 const toQualityResult = (
   url: string,
   value: unknown,
   fallback: LX.Quality,
-): PlaybackSourceResult => isPlaybackQuality(value)
-  ? { url, resolvedQuality: value, reportedQuality: value }
-  : { url, resolvedQuality: fallback }
+  rawResult?: unknown,
+): PlaybackSourceResult => {
+  const expiresAtMs = toSafeExpiryMs((rawResult as { expiresAtMs?: unknown } | undefined)?.expiresAtMs) ??
+    extractUrlExpiresAtMs(url)
+  return isPlaybackQuality(value)
+    ? { url, resolvedQuality: value, reportedQuality: value, ...(expiresAtMs == null ? {} : { expiresAtMs }) }
+    : { url, resolvedQuality: fallback, ...(expiresAtMs == null ? {} : { expiresAtMs }) }
+}
 
 export const createPlaybackSourceAdapter = (
   deps: PlaybackSourceAdapterDependencies,
@@ -182,6 +216,7 @@ export const createPlaybackSourceAdapter = (
         validateUrl(request.apiId, request.musicInfo.source == 'local' ? undefined : request.musicInfo.source, data),
         data.type,
         quality ?? '128k',
+        data,
       )
     } catch (error) {
       if (isPlaybackSourceError(error)) throw error
@@ -198,14 +233,31 @@ export const createPlaybackSourceAdapter = (
     signal: AbortSignal
   }) => {
     if (request.signal.aborted) throw failureFromAbort(request.apiId, request.signal)
+    let abort: (() => void) | undefined
     try {
       const returned = deps.getBuiltinApi(request.apiId, request.musicInfo.source)
-        .getMusicUrl(toOldMusicInfo(request.musicInfo), request.quality) as Promise<unknown> | { promise: Promise<unknown> }
-      const result = await ('promise' in Object(returned) ? (returned as { promise: Promise<unknown> }).promise : returned)
+        .getMusicUrl(toOldMusicInfo(request.musicInfo), request.quality) as Promise<unknown> | {
+        promise: Promise<unknown>
+        cancelHttp?: () => void
+        canceleFn?: () => void
+      }
+      const invoking = 'promise' in returned ? returned.promise : returned
+      const aborted = new Promise<never>((_resolve, reject) => {
+        abort = () => {
+          reject(failureFromAbort(request.apiId, request.signal))
+          if ('promise' in returned) (returned.cancelHttp ?? returned.canceleFn)?.call(returned)
+        }
+        if (request.signal.aborted) abort()
+        else request.signal.addEventListener('abort', abort, { once: true })
+      })
+      const result = await Promise.race([invoking, aborted])
+      if (request.signal.aborted) throw failureFromAbort(request.apiId, request.signal)
       const url = validateUrl(request.apiId, request.musicInfo.source, result)
-      return toQualityResult(url, (result as { type?: unknown }).type, request.quality)
+      return toQualityResult(url, (result as { type?: unknown }).type, request.quality, result)
     } catch (error) {
       throw normalize(error, request.apiId, request.musicInfo.source)
+    } finally {
+      if (abort) request.signal.removeEventListener('abort', abort)
     }
   }
 
@@ -261,7 +313,7 @@ export const createPlaybackSourceAdapter = (
     },
     async authorizeMusicUrl(request) {
       if (request.signal.aborted) throw failureFromAbort(request.apiId, request.signal)
-      if (deps.isCustomApi(request.apiId)) return null
+      if (deps.isCustomApi(request.apiId) || deps.canCacheMusicUrl?.(request.apiId) === false) return null
       return deps.getMusicUrlCacheKey(request.musicInfo, request.quality, true)
     },
     async getMusicUrl(request) {
@@ -286,6 +338,7 @@ const getBuiltinCapabilities = (apiId: string): LX.Playback.SourceCapabilities |
 
 export const playbackSourceAdapter = createPlaybackSourceAdapter({
   isCustomApi: apiId => /^user_api/.test(apiId),
+  canCacheMusicUrl: isPersistentMusicUrlApi,
   ensureUserApi,
   requestUserApi: sendUserApiRequest,
   cancelUserApi: userApiRequestCancel,

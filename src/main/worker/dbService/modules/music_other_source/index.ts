@@ -114,27 +114,31 @@ const expiryFor = (nowMs: number): number => {
   return expiry
 }
 
-export const otherSourcesGetSync = (
+const parseCandidateJson = (value: string): unknown => {
+  try {
+    return JSON.parse(value)
+  } catch {
+    throw new Error('other_sources_cache_invalid')
+  }
+}
+
+/** Reads and re-validates an owner group's candidates; throws `other_sources_cache_invalid` on corruption. */
+const readStoredCandidates = (
   db: Database.Database,
-  input: OtherSourcesGetInputV1,
-): LX.Music.MusicInfoOnline[] | null => {
-  const parsed = parseOtherSourcesGetInput(input)
-  const group = db.prepare(`
-    SELECT byte_size AS byteSize, expires_at_ms AS expiresAtMs FROM other_source_groups
-    WHERE original_provider = ? AND original_track_id = ?
-  `).get(parsed.originalProvider, parsed.originalTrackId) as { byteSize: number, expiresAtMs: number } | undefined
-  if (group == null) return null
+  originalProvider: string,
+  originalTrackId: string,
+  group: { byteSize: number, expiresAtMs: number },
+) => {
   if (!Number.isSafeInteger(group.byteSize) || group.byteSize < 0 ||
     !Number.isSafeInteger(group.expiresAtMs) || group.expiresAtMs < 0) {
     throw new Error('other_sources_cache_invalid')
   }
-  if (group.expiresAtMs <= parsed.nowMs) return null
   const rows = db.prepare(`
     SELECT rank, candidate_provider AS candidateProvider, candidate_track_id AS candidateTrackId,
       candidate_json AS candidateJson, byte_size AS byteSize
     FROM other_sources
     WHERE original_provider = ? AND original_track_id = ? ORDER BY rank
-  `).all(parsed.originalProvider, parsed.originalTrackId) as Array<{
+  `).all(originalProvider, originalTrackId) as Array<{
     rank: number
     candidateProvider: string
     candidateTrackId: string
@@ -145,7 +149,7 @@ export const otherSourcesGetSync = (
   const candidates = rows.map(row => {
     if (!Number.isSafeInteger(row.rank) || row.rank < 0 || !Number.isSafeInteger(row.byteSize) || row.byteSize < 0 ||
       typeof row.candidateJson != 'string') throw new Error('other_sources_cache_invalid')
-    const stored = plainData(JSON.parse(row.candidateJson))
+    const stored = plainData(parseCandidateJson(row.candidateJson))
     if (stored == null || Object.hasOwn(stored, 'rank')) throw new Error('other_sources_cache_invalid')
     const candidate = sanitizeCandidates([{ ...stored, rank: row.rank }])[0]
     if (candidate.provider != row.candidateProvider || candidate.trackId != row.candidateTrackId ||
@@ -157,6 +161,31 @@ export const otherSourcesGetSync = (
   if (candidates.reduce((sum, candidate) => sum + candidate.bytes, 0) != group.byteSize) {
     throw new Error('other_sources_cache_invalid')
   }
+  return candidates
+}
+
+export const otherSourcesGetSync = (
+  db: Database.Database,
+  input: OtherSourcesGetInputV1,
+): LX.Music.MusicInfoOnline[] | null => {
+  const parsed = parseOtherSourcesGetInput(input)
+  const group = db.prepare(`
+    SELECT byte_size AS byteSize, expires_at_ms AS expiresAtMs FROM other_source_groups
+    WHERE original_provider = ? AND original_track_id = ?
+  `).get(parsed.originalProvider, parsed.originalTrackId) as { byteSize: number, expiresAtMs: number } | undefined
+  if (group == null) return null
+  let candidates: ReturnType<typeof readStoredCandidates>
+  try {
+    candidates = readStoredCandidates(db, parsed.originalProvider, parsed.originalTrackId, group)
+  } catch {
+    // Any failure re-validating stored rows means corruption. The group is disposable cache
+    // data: drop it (rows cascade) and miss instead of disabling the whole cache.
+    db.prepare(`
+      DELETE FROM other_source_groups WHERE original_provider = ? AND original_track_id = ?
+    `).run(parsed.originalProvider, parsed.originalTrackId)
+    return null
+  }
+  if (group.expiresAtMs <= parsed.nowMs) return null
   db.prepare(`
     UPDATE other_source_groups
     SET last_accessed_at_ms = CASE WHEN last_accessed_at_ms > ? THEN last_accessed_at_ms ELSE ? END

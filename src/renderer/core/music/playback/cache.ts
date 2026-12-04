@@ -1,4 +1,9 @@
-import type { AuthorizedMusicUrlKeyV1, MusicUrlCacheValueV1 } from '@common/storage/cache'
+import {
+  MUSIC_URL_FALLBACK_TTL_MS,
+  MUSIC_URL_MAX_TTL_MS,
+  type AuthorizedMusicUrlKeyV1,
+  type MusicUrlCacheValueV1,
+} from '@common/storage/cache'
 import { getMusicUrl, removeMusicUrl, saveMusicUrl } from '@renderer/utils/ipc'
 import { getCacheProfile, registerCacheProfile } from '@common/performance/cacheProfile'
 
@@ -7,7 +12,21 @@ export interface PlaybackCacheHit {
   quality: LX.Quality
   url: string
   reportedQuality?: LX.Quality
+  expiresAtMs: number
   provisional: boolean
+}
+
+export interface PlaybackCacheCommitInput {
+  key: AuthorizedMusicUrlKeyV1
+  url: string
+  reportedQuality?: LX.Quality
+  origin: 'source' | 'cache'
+  expiresAtMs?: number
+}
+
+export interface PlaybackUrlCacheMemoryEntry {
+  value: MusicUrlCacheValueV1
+  expiresAtMs: number
 }
 
 export type PlaybackCachePersistenceOperation = 'commit' | 'delete'
@@ -71,16 +90,25 @@ export interface PlaybackUrlCache {
   adoptCacheGeneration: (generation: number) => void
   lookup: (key: AuthorizedMusicUrlKeyV1) => Promise<PlaybackCacheHit | null>
   tombstoneKey: (key: AuthorizedMusicUrlKeyV1) => Promise<void>
-  commit: (key: AuthorizedMusicUrlKeyV1, url: string, reportedQuality?: LX.Quality) => Promise<void>
+  commit: {
+    (input: PlaybackCacheCommitInput): Promise<void>
+    (
+      key: AuthorizedMusicUrlKeyV1,
+      url: string,
+      reportedQuality?: LX.Quality,
+      options?: { origin?: 'source' | 'cache', expiresAtMs?: number },
+    ): Promise<void>
+  }
   invalidateQualityRange: (key: AuthorizedMusicUrlKeyV1) => Promise<void>
   getPlaybackQualityOrder: (requested: LX.Quality) => LX.Quality[]
 }
 
 interface PlaybackUrlCacheDependencies {
-  read: (key: AuthorizedMusicUrlKeyV1) => Promise<MusicUrlCacheValueV1 | null | undefined>
-  save: (key: AuthorizedMusicUrlKeyV1, value: MusicUrlCacheValueV1) => Promise<void>
+  read: (key: AuthorizedMusicUrlKeyV1) => Promise<MusicUrlCacheValueV1 | string | null | undefined>
+  save: (key: AuthorizedMusicUrlKeyV1, value: MusicUrlCacheValueV1, providerExpiresAtMs?: number) => Promise<void>
   remove: (key: AuthorizedMusicUrlKeyV1) => Promise<void>
-  memory?: Map<string, MusicUrlCacheValueV1>
+  memory?: Map<string, PlaybackUrlCacheMemoryEntry>
+  now?: () => number
 }
 
 const ORDERED_PLAYBACK_QUALITIES: LX.Quality[] = ['flac24bit', 'flac', '320k', '128k']
@@ -105,8 +133,33 @@ const withQuality = (key: AuthorizedMusicUrlKeyV1, quality: LX.Quality): Authori
   quality,
 })
 
+const normalizePersistedValue = (
+  persisted: MusicUrlCacheValueV1 | string | null | undefined,
+  nowMs: number,
+): MusicUrlCacheValueV1 | null => {
+  if (persisted == null) return null
+  if (typeof persisted == 'string') {
+    if (!persisted) return null
+    return {
+      url: persisted,
+      reportedQuality: null,
+      expiresAtMs: nowMs + MUSIC_URL_FALLBACK_TTL_MS,
+    }
+  }
+  if (typeof persisted.url != 'string' || !persisted.url) return null
+  const expiresAtMs = typeof persisted.expiresAtMs == 'number' && Number.isSafeInteger(persisted.expiresAtMs) && persisted.expiresAtMs >= 0
+    ? persisted.expiresAtMs
+    : nowMs + MUSIC_URL_FALLBACK_TTL_MS
+  return {
+    url: persisted.url,
+    reportedQuality: persisted.reportedQuality ?? null,
+    expiresAtMs,
+  }
+}
+
 export const createPlaybackUrlCache = (deps: PlaybackUrlCacheDependencies): PlaybackUrlCache => {
-  const validatedMemory = deps.memory ?? new Map<string, MusicUrlCacheValueV1>()
+  const validatedMemory = deps.memory ?? new Map<string, PlaybackUrlCacheMemoryEntry>()
+  const now = deps.now ?? Date.now
   const tombstones = new Set<string>()
   const revisions = new Map<string, number>()
   const persistenceTails = new Map<string, Promise<void>>()
@@ -160,6 +213,7 @@ export const createPlaybackUrlCache = (deps: PlaybackUrlCacheDependencies): Play
     quality,
     url: value.url,
     ...(value.reportedQuality == null ? {} : { reportedQuality: value.reportedQuality }),
+    expiresAtMs: value.expiresAtMs,
     provisional,
   })
 
@@ -174,50 +228,63 @@ export const createPlaybackUrlCache = (deps: PlaybackUrlCacheDependencies): Play
 
   const lookup = async(key: AuthorizedMusicUrlKeyV1): Promise<PlaybackCacheHit | null> => {
     const startingGeneration = cacheGeneration
-    for (const quality of getPlaybackQualityOrder(key.quality as LX.Quality)) {
-      if (startingGeneration != cacheGeneration) return null
-      const candidateKey = withQuality(key, quality)
-      const keyId = getKeyId(candidateKey)
-      if (tombstones.has(keyId)) continue
-      readers.set(keyId, (readers.get(keyId) ?? 0) + 1)
-      try {
-        const revision = revisions.get(keyId) ?? 0
-        const memoryValue = validatedMemory.get(keyId)
-        if (memoryValue != null) {
+    const quality = key.quality as LX.Quality
+    const candidateKey = withQuality(key, quality)
+    const keyId = getKeyId(candidateKey)
+    if (tombstones.has(keyId)) return null
+    readers.set(keyId, (readers.get(keyId) ?? 0) + 1)
+    try {
+      const revision = revisions.get(keyId) ?? 0
+      const memoryEntry = validatedMemory.get(keyId)
+      if (memoryEntry != null) {
+        if (memoryEntry.expiresAtMs <= now()) {
           validatedMemory.delete(keyId)
-          validatedMemory.set(keyId, memoryValue)
+        } else {
+          validatedMemory.delete(keyId)
+          validatedMemory.set(keyId, memoryEntry)
           await Promise.resolve()
           if (startingGeneration != cacheGeneration) return null
-          if (tombstones.has(keyId)) continue
-          const currentMemoryValue = validatedMemory.get(keyId)
-          if ((revisions.get(keyId) ?? 0) != revision || currentMemoryValue != memoryValue) {
-            if (currentMemoryValue != null) return hit(candidateKey, quality, { ...currentMemoryValue }, false)
-            continue
+          if (tombstones.has(keyId)) return null
+          const currentMemoryEntry = validatedMemory.get(keyId)
+          if ((revisions.get(keyId) ?? 0) != revision || currentMemoryEntry != memoryEntry) {
+            if (currentMemoryEntry != null && currentMemoryEntry.expiresAtMs > now()) {
+              return hit(candidateKey, quality, { ...currentMemoryEntry.value }, false)
+            }
+            if (currentMemoryEntry != null) validatedMemory.delete(keyId)
+            return null
           }
-          return hit(candidateKey, quality, { ...memoryValue }, false)
+          if (memoryEntry.expiresAtMs <= now()) {
+            validatedMemory.delete(keyId)
+          } else {
+            return hit(candidateKey, quality, { ...memoryEntry.value }, false)
+          }
         }
-
-        const value = await enqueueKeyOperation(keyId, async() => {
-          const persisted = await deps.read(candidateKey)
-          return persisted == null ? null : { ...persisted }
-        })
-        if (startingGeneration != cacheGeneration) return null
-        if (tombstones.has(keyId)) continue
-        if ((revisions.get(keyId) ?? 0) != revision) {
-          const currentMemoryValue = validatedMemory.get(keyId)
-          if (currentMemoryValue != null) return hit(candidateKey, quality, { ...currentMemoryValue }, false)
-          continue
-        }
-        if (value) return hit(candidateKey, quality, { ...value }, true)
-      } finally {
-        const count = (readers.get(keyId) ?? 1) - 1
-        if (count) readers.set(keyId, count)
-        else readers.delete(keyId)
-        cleanupMetadata(keyId)
-        pruneMemory()
       }
+
+      const value = await enqueueKeyOperation(keyId, async() => {
+        const persisted = await deps.read(candidateKey)
+        const readNow = now()
+        const normalized = normalizePersistedValue(persisted, readNow)
+        return normalized != null && normalized.expiresAtMs > readNow ? normalized : null
+      })
+      if (startingGeneration != cacheGeneration) return null
+      if (tombstones.has(keyId)) return null
+      if ((revisions.get(keyId) ?? 0) != revision) {
+        const currentMemoryEntry = validatedMemory.get(keyId)
+        if (currentMemoryEntry != null && currentMemoryEntry.expiresAtMs > now()) {
+          return hit(candidateKey, quality, { ...currentMemoryEntry.value }, false)
+        }
+        return null
+      }
+      if (value && value.expiresAtMs > now()) return hit(candidateKey, quality, { ...value }, true)
+      return null
+    } finally {
+      const count = (readers.get(keyId) ?? 1) - 1
+      if (count) readers.set(keyId, count)
+      else readers.delete(keyId)
+      cleanupMetadata(keyId)
+      pruneMemory()
     }
-    return null
   }
   const tombstoneKey = async(key: AuthorizedMusicUrlKeyV1): Promise<void> => {
     const keyId = getKeyId(key)
@@ -232,18 +299,43 @@ export const createPlaybackUrlCache = (deps: PlaybackUrlCacheDependencies): Play
       if (generation == cacheGeneration && revisions.get(keyId) == revision) confirmedDeletes.add(keyId)
     })
   }
-  const commit = async(key: AuthorizedMusicUrlKeyV1, url: string, reportedQuality?: LX.Quality): Promise<void> => {
+  const commit: PlaybackUrlCache['commit'] = async(
+    keyOrInput: AuthorizedMusicUrlKeyV1 | PlaybackCacheCommitInput,
+    urlArg?: string,
+    reportedQualityArg?: LX.Quality,
+    optionsArg?: { origin?: 'source' | 'cache', expiresAtMs?: number },
+  ): Promise<void> => {
+    const normalized: PlaybackCacheCommitInput = 'key' in keyOrInput
+      ? keyOrInput
+      : {
+          key: keyOrInput,
+          url: urlArg ?? '',
+          ...(reportedQualityArg == null ? {} : { reportedQuality: reportedQualityArg }),
+          origin: optionsArg?.origin ?? 'source',
+          ...(optionsArg?.expiresAtMs == null ? {} : { expiresAtMs: optionsArg.expiresAtMs }),
+        }
+    const { key, url, reportedQuality, origin } = normalized
     const startingGeneration = cacheGeneration
     const keyId = getKeyId(key)
+    const currentNow = now()
+    const expiresAtMs = typeof normalized.expiresAtMs == 'number' &&
+      Number.isSafeInteger(normalized.expiresAtMs) && normalized.expiresAtMs >= 0
+      ? Math.min(normalized.expiresAtMs, currentNow + MUSIC_URL_MAX_TTL_MS)
+      : currentNow + MUSIC_URL_FALLBACK_TTL_MS
     incrementRevision(keyId)
     tombstones.delete(keyId)
     confirmedDeletes.delete(keyId)
-    const value: MusicUrlCacheValueV1 = { url, reportedQuality: reportedQuality ?? null }
+    const value: MusicUrlCacheValueV1 = { url, reportedQuality: reportedQuality ?? null, expiresAtMs }
     validatedMemory.delete(keyId)
-    validatedMemory.set(keyId, { ...value })
+    validatedMemory.set(keyId, { value: { ...value }, expiresAtMs })
+    if (origin == 'cache') {
+      pruneMemory()
+      cleanupMetadata(keyId)
+      return
+    }
     await enqueueKeyOperation(keyId, async() => {
       if (startingGeneration != cacheGeneration) return
-      await deps.save(key, { ...value })
+      await deps.save(key, { ...value }, expiresAtMs)
       if (startingGeneration != cacheGeneration) await deps.remove(key)
     })
   }

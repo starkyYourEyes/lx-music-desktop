@@ -8,7 +8,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8')
 const { loadVueSfc } = require('./test-utils/load-vue-sfc')
 const lazyLoaders = []
 const settingComponent = loadVueSfc(path.join(root, 'src/renderer/views/Setting/index.vue'), {
-  '@common/utils/vueTools': { ...require('vue'), watch() {}, defineAsyncComponent(loader) { lazyLoaders.push(loader); return { loader } } },
+  '@common/utils/vueTools': { ...require('vue'), watch() {}, onBeforeUnmount() {}, defineAsyncComponent(loader) { lazyLoaders.push(loader); return { loader } } },
   '@renderer/plugins/i18n': { useI18n: () => key => key },
   '@common/utils/vueRouter': { useRoute: () => ({ query: { name: 'SettingLocalMusic' } }), useRouter: () => ({}), onBeforeRouteLeave() {}, onBeforeRouteUpdate() {} },
   '@renderer/store/performance': { requestPerformanceLeave: async() => true },

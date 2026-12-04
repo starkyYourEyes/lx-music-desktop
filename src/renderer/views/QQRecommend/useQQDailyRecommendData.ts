@@ -1,5 +1,5 @@
 import { computed, ref } from '@common/utils/vueTools'
-import { isQQDailyRecommendListActive, prepareQQDailyRecommend, resetQQDailyRecommend } from '@renderer/store/qqDailyRecommend/action'
+import { prepareQQDailyRecommend, resetQQDailyRecommend } from '@renderer/store/qqDailyRecommend/action'
 import { isLoadingQQDailyRecommend, qqDailyRecommendSongs } from '@renderer/store/qqDailyRecommend/state'
 import { getQQMusicAccountKey, initQQMusicAccount } from '@renderer/store/qqMusic'
 import { useRecommendationPage } from '@renderer/core/features/recommendationAccess'
@@ -37,19 +37,18 @@ export const useQQDailyRecommendData = () => {
     }
   }
 
-  const clear = () => {
+  const clearRequest = () => {
     requestRevision++
     loadError.value = ''
     isRefreshing.value = false
+  }
+
+  const clear = () => {
+    clearRequest()
     resetQQDailyRecommend()
   }
 
-  const isEnabled = useRecommendationPage('qqRecommend', () => {
-    requestRevision++
-    loadError.value = ''
-    isRefreshing.value = false
-    if (!isQQDailyRecommendListActive(getQQMusicAccountKey())) resetQQDailyRecommend()
-  })
+  const isEnabled = useRecommendationPage('qqRecommend', clearRequest)
 
   return {
     songs,

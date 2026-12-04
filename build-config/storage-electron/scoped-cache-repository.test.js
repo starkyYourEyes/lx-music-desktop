@@ -133,7 +133,7 @@ describe('scoped URL cache repository', () => {
       WHERE provider = 'tx' AND account_scope = 'profile-v1:uin:10001'
     `).get()), { status: 'hit', value: { lastAccessedAtMs: 1 } })
     assert.deepEqual(await get(urlKey('profile-v1:uin:10001', 99)), {
-      status: 'hit', value: { url: 'https://media.invalid/a', reportedQuality: null },
+      status: 'hit', value: { url: 'https://media.invalid/a', reportedQuality: null, expiresAtMs: 100 },
     })
     assert.deepEqual(await cacheDb.runCacheRead(db => db.prepare(`
       SELECT last_accessed_at_ms AS lastAccessedAtMs FROM music_urls
@@ -159,6 +159,25 @@ describe('scoped URL cache repository', () => {
     })
   })
 
+  it('caps provider expiry at 24 hours and misses rows that outlive the cap after a clock rollback', async() => {
+    await createFixture()
+    const modulePath = '../../src/main/worker/dbService/modules/music_url/index.ts'
+    const put = repositoryFunction(modulePath, 'musicUrlPut')
+    const get = repositoryFunction(modulePath, 'musicUrlGet')
+    const dayMs = 24 * 60 * 60 * 1000
+    const now = 10 * dayMs
+    const key = urlKey('profile-v1:user-id:7', now, { provider: 'wy' })
+
+    await put({ ...key, url: 'https://media.invalid/far', providerExpiresAtMs: now + 365 * dayMs })
+    assert.deepEqual(await get({ ...key, nowMs: now + 1 }), {
+      status: 'hit', value: { url: 'https://media.invalid/far', reportedQuality: null, expiresAtMs: now + dayMs },
+    })
+    assert.deepEqual(await get({ ...key, nowMs: now + dayMs }), { status: 'miss' })
+
+    await put({ ...key, url: 'https://media.invalid/rollback', providerExpiresAtMs: now + dayMs })
+    assert.deepEqual(await get({ ...key, nowMs: now - 2 * dayMs }), { status: 'miss' })
+  })
+
   it('round-trips nullable reported quality independently from key quality', async() => {
     await createFixture()
     const put = repositoryFunction('../../src/main/worker/dbService/modules/music_url/index.ts', 'musicUrlPut')
@@ -168,12 +187,12 @@ describe('scoped URL cache repository', () => {
     await put({ ...base, url: 'https://media.invalid/reported', reportedQuality: '192k' })
     assert.deepEqual(await get({ ...base, nowMs: 2 }), {
       status: 'hit',
-      value: { url: 'https://media.invalid/reported', reportedQuality: '192k' },
+      value: { url: 'https://media.invalid/reported', reportedQuality: '192k', expiresAtMs: 900_001 },
     })
 
     await put({ ...base, sourceTrackId: 'missing', url: 'https://media.invalid/missing' })
     assert.deepEqual((await get({ ...base, sourceTrackId: 'missing', nowMs: 2 })).value, {
-      url: 'https://media.invalid/missing', reportedQuality: null,
+      url: 'https://media.invalid/missing', reportedQuality: null, expiresAtMs: 900_001,
     })
   })
 
@@ -335,7 +354,7 @@ describe('scoped URL cache repository', () => {
     assert.equal(after.size, before.size)
   })
 
-  it('makes the lifecycle unavailable without deleting a semantically invalid URL row', async() => {
+  it('drops a semantically invalid URL row as a miss and keeps the cache available', async() => {
     const fixture = await createFixture()
     await cacheDb.runCacheWrite(db => db.prepare(`
       INSERT INTO music_urls(
@@ -344,11 +363,13 @@ describe('scoped URL cache repository', () => {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `).run('tx', 'profile-v1:uin:a', 'invalid', '320k', 'https://media.invalid/retained', 1.5, 1, 1))
     const get = repositoryFunction('../../src/main/worker/dbService/modules/music_url/index.ts', 'musicUrlGet')
-    assert.deepEqual(await get(urlKey('profile-v1:uin:a', 1, { sourceTrackId: 'invalid' })), {
-      status: 'unavailable', code: 'cache_operation_failed',
-    })
+    const put = repositoryFunction('../../src/main/worker/dbService/modules/music_url/index.ts', 'musicUrlPut')
+    assert.deepEqual(await get(urlKey('profile-v1:uin:a', 1, { sourceTrackId: 'invalid' })), { status: 'miss' })
+    assert.equal(await cacheDb.getCacheLifecycleState(), 'ready')
+    assert.deepEqual(await put({ ...urlKey('profile-v1:uin:a', 1), url: 'https://media.invalid/ok' }), { status: 'stored' })
+    assert.equal((await get(urlKey('profile-v1:uin:a', 2))).status, 'hit')
     const db = new Database(path.join(fixture.path, 'cache', 'cache.db'))
-    assert.equal(db.prepare(`SELECT count(*) AS count FROM music_urls WHERE source_track_id = 'invalid'`).get().count, 1)
+    assert.equal(db.prepare(`SELECT count(*) AS count FROM music_urls WHERE source_track_id = 'invalid'`).get().count, 0)
     db.close()
   })
 })
@@ -494,7 +515,7 @@ describe('scoped alternate-source cache repository', () => {
     assert.deepEqual(await put({ ...owner(2), candidates: [candidate('a')] }), { status: 'unavailable', code: 'cache_open_failed' })
   })
 
-  it('makes the lifecycle unavailable without deleting a corrupt owner group', async() => {
+  it('drops a corrupt owner group as a miss and keeps the cache available', async() => {
     const fixture = await createFixture()
     await cacheDb.runCacheWrite(db => db.prepare(`
       INSERT INTO other_source_groups(
@@ -502,11 +523,10 @@ describe('scoped alternate-source cache repository', () => {
       ) VALUES (?, ?, ?, ?, ?, ?)
     `).run('local', 'corrupt', 7, 1000, 1, 1))
     const get = repositoryFunction('../../src/main/worker/dbService/modules/music_other_source/index.ts', 'otherSourcesGet')
-    assert.deepEqual(await get(owner(2, { originalTrackId: 'corrupt' })), {
-      status: 'unavailable', code: 'cache_operation_failed',
-    })
+    assert.deepEqual(await get(owner(2, { originalTrackId: 'corrupt' })), { status: 'miss' })
+    assert.equal(await cacheDb.getCacheLifecycleState(), 'ready')
     const db = new Database(path.join(fixture.path, 'cache', 'cache.db'))
-    assert.equal(db.prepare(`SELECT count(*) AS count FROM other_source_groups WHERE original_track_id = 'corrupt'`).get().count, 1)
+    assert.equal(db.prepare(`SELECT count(*) AS count FROM other_source_groups WHERE original_track_id = 'corrupt'`).get().count, 0)
     db.close()
   })
 })

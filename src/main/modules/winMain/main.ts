@@ -298,6 +298,10 @@ export const setThumbnailClip = (region: Electron.Rectangle) => {
 
 
 export const clearCache = async() => {
+  if (global.lx?.sessionRegistry != null) {
+    await global.lx.sessionRegistry.clearRegisteredCaches()
+    return
+  }
   if (!browserWindow) throw new Error('main window is undefined')
   await browserWindow.webContents.session.clearCache()
 }

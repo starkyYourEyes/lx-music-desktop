@@ -365,21 +365,24 @@ describe('deterministic cache policy', () => {
     assert.equal(fs.statSync(path.join(fixture.path, 'cache', 'cache.db')).ino, before.ino)
   })
 
-  it('rejects offsetting per-owner byte total corruption without pruning either group', async() => {
+  it('drops only groups with inconsistent byte accounting and keeps pruning available', async() => {
     const fixture = await createFixture()
     await seed(db => {
       seedRaw(db, 'a', '1', { lyric: 'one' })
       seedRaw(db, 'b', '2', { lyric: 'three' })
+      seedRaw(db, 'c', '3', { lyric: 'kept' })
       db.prepare(`UPDATE raw_lyric_groups SET byte_size = byte_size + 1 WHERE provider = 'a'`).run()
+      db.prepare(`UPDATE raw_lyrics SET byte_size = byte_size - 1 WHERE provider = 'b'`).run()
       db.prepare(`UPDATE raw_lyric_groups SET byte_size = byte_size - 1 WHERE provider = 'b'`).run()
     })
 
     const result = await createPruner().prune({ nowMs: 50, batchSize: 2 })
 
-    assert.deepEqual(result, { status: 'unavailable', code: 'cache_operation_failed' })
+    assert.equal(result.status, 'completed')
+    assert.equal(await cacheDb.getCacheLifecycleState(), 'ready')
     const db = require('better-sqlite3')(path.join(fixture.path, 'cache', 'cache.db'))
-    assert.equal(db.prepare(`SELECT count(*) AS count FROM raw_lyric_groups`).get().count, 2)
-    assert.equal(db.prepare(`SELECT count(*) AS count FROM raw_lyrics`).get().count, 2)
+    assert.deepEqual(db.prepare(`SELECT provider FROM raw_lyric_groups ORDER BY provider`).all(), [{ provider: 'c' }])
+    assert.equal(db.prepare(`SELECT count(*) AS count FROM raw_lyrics`).get().count, 1)
     db.close()
   })
 
@@ -548,5 +551,143 @@ describe('deterministic cache policy', () => {
       Module._load = originalLoad
       delete require.cache[require.resolve(modulePath)]
     }
+  })
+
+  it('prunes idle partial audio cache entries before complete entries and enforces maxBytes quota', async() => {
+    const fixture = await createFixture('audio-cache-policy')
+    const audioCache = require('../../src/main/worker/dbService/modules/audio_cache/index.ts')
+    const { createAudioCacheStorage } = require('../../src/main/services/audioCacheStorage.ts')
+    const storage = createAudioCacheStorage({ cacheRoot: path.join(fixture.path, 'cache') })
+
+    const keyIdlePartial = storage.computeFileKey('wy', 'idle-partial', '320k')
+    const keyRecentPartial = storage.computeFileKey('wy', 'recent-partial', '320k')
+    const keyOldComplete = storage.computeFileKey('wy', 'old-complete', 'flac')
+    const keyNewComplete = storage.computeFileKey('wy', 'new-complete', '320k')
+
+    await storage.writePartAt(keyIdlePartial, 0, Buffer.alloc(100, 1))
+    await storage.writePartAt(keyRecentPartial, 0, Buffer.alloc(100, 2))
+    await storage.writePartAt(keyOldComplete, 0, Buffer.alloc(200, 3))
+    await storage.promotePartToComplete(keyOldComplete, 'flac', 200)
+    await storage.writePartAt(keyNewComplete, 0, Buffer.alloc(200, 4))
+    await storage.promotePartToComplete(keyNewComplete, 'mp3', 200)
+
+    const dayMs = 24 * 60 * 60 * 1000
+    const now = 20 * dayMs
+    assert.equal((await audioCache.audioCacheUpsertPartial({
+      provider: 'wy', sourceTrackId: 'idle-partial', quality: '320k',
+      fileKey: keyIdlePartial, ext: 'mp3', mimeType: 'audio/mpeg',
+      totalBytes: 500, storedBytes: 100, ranges: [[0, 100]],
+      etag: null, lastModified: null, nowMs: now - 8 * dayMs,
+    })).status, 'stored')
+    assert.equal((await audioCache.audioCacheUpsertPartial({
+      provider: 'wy', sourceTrackId: 'recent-partial', quality: '320k',
+      fileKey: keyRecentPartial, ext: 'mp3', mimeType: 'audio/mpeg',
+      totalBytes: 500, storedBytes: 100, ranges: [[0, 100]],
+      etag: null, lastModified: null, nowMs: now - 1 * dayMs,
+    })).status, 'stored')
+    assert.equal((await audioCache.audioCachePromoteComplete({
+      provider: 'wy', sourceTrackId: 'old-complete', quality: 'flac',
+      fileKey: keyOldComplete, ext: 'flac', mimeType: 'audio/flac',
+      totalBytes: 200, etag: null, lastModified: null, nowMs: now - 5 * dayMs,
+    })).status, 'stored')
+    assert.equal((await audioCache.audioCachePromoteComplete({
+      provider: 'wy', sourceTrackId: 'new-complete', quality: '320k',
+      fileKey: keyNewComplete, ext: 'mp3', mimeType: 'audio/mpeg',
+      totalBytes: 200, etag: null, lastModified: null, nowMs: now - 1_000,
+    })).status, 'stored')
+
+    // Prune with maxBytes = 250: should delete idle-partial (stale >7d), then recent-partial (partial priority), then old-complete (LRU), leaving only new-complete (200 <= 250)
+    const report = await audioCache.audioCachePrune({ nowMs: now, maxBytes: 250 })
+    assert.equal(report.status, 'completed')
+    assert.deepEqual(
+      report.deletedEntries.map(entry => entry.fileKey),
+      [keyIdlePartial, keyRecentPartial, keyOldComplete],
+    )
+    for (const deleted of report.deletedEntries) {
+      await storage.deleteEntryFiles(deleted.fileKey, deleted.ext)
+    }
+    assert.equal(await storage.verifyPartFile(keyIdlePartial), null)
+    assert.equal(await storage.verifyPartFile(keyRecentPartial), null)
+    assert.equal(await storage.verifyCompleteFile(keyOldComplete, 'flac', 200), null)
+    assert.notEqual(await storage.verifyCompleteFile(keyNewComplete, 'mp3', 200), null)
+
+    const stats = await audioCache.audioCacheStats(250)
+    assert.deepEqual(stats, {
+      status: 'hit',
+      value: { completeCount: 1, partialCount: 0, storedBytes: 200, maxBytes: 250 },
+    })
+  })
+
+  it('never prunes audio cache entries whose file keys are protected by live stream sessions', async() => {
+    await createFixture('audio-cache-policy-protected')
+    const audioCache = require('../../src/main/worker/dbService/modules/audio_cache/index.ts')
+    const keyFor = id => crypto.createHash('sha256').update(id).digest('hex')
+    const keyIdlePartial = keyFor('idle-partial')
+    const keyRecentPartial = keyFor('recent-partial')
+    const keyOldComplete = keyFor('old-complete')
+    const keyNewComplete = keyFor('new-complete')
+
+    const dayMs = 24 * 60 * 60 * 1000
+    const now = 20 * dayMs
+    for (const [id, fileKey, nowMs] of [
+      ['idle-partial', keyIdlePartial, now - 8 * dayMs],
+      ['recent-partial', keyRecentPartial, now - 1 * dayMs],
+    ]) {
+      assert.equal((await audioCache.audioCacheUpsertPartial({
+        provider: 'wy', sourceTrackId: id, quality: '320k',
+        fileKey, ext: 'mp3', mimeType: 'audio/mpeg',
+        totalBytes: 500, storedBytes: 100, ranges: [[0, 100]],
+        etag: null, lastModified: null, nowMs,
+      })).status, 'stored')
+    }
+    for (const [id, fileKey, nowMs] of [
+      ['old-complete', keyOldComplete, now - 5 * dayMs],
+      ['new-complete', keyNewComplete, now - 1_000],
+    ]) {
+      assert.equal((await audioCache.audioCachePromoteComplete({
+        provider: 'wy', sourceTrackId: id, quality: '320k',
+        fileKey, ext: 'mp3', mimeType: 'audio/mpeg',
+        totalBytes: 200, etag: null, lastModified: null, nowMs,
+      })).status, 'stored')
+    }
+
+    const report = await audioCache.audioCachePrune({
+      nowMs: now,
+      maxBytes: 250,
+      protectedFileKeys: [keyIdlePartial, keyRecentPartial],
+    })
+    assert.equal(report.status, 'completed')
+    assert.deepEqual(report.deletedEntries.map(entry => entry.fileKey), [keyOldComplete, keyNewComplete])
+    const remaining = await audioCache.audioCacheListFileKeys()
+    assert.deepEqual(remaining.value.map(entry => entry.fileKey).sort(), [keyIdlePartial, keyRecentPartial].sort())
+  })
+
+  it('rejects invalid audio cache input without disabling the cache', async() => {
+    await createFixture('audio-cache-invalid-input')
+    const audioCache = require('../../src/main/worker/dbService/modules/audio_cache/index.ts')
+    const fileKey = crypto.createHash('sha256').update('overflow').digest('hex')
+    await assert.rejects(audioCache.audioCacheUpsertPartial({
+      provider: 'wy', sourceTrackId: 'overflow', quality: '320k', fileKey, ext: 'mp3', mimeType: 'audio/mpeg',
+      totalBytes: 100, storedBytes: 120, ranges: [[0, 120]], etag: null, lastModified: null, nowMs: 1,
+    }))
+    assert.equal(await cacheDb.getCacheLifecycleState(), 'ready')
+    assert.deepEqual(await audioCache.audioCacheListFileKeys(), { status: 'hit', value: [] })
+  })
+
+  it('drops a corrupt audio cache row as a miss and keeps the cache available', async() => {
+    await createFixture('audio-cache-corrupt-row')
+    const audioCache = require('../../src/main/worker/dbService/modules/audio_cache/index.ts')
+    const fileKey = crypto.createHash('sha256').update('corrupt-row').digest('hex')
+    await cacheDb.runCacheWrite(db => db.prepare(`
+      INSERT INTO audio_cache_entries(
+        provider, source_track_id, quality, file_key, state, ext, mime_type,
+        total_bytes, stored_bytes, ranges_json, etag, last_modified, created_at_ms, last_accessed_at_ms
+      ) VALUES ('wy', 'corrupt-row', '320k', ?, 'complete', 'mp3', 'audio/mpeg', 100, 100, '[[50,10]]', NULL, NULL, 1, 1)
+    `).run(fileKey))
+
+    assert.deepEqual(await audioCache.audioCacheGet({ provider: 'wy', sourceTrackId: 'corrupt-row', quality: '320k' }), { status: 'miss' })
+    assert.deepEqual(await audioCache.audioCacheFindBestComplete({ provider: 'wy', sourceTrackId: 'corrupt-row' }), { status: 'miss' })
+    assert.equal(await cacheDb.getCacheLifecycleState(), 'ready')
+    assert.deepEqual(await audioCache.audioCacheListFileKeys(), { status: 'hit', value: [] })
   })
 })

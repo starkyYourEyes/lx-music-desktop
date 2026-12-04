@@ -14,6 +14,7 @@ import { type ThemeAssetManager } from '@main/services/themeAssetManager'
 import { type SessionRegistry } from '@main/services/sessionRegistry'
 import { type CacheManager } from '@main/services/cacheManager'
 import { type MusicUrlAuthorizationService } from '@main/services/musicUrlAuthorization'
+import { type AudioStreamCacheServer } from '@main/services/audioStreamCacheServer'
 
 interface Lx {
   inited: boolean
@@ -39,6 +40,7 @@ interface Lx {
   }
   sessionRegistry: SessionRegistry
   cacheManager?: CacheManager
+  audioStreamCache?: AudioStreamCacheServer
   storage: StorageCoordinator | null
   runTemp: RunTempHandle | null
   themeAssets: ThemeAssetManager | null

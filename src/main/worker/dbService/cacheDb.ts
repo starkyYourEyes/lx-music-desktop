@@ -3,8 +3,13 @@ import { randomUUID as createRandomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import { endianness } from 'node:os'
 import path from 'node:path'
-import { bootstrapCacheSchema, migrateCacheSchemaV1ToV2 } from './cacheMigrate'
-import { inspectCacheSchema, verifyCacheSchema, verifyCacheSchemaV1 } from './cacheSchemaContract'
+import {
+  bootstrapCacheSchema,
+  CACHE_SCHEMA_VERSION,
+  migrateCacheSchemaV1ToV2,
+  migrateCacheSchemaV2ToV3,
+} from './cacheMigrate'
+import { inspectCacheSchema, verifyCacheSchema, verifyCacheSchemaV1, verifyCacheSchemaV2 } from './cacheSchemaContract'
 import { getDatabaseInitialization } from './db'
 import { getCachePhasePrerequisite } from './modules/phase3'
 import {
@@ -56,7 +61,7 @@ export type CacheExecutionResult<T> =
 
 export interface CacheOpenResult {
   status: 'ready' | 'created' | 'recreated' | 'unavailable'
-  schemaVersion: 2 | null
+  schemaVersion: 3 | null
   diagnostic: CacheDiagnosticCode | null
 }
 
@@ -722,6 +727,88 @@ const closeHandle = (db: Database.Database | null): { closed: boolean, error: un
   }
 }
 
+interface PreservedArtifact {
+  preservedPath: string
+  publishedPath: string
+  identity: SqliteFileIdentity
+}
+
+const restorePreservedArtifact = (
+  { preservedPath, publishedPath, identity }: PreservedArtifact,
+  fileSystem: typeof fs,
+): boolean => {
+  try {
+    const moved = fileSystem.lstatSync(preservedPath)
+    if (!sameSqliteFileIdentity(sqliteFileIdentity(moved), identity)) return false
+    try {
+      fileSystem.lstatSync(publishedPath)
+      return false
+    } catch (error) {
+      if (!isMissing(error)) return false
+    }
+    fileSystem.renameSync(preservedPath, publishedPath)
+    return sameSqliteFileIdentity(sqliteFileIdentity(fileSystem.lstatSync(publishedPath)), identity)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Renames invalid cache artifacts to `.<name>.corrupt-<id>` inside the cache root so a fresh cache
+ * can be created. Nothing is unlinked: the original bytes stay on disk for diagnosis. If any moved
+ * node is not the one that was validated (a concurrent replacement), every move made by this call
+ * is undone and the cache stays unavailable.
+ */
+const preserveCacheArtifacts = (
+  root: CacheRootOwnership,
+  snapshots: Map<CacheArtifactName, CacheArtifactSnapshot>,
+  fileSystem: typeof fs,
+  pathModule: typeof path,
+  preserveId: string,
+): void => {
+  const moved: PreservedArtifact[] = []
+  try {
+    for (const name of cacheArtifactNames) {
+      const expected = snapshots.get(name)
+      const current = inspectArtifact(root, name, fileSystem, pathModule)
+      if (current == null) continue
+      if (expected == null || !sameSqliteFileIdentity(current.identity, expected.identity)) {
+        throw fixedError('cache_target_invalid')
+      }
+      const preservedPath = resolveContainedPath(root.path, `.${name}.corrupt-${preserveId}`, pathModule)
+      if (pathModule.dirname(preservedPath) != root.path) throw fixedError('cache_target_invalid')
+      try {
+        fileSystem.lstatSync(preservedPath)
+        throw fixedError('cache_target_invalid')
+      } catch (error) {
+        if (!isMissing(error)) throw error
+      }
+
+      try {
+        fileSystem.renameSync(current.path, preservedPath)
+      } catch (error) {
+        if (sourceCode(error) == 'EEXIST') throw fixedError('cache_target_invalid')
+        throw fixedError('cache_delete_failed')
+      }
+      let movedStats: fs.Stats
+      try {
+        movedStats = fileSystem.lstatSync(preservedPath)
+      } catch {
+        throw fixedError('cache_target_invalid')
+      }
+      const entry = { preservedPath, publishedPath: current.path, identity: sqliteFileIdentity(movedStats) }
+      moved.push(entry)
+      if (movedStats.isSymbolicLink() || !isExclusiveSqliteFile(movedStats) ||
+        !sameSqliteFileIdentity(entry.identity, expected.identity) || !validateCacheRoot(root, fileSystem)) {
+        throw fixedError('cache_target_invalid')
+      }
+    }
+  } catch (error) {
+    for (const entry of moved.reverse()) restorePreservedArtifact(entry, fileSystem)
+    throw error
+  }
+}
+
 export const createCacheDatabaseService = (
   options: CacheDatabaseServiceOptions = {},
 ): CacheDatabaseService => {
@@ -782,10 +869,10 @@ export const createCacheDatabaseService = (
   const verifyExistingCandidateInMemory = (
     snapshots: Map<CacheArtifactName, CacheArtifactSnapshot>,
     prepared: Extract<ReturnType<typeof prepareSqliteTarget>, { ok: true }>,
-  ): 1 | 2 => {
+  ): 1 | 2 | 3 => {
     let verificationDb: Database.Database | null = null
     let verificationError: Error | null = null
-    let recognizedVersion: 1 | 2 | null = null
+    let recognizedVersion: 1 | 2 | 3 | null = null
     try {
       const image = materializeExistingDatabase(snapshots, prepared, fileSystem)
       verificationDb = new Database(image, {
@@ -835,7 +922,8 @@ export const createCacheDatabaseService = (
     }
     let db: Database.Database | null = null
     let snapshots: Map<CacheArtifactName, CacheArtifactSnapshot> | null = null
-    let recognizedVersion: 1 | 2 | null = null
+    let recognizedVersion: 1 | 2 | 3 | null = null
+    let guardDescriptor: number | null = prepared.guardDescriptor
     try {
       if (!validateCacheRoot(root, fileSystem) || prepared.realRoot != root.realPath) {
         throw fixedError('cache_target_invalid')
@@ -866,9 +954,14 @@ export const createCacheDatabaseService = (
         !validateCacheRoot(root, fileSystem)) {
         throw fixedError('cache_target_invalid')
       }
-      closeSqliteGuardDescriptor(fileSystem, prepared.guardDescriptor)
+      closeSqliteGuardDescriptor(fileSystem, guardDescriptor)
+      guardDescriptor = null
       if (prepared.existed) {
-        const verification = recognizedVersion == 1 ? verifyCacheSchemaV1(db) : verifyCacheSchema(db)
+        const verification = recognizedVersion == 1
+          ? verifyCacheSchemaV1(db)
+          : recognizedVersion == 2
+            ? verifyCacheSchemaV2(db)
+            : verifyCacheSchema(db)
         if (!verification.ok) throw fixedError(verification.diagnostic)
       }
       db.pragma('foreign_keys = ON')
@@ -877,10 +970,13 @@ export const createCacheDatabaseService = (
         throw fixedError('cache_open_failed')
       }
       if (prepared.existed && recognizedVersion == 1) {
-        migrateCacheSchemaV1ToV2(db, now(), candidate => verifyCacheSchema(candidate).ok)
+        migrateCacheSchemaV1ToV2(db, now(), candidate => verifyCacheSchemaV2(candidate).ok)
+        migrateCacheSchemaV2ToV3(db, now(), candidate => verifyCacheSchema(candidate).ok)
+      } else if (prepared.existed && recognizedVersion == 2) {
+        migrateCacheSchemaV2ToV3(db, now(), candidate => verifyCacheSchema(candidate).ok)
       }
       if (!prepared.existed) bootstrapCacheSchema(db, now())
-      if (!prepared.existed || recognizedVersion == 1) {
+      if (!prepared.existed || recognizedVersion == 1 || recognizedVersion == 2) {
         const verification = verifyCacheSchema(db)
         if (!verification.ok) throw fixedError(verification.diagnostic)
       }
@@ -908,7 +1004,8 @@ export const createCacheDatabaseService = (
       if (closeAttempt.error != null || !closeAttempt.closed) diagnostic = 'cache_close_failed'
       return candidateFailure(diagnostic, prepared.existed, snapshots)
     } finally {
-      closeSqliteGuardDescriptor(fileSystem, prepared.guardDescriptor)
+      closeSqliteGuardDescriptor(fileSystem, guardDescriptor)
+      guardDescriptor = null
     }
   }
 
@@ -919,7 +1016,7 @@ export const createCacheDatabaseService = (
     connection = active
     state = 'ready'
     unavailableDiagnostic = null
-    return { status, schemaVersion: 2, diagnostic: null }
+    return { status, schemaVersion: CACHE_SCHEMA_VERSION, diagnostic: null }
   }
 
   const closeRetainedHandle = (): CacheDiagnosticCode | null => {
@@ -933,7 +1030,7 @@ export const createCacheDatabaseService = (
     if (!reopening && state == 'ready' && connection != null) {
       try {
         validateConnectionOwnership(connection, fileSystem, pathModule)
-        return { status: 'ready', schemaVersion: 2, diagnostic: null }
+        return { status: 'ready', schemaVersion: CACHE_SCHEMA_VERSION, diagnostic: null }
       } catch (error) {
         const diagnostic = transitionAfterOperationFailure(error)
         return { status: 'unavailable', schemaVersion: null, diagnostic }
@@ -987,8 +1084,25 @@ export const createCacheDatabaseService = (
     try {
       invalidateRepositories()
     } catch {}
-    setUnavailable(first.diagnostic)
-    return { status: 'unavailable', schemaVersion: null, diagnostic: first.diagnostic }
+    try {
+      preserveCacheArtifacts(root, first.snapshots, fileSystem, pathModule, randomUUID())
+    } catch (error) {
+      const diagnostic = classifyCacheError(error, 'cache_delete_failed')
+      setUnavailable(diagnostic)
+      return { status: 'unavailable', schemaVersion: null, diagnostic }
+    }
+
+    const replacement = openCandidate(root, databasePath)
+    if (!replacement.ok) {
+      const diagnostic = [
+        'cache_target_invalid', 'cache_capacity_unavailable', 'cache_close_failed', 'cache_delete_failed',
+      ].includes(replacement.diagnostic)
+        ? replacement.diagnostic
+        : 'cache_reopen_failed'
+      setUnavailable(diagnostic)
+      return { status: 'unavailable', schemaVersion: null, diagnostic }
+    }
+    return installConnection(replacement.connection, 'recreated')
   }
 
   const closeActiveConnection = (): CacheDiagnosticCode | null => {

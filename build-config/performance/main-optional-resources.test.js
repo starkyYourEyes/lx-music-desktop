@@ -93,9 +93,10 @@ const trayHarness = (mode = 'onDemand', enabled = true) => {
   const windows = []
   const trays = []
   class Window extends EventEmitter {
-    constructor() { super(); this.webContents = new EventEmitter(); this.webContents.send = () => {}; this.webContents.isDestroyed = () => false; windows.push(this) }
+    constructor(options) { super(); this.bounds = { x: 0, y: 0, width: options.width, height: options.height }; this.webContents = new EventEmitter(); this.webContents.send = () => {}; this.webContents.isDestroyed = () => false; windows.push(this) }
     setMenu() {}
-    setBounds() {}
+    getBounds() { return this.bounds }
+    setBounds(bounds) { this.bounds = bounds }
     isDestroyed() { return !!this.destroyed }
     isVisible() { return !!this.visible }
     async loadURL() {}

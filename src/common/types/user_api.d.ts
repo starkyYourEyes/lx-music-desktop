@@ -5,7 +5,7 @@ declare namespace LX {
 
     interface GitHubRemoteInfo {
       provider: 'github'
-      repository: 'Macrohard0001/lx-ikun-music-sources'
+      repository: 'pdone/lx-music-source' | 'Macrohard0001/lx-ikun-music-sources'
       version: string
       group: string
       path: string

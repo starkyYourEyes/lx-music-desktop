@@ -237,12 +237,13 @@ test('exhausted lists terminate and five distinct failures stop a run until rese
 
 const withPlaybackWindow = async work => {
   const previous = global.window
+  const events = new EventEmitter()
   global.window = {
     lx: { isPlayedStop: false },
-    app_event: new Proxy({}, { get: () => () => {} }),
+    app_event: new Proxy({}, { get: (_, event) => (...args) => events.emit(event, ...args) }),
     i18n: { t: key => key },
   }
-  try { await work(); await flush() } finally { global.window = previous }
+  try { await work(events); await flush() } finally { global.window = previous }
 }
 
 test('automatic next consumes the successful preview while skipping failed temporary entries', async() => withPlaybackWindow(async() => {
@@ -258,12 +259,13 @@ test('automatic next consumes the successful preview while skipping failed tempo
   assert.deepEqual(h.list.map(info => info.id), ['current', 'bad1', 'bad2', 'good'])
 }))
 
-test('five failures stop actual automatic continuation; manually selecting a failed song starts a fresh attempt', async() => withPlaybackWindow(async() => {
+test('five failures stop actual automatic continuation; manually selecting a failed song starts a fresh attempt', async() => withPlaybackWindow(async events => {
   const h = createQueueHarness()
   h.actions.initializePlaybackActionController()
   for (let i = 0; i < 5; i++) h.state.preloadFailureState.add(song(`bad${i}`))
+  const stopped = new Promise(resolve => events.once('stop', resolve))
   await h.actions.playNext({ automatic: true, reason: 'natural_end', startReason: 'auto' })
-  await flush()
+  await stopped
   assert.deepEqual(h.requests, [])
   assert.equal(h.stops, 1)
   assert.equal(h.player.playMusicInfo.musicInfo.id, 'current')

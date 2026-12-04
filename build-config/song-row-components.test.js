@@ -8,6 +8,7 @@ const { renderToString } = require('@vue/server-renderer')
 const less = require('less')
 const postcss = require('postcss')
 const { loadVueSfc } = require('../scripts/test-utils/load-vue-sfc')
+const loadTsModule = require('../scripts/test-utils/load-ts-module')
 
 const root = path.resolve(__dirname, '..')
 const artworkPath = path.join(root, 'src/renderer/components/common/TrackArtwork/index.vue')
@@ -166,6 +167,15 @@ const createOnlineListHarness = async(actionButtonsVisible, options = {}) => {
       handlePlayMusicLater: noop,
       doubleClickPlay: noop,
     }),
+    './useLocateCurrent': loadTsModule(path.join(root, 'src/renderer/components/material/OnlineList/useLocateCurrent.ts'), {
+      '@common/utils/vueTools': require('vue'),
+      '@common/constants': { LIST_IDS: { TEMP: 'temp' } },
+      '@renderer/store/player/state': {
+        playInfo: { playerListId: '', playerPlayIndex: -1 },
+        playMusicInfo: { musicInfo: options.currentSong ? item : null },
+      },
+      '@renderer/store/list/state': { tempListMeta: { id: '' } },
+    }).default,
     './useMusicDownload': () => ({
       isShowDownload: value(false),
       isShowDownloadMultiple: value(false),
@@ -250,6 +260,7 @@ const createOnlineListHarness = async(actionButtonsVisible, options = {}) => {
       total: options.noItem ? 0 : 1,
       noItem: options.noItem ?? '',
       sourceTag: true,
+      listContextId: 'playlist',
     }, options.scrollHeader
       ? { header: () => h('section', { class: 'playlist-header-marker' }, 'Playlist Header') }
       : {}),
@@ -1223,6 +1234,17 @@ test('OnlineList compiles compact action spacing through the measured unsafe wid
 test('OnlineList renders artwork title cells and preserves interactive rows without action buttons', async() => {
   await assertOnlineListMode(false)
 })
+
+for (const actionButtonsVisible of [true, false]) {
+  test(`OnlineList exposes an accessible locate button with action buttons ${actionButtonsVisible}`, async() => {
+    const { html } = await createOnlineListHarness(actionButtonsVisible, { currentSong: true })
+    assert.match(html, /aria-label="list__locate_current"/)
+    assert.match(html, /title="list__locate_current"/)
+    assert.match(html, /#icon-fm-focus/)
+    const { html: idleHtml } = await createOnlineListHarness(actionButtonsVisible)
+    assert.doesNotMatch(idleHtml, /aria-label="list__locate_current"/)
+  })
+}
 
 test('OnlineList puts opted-in playlist and column headers before rows in one scroll area', async() => {
   const { html } = await createOnlineListHarness(true, { scrollHeader: true })

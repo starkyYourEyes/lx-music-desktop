@@ -1,8 +1,7 @@
 <template lang="pug">
 dt#local_music {{ $t('setting__local_music_webdav') }}
-dd
-  h3#local_music_dirs {{ $t('local_music__folders') }}
-  div
+SettingGroup(:title="$t('local_music__folders')" title-id="local_music_dirs")
+  .setting-block
     .p
       | {{ $t('local_music__scan_folders') }}
       base-btn.btn.gap-left(min @click="handleAddLocalMusicDir") {{ $t('local_music__add_folder') }}
@@ -12,9 +11,8 @@ dd
       span.auto-hidden(:title="dir") {{ dir }}
       base-btn.btn.gap-left(min @click="handleRemoveLocalMusicDir(dir)") {{ $t('local_music__remove_folder') }}
 SettingWebDAV
-dd
-  h3#local_music_webdav {{ $t('local_music__webdav_source') }}
-  div
+SettingGroup(:title="$t('local_music__webdav_source')" title-id="local_music_webdav")
+  .setting-block
     .p
       | {{ $t('local_music__upload_dir') }}
       input.input.gap-left(type="text" :value="appSetting['localMusic.webdavDir']" placeholder="local-music" @change="handleLocalMusicWebDAVDirChange")
@@ -31,11 +29,13 @@ import {
 import { showSelectDialog } from '@renderer/utils/ipc'
 import { appSetting, updateSetting } from '@renderer/store/setting'
 import SettingWebDAV from './SettingWebDAV.vue'
+import SettingGroup from './common/SettingGroup.vue'
 
 export default {
   name: 'SettingLocalMusic',
   components: {
     SettingWebDAV,
+    SettingGroup,
   },
   setup() {
     const localMusicDirs = computed(() => normalizeLocalMusicDirs(appSetting['localMusic.dirs']))

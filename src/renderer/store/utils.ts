@@ -13,6 +13,7 @@ import { themeInfo, themeShouldUseDarkColors, userApi } from './index'
 import { appSetting } from './setting'
 import apiSourceInfo from '@renderer/utils/musicSdk/api-source-info'
 import { supportQuality } from '@renderer/utils/musicSdk/api-source'
+import { getPlaybackPrimarySource } from '@common/utils/playbackSourceSetting'
 import {
   canOpenPrimaryDownloadWithRegistry,
   canStartPlaybackWithRegistry,
@@ -31,7 +32,7 @@ export const canStartPlayback = (source: LX.Source): boolean => {
 export const canOpenPrimaryDownload = (source: LX.Source): boolean => {
   return canOpenPrimaryDownloadWithRegistry(
     source,
-    appSetting['common.apiSource'],
+    getPlaybackPrimarySource(appSetting, source),
     supportQuality as Record<string, LX.QualityList>,
     new Set(userApi.list.map(api => api.id)),
     userApi.capabilities,

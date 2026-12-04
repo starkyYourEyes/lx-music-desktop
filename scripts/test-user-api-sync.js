@@ -65,6 +65,42 @@ assert.strictEqual(decodeUserApiScript(rawScript), rawScript)
     onScriptError: (err, api) => skipped.push([err.message, api.id]),
   })
 
+  const latestRemote = {
+    provider: 'github',
+    repository: 'pdone/lx-music-source',
+    version: 'main',
+    group: 'fish',
+    path: 'fish/latest.js',
+    blobSha: 'c'.repeat(40),
+    commitSha: 'd'.repeat(40),
+  }
+  const latestData = await createUserApiSyncData([
+    { ...data.apis[0], id: 'pdone-source', remote: latestRemote },
+  ], async() => rawScript, { updatedAt: 100 })
+  assert.strictEqual(latestData.apis.length, 1, 'pdone sources must survive sync export')
+  assert.deepStrictEqual(latestData.apis[0].remote, latestRemote)
+  assert.strictEqual(assertUserApiSyncData(latestData), latestData)
+  const mixedData = { ...data, apis: [...data.apis, ...latestData.apis] }
+  assert.strictEqual(assertUserApiSyncData(mixedData), mixedData)
+  assert.deepStrictEqual(createStableUserApiSyncData(mixedData).apis.map(api => api.remote), [remote, latestRemote])
+  for (const changes of [
+    { version: 'v260724' },
+    { group: 'other' },
+    { path: 'fish/1.9.0.js' },
+    { path: 'fish/archive/latest.js' },
+    { path: '.github/latest.js', group: '.github' },
+    { path: '../latest.js', group: '..' },
+    { path: 'latest.js' },
+    { path: 'fish\\latest.js' },
+    { repository: ['pdone/lx-music-source'] },
+    { repository: Object('pdone/lx-music-source') },
+  ]) {
+    assert.throws(() => assertUserApiSyncData({
+      ...latestData,
+      apis: [{ ...latestData.apis[0], remote: { ...latestRemote, ...changes } }],
+    }), /remote/)
+  }
+
   assert.deepStrictEqual(skipped, [['broken script', 'user_api_bad']])
   assert.deepStrictEqual(data, {
     source: 'desktop',

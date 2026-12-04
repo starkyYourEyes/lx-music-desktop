@@ -20,7 +20,7 @@ export interface GitHubUserApiSnapshot {
 
 export interface GitHubUserApiRemoteInfo {
   provider: 'github'
-  repository: 'Macrohard0001/lx-ikun-music-sources'
+  repository: 'pdone/lx-music-source'
   version: string
   group: string
   path: string
@@ -39,6 +39,10 @@ export interface GitHubUserApiError extends Error {
 }
 
 export const GITHUB_USER_API_LIMITS: Readonly<GitHubUserApiLimits>
+export const GITHUB_USER_API_REPOSITORY: 'pdone/lx-music-source'
+export const GITHUB_USER_API_BRANCH: 'main'
+
+export const getGitHubUserApiSourceGroup: (filePath: string) => string | null
 
 export const createGitHubUserApiError: (
   code: string,

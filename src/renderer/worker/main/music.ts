@@ -115,18 +115,40 @@ const getOwnedDirectory = async(): Promise<OwnedDirectory> => {
 const createArtworkFile = async(data: Uint8Array): Promise<string> => {
   const current = await getOwnedDirectory()
   const child = await openOwnedChild(current)
+  const contentHash = crypto.createHash('sha256').update(data).digest('hex')
+  const expectedSize = BigInt(data.byteLength)
   try {
     if (process.platform != 'linux') throw new Error('local_artwork_secure_creation_unavailable')
     for (let attempt = 0; attempt < 8; attempt++) {
       await assertOwnedDirectory(current)
-      const outputName = `${crypto.randomBytes(16).toString('hex')}.img`
+      const outputName = attempt == 0
+        ? `${contentHash}.img`
+        : `${crypto.randomBytes(32).toString('hex')}.img`
       const outputPath = path.join(current.childPath, outputName)
       const ownedOutputPath = path.join(child.accessPath, outputName)
       let handle: Awaited<ReturnType<typeof fs.open>>
       try {
         handle = await fs.open(ownedOutputPath, 'wx')
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code == 'EEXIST') continue
+        if ((error as NodeJS.ErrnoException).code == 'EEXIST') {
+          if (attempt == 0) {
+            try {
+              await assertOwnedDirectory(current)
+              const ownedStat = await fs.lstat(ownedOutputPath, { bigint: true })
+              const stableStat = await fs.lstat(outputPath, { bigint: true })
+              if (
+                !ownedStat.isSymbolicLink() && ownedStat.isFile() &&
+                !stableStat.isSymbolicLink() && stableStat.isFile() &&
+                ownedStat.dev == stableStat.dev && ownedStat.ino == stableStat.ino &&
+                ownedStat.size == expectedSize
+              ) {
+                await assertOwnedDirectory(current)
+                return outputPath
+              }
+            } catch {}
+          }
+          continue
+        }
         throw error
       }
       let openedIdentity: LX.PathIdentity | null = null

@@ -20,6 +20,8 @@ export interface CacheClearResult {
 export interface CacheManager {
   // eslint-disable-next-line @typescript-eslint/method-signature-style -- Preserve the exported method contract.
   clearAll(): Promise<CacheClearResult>
+  // eslint-disable-next-line @typescript-eslint/method-signature-style -- Preserve the exported method contract.
+  bumpGeneration(): number
 }
 
 interface CacheResetWorker {
@@ -146,5 +148,11 @@ export const createCacheManager = ({
     return operation
   }
 
-  return { clearAll }
+  const bumpGeneration = (): number => {
+    generation++
+    try { publishGeneration(generation) } catch {}
+    return generation
+  }
+
+  return { clearAll, bumpGeneration }
 }

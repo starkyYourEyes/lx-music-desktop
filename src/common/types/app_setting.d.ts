@@ -35,6 +35,9 @@ declare global {
        */
       'common.apiSource': string
 
+      /** 按歌曲所属平台指定主音源，未指定时沿用全局主音源 */
+      'common.apiSourceByPlatform': Partial<Record<LX.OnlineSource, string>>
+
       'common.apiFallbackSources': string[]
 
       'common.apiFallbackMode': 'serial' | 'parallel'
@@ -111,6 +114,31 @@ declare global {
        * 优先播放的音质
        */
       'player.playQuality': LX.Quality
+
+      /**
+       * 是否开启边听边存（音频缓存）
+       */
+      'player.audioCache.enable': boolean
+
+      /**
+       * 是否只缓存「我的列表」中的歌曲（不含试听列表），其他途径播放的歌曲不写入音频缓存
+       */
+      'player.audioCache.onlyMyLists': boolean
+
+      /**
+       * 音频缓存容量上限（MB）
+       */
+      'player.audioCache.maxSizeMb': number
+
+      /**
+       * 完整播放缓存后是否自动归档保存至下载目录
+       */
+      'player.audioCache.autoArchiveDownload': boolean
+
+      /**
+       * 歌曲音频缓存专用目录（留空则使用默认缓存目录）
+       */
+      'player.audioCache.dir': string
 
       /**
        * 是否显示任务栏进度条
@@ -500,9 +528,12 @@ declare global {
       'desktopLyric.style.isFontWeightExtended': boolean
 
       /**
-       * 是否启用双击列表里的歌曲时自动切换到当前列表播放（仅对歌单、排行榜有效）
+       * 不再询问时，双击歌曲是否切换到当前列表播放（仅对歌单、排行榜有效）
        */
       'list.isClickPlayList': boolean
+
+      /** 双击歌单或排行榜中的歌曲时，是否询问切换播放列表 */
+      'list.isShowPlayListConfirm': boolean
 
       /**
        * 是否显示歌曲来源（仅对我的列表有效）

@@ -523,6 +523,52 @@ const testUnmountInvalidatesInflightQrCheck = async() => {
   }
 }
 
+const testUnverifiedQrAuthorizationDoesNotReportLoginSuccess = async() => {
+  let created = 0
+  const harness = createQrHarness({
+    createQr: async() => ({ key: `qr-${++created}`, qrimg: 'data:image/png;base64,test' }),
+    checkQr: async() => ({ code: 803, isLoggedIn: false, profile: null }),
+  })
+  try {
+    await harness.state.handleCreateLoginQr()
+    harness.fireTimer()
+    await settle()
+    assert.strictEqual(harness.loginSuccessCount, 0)
+    assert.deepStrictEqual(harness.statusUpdates, [])
+    assert.match(harness.state.qrStatusText.value, /未能确认登录/)
+    assert.strictEqual(harness.timers.size, 0)
+    harness.state.handleCloseLogin()
+    harness.state.handleShowLogin()
+    await settle()
+    assert.strictEqual(created, 2)
+    assert.strictEqual(harness.state.qrInfo.value.key, 'qr-2')
+  } finally {
+    harness.restore()
+  }
+}
+
+const testExpiredQrIsReplacedWhenLoginReopens = async() => {
+  let created = 0
+  const harness = createQrHarness({
+    createQr: async() => ({ key: `qr-${++created}`, qrimg: 'data:image/png;base64,test' }),
+    checkQr: async() => ({ code: 800, isLoggedIn: false, profile: null }),
+  })
+  try {
+    await harness.state.handleCreateLoginQr()
+    harness.fireTimer()
+    await settle()
+    assert.match(harness.state.qrStatusText.value, /二维码已过期/)
+    assert.strictEqual(harness.timers.size, 0)
+    harness.state.handleCloseLogin()
+    harness.state.handleShowLogin()
+    await settle()
+    assert.strictEqual(created, 2)
+    assert.strictEqual(harness.state.qrInfo.value.key, 'qr-2')
+  } finally {
+    harness.restore()
+  }
+}
+
 const groups = {
   recommend: [
     testSameAccountCacheHitRetainsPendingBackgroundOwnership,
@@ -538,6 +584,8 @@ const groups = {
     testProviderSwitchCloseInvalidatesInflightQrCheck,
     testUnmountInvalidatesInflightQrCreate,
     testUnmountInvalidatesInflightQrCheck,
+    testUnverifiedQrAuthorizationDoesNotReportLoginSuccess,
+    testExpiredQrIsReplacedWhenLoginReopens,
   ],
 }
 

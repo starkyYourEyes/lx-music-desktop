@@ -1,0 +1,537 @@
+{
+  "ApiFallbackSources.vue": {
+    "legacy": false,
+    "ids": [],
+    "idPrefixes": [],
+    "keys": []
+  },
+  "SettingAbout.vue": {
+    "legacy": false,
+    "ids": [
+      "about"
+    ],
+    "idPrefixes": [],
+    "keys": []
+  },
+  "SettingAppearance.vue": {
+    "legacy": true,
+    "ids": [
+      "appearance",
+      "basic_theme",
+      "basic_background_transparency",
+      "appearance_effects",
+      "setting_show_animate",
+      "setting_animate",
+      "setting_transparent_window",
+      "basic_window_size",
+      "basic_font_size",
+      "basic_font",
+      "basic_control_btn_position",
+      "basic_sidebar",
+      "setting_basic_sidebar_show_scrollbar",
+      "setting_basic_sidebar_setting_location_bottom",
+      "setting_basic_sidebar_setting_location_account_menu",
+      "list_my_list_sidebar_scale",
+      "list_playlist_profile_scale",
+      "basic_playbar_height",
+      "basic_playbar_progress_style",
+      "setting_basic_playbar_progress_style_mini",
+      "setting_basic_playbar_progress_style_middle",
+      "setting_basic_playbar_progress_style_full"
+    ],
+    "idPrefixes": [
+      "setting_window_size_",
+      "setting_basic_font_size_",
+      "setting_basic_control_btn_position_"
+    ],
+    "keys": [
+      "common.isShowAnimation",
+      "common.randomAnimate",
+      "common.transparentWindow",
+      "common.windowSizeId",
+      "common.fontSize",
+      "common.font",
+      "common.controlBtnPosition",
+      "common.isShowSidebarScrollbar",
+      "common.sidebarSettingLocation",
+      "list.myListSidebarScale",
+      "list.playlistProfileScale",
+      "common.playBarHeight",
+      "common.playBarProgressStyle",
+      "theme.lightId",
+      "theme.darkId",
+      "common.backgroundTransparency"
+    ]
+  },
+  "SettingBackup.vue": {
+    "legacy": false,
+    "ids": [
+      "backup",
+      "backup_part",
+      "backup_all",
+      "backup_other"
+    ],
+    "idPrefixes": [],
+    "keys": []
+  },
+  "SettingDesktopLyric.vue": {
+    "legacy": true,
+    "ids": [
+      "desktop_lyric",
+      "setting_desktop_lyric_enable",
+      "setting_desktop_lyric_lock",
+      "setting_desktop_lyric_fullscreen_hide",
+      "setting_desktop_lyric_pause_hide",
+      "setting_desktop_lyric_audio_visualization",
+      "setting_desktop_lyric_delayScroll",
+      "setting_desktop_lyric_alwaysOnTop",
+      "setting_desktop_lyric_showTaskbar",
+      "setting_desktop_lyric_alwaysOnTopLoop",
+      "setting_desktop_lyric_lockScreen",
+      "setting_desktop_lyric_hoverHide",
+      "setting_desktop_lyric_ellipsis",
+      "setting_desktop_lyric_zoom",
+      "setting__desktop_lyric_font_weight",
+      "setting_setting__desktop_lyric_font_weight_font",
+      "setting_setting__desktop_lyric_font_weight_line",
+      "setting_setting__desktop_lyric_font_weight_extended",
+      "desktop_lyric_direction",
+      "setting_desktop_lyric_direction_horizontal",
+      "setting_desktop_lyric_direction_vertical",
+      "desktop_lyric_scroll_align",
+      "setting_desktop_lyric_scroll_align_top",
+      "setting_desktop_lyric_scroll_align_center",
+      "desktop_lyric_align",
+      "setting_desktop_lyric_align_left",
+      "setting_desktop_lyric_align_center",
+      "setting_desktop_lyric_align_right",
+      "desktop_lyric_line_gap",
+      "desktop_lyric_extended_line_gap",
+      "desktop_lyric_line_height",
+      "desktop_lyric_padding_top",
+      "desktop_lyric_padding_bottom",
+      "desktop_lyric_color",
+      "desktop_lyric_font",
+      "desktop_lyric_reset"
+    ],
+    "idPrefixes": [],
+    "keys": [
+      "performance.features.desktopLyric",
+      "desktopLyric.enable",
+      "desktopLyric.isLock",
+      "desktopLyric.fullscreenHide",
+      "desktopLyric.pauseHide",
+      "performance.features.audioVisualization",
+      "desktopLyric.audioVisualization",
+      "desktopLyric.isDelayScroll",
+      "desktopLyric.isAlwaysOnTop",
+      "desktopLyric.isShowTaskbar",
+      "desktopLyric.isAlwaysOnTopLoop",
+      "desktopLyric.isLockScreen",
+      "desktopLyric.isHoverHide",
+      "desktopLyric.style.ellipsis",
+      "desktopLyric.style.isZoomActiveLrc",
+      "desktopLyric.style.isFontWeightFont",
+      "desktopLyric.style.isFontWeightLine",
+      "desktopLyric.style.isFontWeightExtended",
+      "desktopLyric.direction",
+      "desktopLyric.scrollAlign",
+      "desktopLyric.style.align",
+      "desktopLyric.style.lineGap",
+      "desktopLyric.style.extendedLineGap",
+      "desktopLyric.style.lineHeight",
+      "desktopLyric.style.paddingTop",
+      "desktopLyric.style.paddingBottom",
+      "desktopLyric.style.font",
+      "desktopLyric.style.lyricUnplayColor",
+      "desktopLyric.style.lyricPlayedColor",
+      "desktopLyric.style.lyricShadowColor"
+    ]
+  },
+  "SettingDownload.vue": {
+    "legacy": true,
+    "ids": [
+      "download",
+      "setting_download_skip_exist_file",
+      "setting_download_save_group_list_name",
+      "download_path",
+      "download_max_num",
+      "download_use_other_source",
+      "setting_download_isUseOtherSource",
+      "download_name",
+      "download_data_embed",
+      "setting_download_isEmbedPic",
+      "setting_download_isEmbedLyric",
+      "setting_download_isEmbedLyricT",
+      "setting_download_isEmbedLyricR",
+      "setting_download_isEmbedLyricLx",
+      "download_lyric",
+      "setting_download_isDownloadLrc",
+      "setting_download_isDownloadTLrc",
+      "setting_download_isDownloadRLrc",
+      "setting_download_isDownloadLxLrc",
+      "download_lyric_format"
+    ],
+    "idPrefixes": [
+      "setting_download_musicName_",
+      "setting_download_lrcFormat_"
+    ],
+    "keys": [
+      "download.skipExistFile",
+      "download.isSavePathGroupByListName",
+      "download.savePath",
+      "download.maxDownloadNum",
+      "download.isUseOtherSource",
+      "download.fileName",
+      "download.isEmbedPic",
+      "download.isEmbedLyric",
+      "download.isEmbedLyricT",
+      "download.isEmbedLyricR",
+      "download.isEmbedLyricLx",
+      "download.isDownloadLrc",
+      "download.isDownloadTLrc",
+      "download.isDownloadRLrc",
+      "download.isDownloadLxLrc",
+      "download.lrcFormat"
+    ]
+  },
+  "SettingGeneral.vue": {
+    "legacy": true,
+    "ids": [
+      "general",
+      "basic_lang",
+      "general_startup",
+      "setting_start_in_fullscreen",
+      "setting_to_tray",
+      "other_tray_theme",
+      "general_system_integration",
+      "setting_player_power_save_blocker",
+      "setting_player_showTaskProgess",
+      "setting_player_showStatusBarLyric"
+    ],
+    "idPrefixes": [
+      "setting_lang_",
+      "setting_tray_theme_"
+    ],
+    "keys": [
+      "common.langId",
+      "common.startInFullscreen",
+      "tray.enable",
+      "tray.themeId",
+      "player.powerSaveBlocker",
+      "player.isShowTaskProgess",
+      "player.isShowStatusBarLyric"
+    ]
+  },
+  "SettingHotKey.vue": {
+    "legacy": true,
+    "ids": [
+      "hot_key",
+      "hot_key_local_title",
+      "setting_download_hotKeyLocal",
+      "hot_key_global_title",
+      "setting_download_hotKeyGlobal"
+    ],
+    "idPrefixes": [],
+    "keys": []
+  },
+  "SettingList.vue": {
+    "legacy": true,
+    "ids": [
+      "list",
+      "setting_list_actionButtonsVisible_enable",
+      "setting_list_showSource_enable",
+      "setting_list_scroll_enable",
+      "list_addMusicLocationType",
+      "setting_list_add_music_location_type_top",
+      "setting_list_add_music_location_type_bottom",
+      "basic_sourcename",
+      "other_dislike_list",
+      "list_platform_playlists"
+    ],
+    "idPrefixes": [
+      "setting_list_clickAction_",
+      "setting_abasic_sourcename_",
+      "setting_list_platform_"
+    ],
+    "keys": [
+      "list.actionButtonsVisible",
+      "list.isShowSource",
+      "list.isSaveScrollLocation",
+      "list.addMusicLocationType",
+      "common.sourceNameType",
+      "list.isShowPlayListConfirm",
+      "list.isClickPlayList"
+    ]
+  },
+  "SettingListeningTime.vue": {
+    "legacy": false,
+    "ids": [
+      "listening_time"
+    ],
+    "idPrefixes": [],
+    "keys": []
+  },
+  "SettingLocalMusic.vue": {
+    "legacy": false,
+    "ids": [
+      "local_music",
+      "local_music_dirs",
+      "local_music_webdav"
+    ],
+    "idPrefixes": [],
+    "keys": [
+      "localMusic.webdavDir",
+      "localMusic.dirs"
+    ]
+  },
+  "SettingLyric.vue": {
+    "legacy": true,
+    "ids": [
+      "lyric",
+      "lyric_content",
+      "setting_player_lyric_transition",
+      "setting_player_lyric_roma",
+      "setting_player_awap_lyric_trans_roma",
+      "setting_player_lyric_s2t",
+      "setting_player_lyric_play_lxlrc",
+      "other_lyric_edited"
+    ],
+    "idPrefixes": [],
+    "keys": [
+      "player.isShowLyricTranslation",
+      "player.isShowLyricRoma",
+      "player.isSwapLyricTranslationAndRoma",
+      "player.isS2t",
+      "player.isPlayLxlrc"
+    ]
+  },
+  "SettingNetwork.vue": {
+    "legacy": true,
+    "ids": [
+      "network",
+      "network_proxy_title",
+      "setting_network_proxy_enable"
+    ],
+    "idPrefixes": [],
+    "keys": [
+      "network.proxy.enable",
+      "network.proxy.host",
+      "network.proxy.port"
+    ]
+  },
+  "SettingOdc.vue": {
+    "legacy": true,
+    "ids": [
+      "odc",
+      "setting_odc_isAutoClearSearchInput",
+      "setting_odc_isAutoClearSearchList"
+    ],
+    "idPrefixes": [],
+    "keys": [
+      "odc.isAutoClearSearchInput",
+      "odc.isAutoClearSearchList"
+    ]
+  },
+  "SettingOpenAPI.vue": {
+    "legacy": true,
+    "ids": [
+      "open_api",
+      "setting_open_api_enable",
+      "setting_open_api_bind_lan"
+    ],
+    "idPrefixes": [],
+    "keys": [
+      "openAPI.enable",
+      "openAPI.bindLan",
+      "openAPI.port"
+    ]
+  },
+  "SettingPerformance.vue": {
+    "legacy": true,
+    "ids": [
+      "performance_simple_visuals"
+    ],
+    "idPrefixes": [
+      "policy-"
+    ],
+    "keys": []
+  },
+  "SettingPlay.vue": {
+    "legacy": true,
+    "ids": [
+      "play",
+      "play_behavior",
+      "setting_player_startup_auto_play",
+      "setting_player_save_play_time",
+      "setting_player_auto_clean_played_list",
+      "setting_player_auto_skip_on_error",
+      "setting_player_preload_next",
+      "basic_play_quality",
+      "play_audio_cache",
+      "setting_player_audio_cache_enable",
+      "setting_player_audio_cache_only_my_lists",
+      "setting_player_audio_cache_auto_archive",
+      "play_mediaDevice",
+      "setting_player_isMaxOutputChannelCount",
+      "setting_player_isMediaDeviceRemovedStopPlay"
+    ],
+    "idPrefixes": [
+      "setting_play_quality_",
+      "setting_play_audio_cache_size_"
+    ],
+    "keys": [
+      "player.startupAutoPlay",
+      "player.isSavePlayTime",
+      "player.isAutoCleanPlayedList",
+      "player.autoSkipOnError",
+      "player.preloadNext",
+      "player.playQuality",
+      "player.audioCache.enable",
+      "player.audioCache.onlyMyLists",
+      "player.audioCache.dir",
+      "player.audioCache.maxSizeMb",
+      "player.audioCache.autoArchiveDownload",
+      "player.isMediaDeviceRemovedStopPlay",
+      "player.mediaDeviceId",
+      "player.audioVisualization",
+      "player.isMaxOutputChannelCount"
+    ]
+  },
+  "SettingPlayDetail.vue": {
+    "legacy": true,
+    "ids": [
+      "play_detail",
+      "setting_play_detail_font_zoom_enable",
+      "setting_play_detail_lyric_delayScroll",
+      "setting_play_detail_lyric_progress_enable",
+      "play_detail_align",
+      "setting_play_detail_align_left",
+      "setting_play_detail_align_center",
+      "setting_play_detail_align_right"
+    ],
+    "idPrefixes": [],
+    "keys": [
+      "playDetail.isZoomActiveLrc",
+      "playDetail.isDelayScroll",
+      "playDetail.isShowLyricProgressSetting",
+      "playDetail.style.align"
+    ]
+  },
+  "SettingRecommend.vue": {
+    "legacy": true,
+    "ids": [
+      "recommend",
+      "recommend_qq_guess_like_api",
+      "setting_qq_guess_like_api_new",
+      "setting_qq_guess_like_api_legacy",
+      "recommend_home_section_order",
+      "recommend_daily_song_category_tags"
+    ],
+    "idPrefixes": [],
+    "keys": [
+      "recommend.qqGuessLikeApiVersion",
+      "recommend.homeSectionOrder",
+      "recommend.dailySongCategoryTagKeys"
+    ]
+  },
+  "SettingSearch.vue": {
+    "legacy": true,
+    "ids": [
+      "search",
+      "setting_search_showHot_enable",
+      "setting_search_showHistory_enable",
+      "setting_search_focusSearchBox_enable"
+    ],
+    "idPrefixes": [],
+    "keys": [
+      "search.isShowHotSearch",
+      "search.isShowHistorySearch",
+      "search.isFocusSearchBox"
+    ]
+  },
+  "SettingSource.vue": {
+    "legacy": true,
+    "ids": [
+      "source",
+      "basic_source_user_api",
+      "basic_source",
+      "basic_source_fallback",
+      "basic_source_platform"
+    ],
+    "idPrefixes": [
+      "setting_api_source_",
+      "setting_api_source_platform_"
+    ],
+    "keys": [
+      "common.apiSource",
+      "common.apiFallbackSources",
+      "common.apiSourceByPlatform"
+    ]
+  },
+  "SettingStorage.vue": {
+    "legacy": true,
+    "ids": [
+      "storage",
+      "other_resource_cache",
+      "other_other_source",
+      "other_audio_cache"
+    ],
+    "idPrefixes": [],
+    "keys": []
+  },
+  "SettingSync/SyncClient.vue": {
+    "legacy": false,
+    "ids": [],
+    "idPrefixes": [],
+    "keys": [
+      "sync.client.host"
+    ]
+  },
+  "SettingSync/SyncServer.vue": {
+    "legacy": true,
+    "ids": [
+      "setting_sync_allow_user_api_push"
+    ],
+    "idPrefixes": [],
+    "keys": [
+      "sync.server.port",
+      "sync.server.allowUserApiPush"
+    ]
+  },
+  "SettingSync/index.vue": {
+    "legacy": true,
+    "ids": [
+      "sync",
+      "setting_sync_enable",
+      "sync_mode",
+      "setting_sync_mode_server",
+      "setting_sync_mode_client"
+    ],
+    "idPrefixes": [],
+    "keys": [
+      "sync.enable",
+      "sync.mode"
+    ]
+  },
+  "SettingWebDAV.vue": {
+    "legacy": true,
+    "ids": [
+      "local_music_webdav_connection",
+      "setting_webdav_auto_refresh"
+    ],
+    "idPrefixes": [],
+    "keys": [
+      "webdav.url",
+      "webdav.autoRefresh"
+    ]
+  },
+  "SidebarFontSettings.vue": {
+    "legacy": false,
+    "ids": [],
+    "idPrefixes": [
+      "sidebar_font_"
+    ],
+    "keys": []
+  }
+}

@@ -12,8 +12,9 @@ export default () => {
     void playSongListDetail(listDetailInfo.id, listDetailInfo.list, index)
   }
 
-  const getList = (id: string, page: number) => {
-    void getAndSetListDetail(id, page).then(() => {
+  const getList = async(id: string, page: number, scrollToTop = true) => {
+    await getAndSetListDetail(id, page).then(() => {
+      if (!scrollToTop) return
       setTimeout(() => {
         if (listRef.value) listRef.value.scrollToTop()
       })

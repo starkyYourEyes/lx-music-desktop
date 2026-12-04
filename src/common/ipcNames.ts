@@ -155,6 +155,17 @@ const modules = {
     music_url_clear: 'music_url_clear',
     music_url_count: 'music_url_count',
 
+    audio_cache_lookup_complete: 'audio_cache_lookup_complete',
+    audio_cache_find_best_complete: 'audio_cache_find_best_complete',
+    audio_cache_register_stream: 'audio_cache_register_stream',
+    audio_cache_confirm_stream: 'audio_cache_confirm_stream',
+    audio_cache_abort_stream: 'audio_cache_abort_stream',
+    audio_cache_get_stats: 'audio_cache_get_stats',
+    audio_cache_clear: 'audio_cache_clear',
+    audio_cache_prune: 'audio_cache_prune',
+    audio_cache_delete_entry: 'audio_cache_delete_entry',
+    audio_cache_archive_copy: 'audio_cache_archive_copy',
+
     open_api_action: 'open_api_action',
     sync_action: 'sync_action',
     party_action: 'party_action',

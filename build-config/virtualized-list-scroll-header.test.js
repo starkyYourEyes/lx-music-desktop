@@ -6,7 +6,7 @@ const { loadVueSfc } = require('../scripts/test-utils/load-vue-sfc')
 
 const componentPath = path.join(__dirname, '../src/renderer/components/base/VirtualizedList.vue')
 
-const createHarness = headerHeight => {
+const createHarness = (headerHeight, options = {}) => {
   let mounted
   let beforeUnmount
   let onScroll
@@ -17,7 +17,7 @@ const createHarness = headerHeight => {
 
   global.requestAnimationFrame = callback => callback()
   global.window = {
-    setTimeout: callback => callback(),
+    setTimeout: options.asyncScroll ? setTimeout : callback => callback(),
     addEventListener() {},
     removeEventListener() {},
     ResizeObserver: class {
@@ -106,4 +106,15 @@ test('missing header preserves zero-offset behavior', () => {
   } finally {
     harness.cleanup()
   }
+})
+
+test('unmounting during animated location cancels scrolling without a missing-callback error', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const harness = createHarness(80, { asyncScroll: true })
+  const results = []
+  harness.bindings.scrollToIndex(8, 0, true, result => results.push(result))
+  await Promise.resolve()
+  harness.cleanup()
+  assert.doesNotThrow(() => t.mock.timers.runAll())
+  assert.deepEqual(results, ['canceled'])
 })

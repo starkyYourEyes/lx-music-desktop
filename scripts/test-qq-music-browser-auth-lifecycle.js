@@ -94,6 +94,8 @@ const createHarness = () => {
   })
   webContents.capturePage = async() => ({
     isEmpty: () => false,
+    getSize: () => ({ width: 2, height: 1 }),
+    toBitmap: () => Buffer.from([0, 0, 0, 255, 255, 255, 255, 255]),
     toDataURL: () => 'data:image/png;base64,qr',
   })
   webContents.setWindowOpenHandler = () => {}
@@ -476,6 +478,8 @@ const testAbortDuringCaptureDestroysOnce = async() => {
   assert.equal(harness.destroyCount, 1)
   capture.resolve({
     isEmpty: () => false,
+    getSize: () => ({ width: 2, height: 1 }),
+    toBitmap: () => Buffer.from([0, 0, 0, 255, 255, 255, 255, 255]),
     toDataURL: () => 'data:image/png;base64,late',
   })
   await settle()
@@ -503,6 +507,8 @@ const testFatalLoadInterruptsHungCapture = async() => {
   assert.equal(harness.destroyCount, 1)
   capture.resolve({
     isEmpty: () => false,
+    getSize: () => ({ width: 2, height: 1 }),
+    toBitmap: () => Buffer.from([0, 0, 0, 255, 255, 255, 255, 255]),
     toDataURL: () => 'data:image/png;base64,late',
   })
 }

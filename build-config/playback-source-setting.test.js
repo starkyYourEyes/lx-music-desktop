@@ -13,6 +13,7 @@ test('normalizes fallback IDs without inserting or reordering sources', () => {
     'common.apiFallbackMode': 'parallel',
   })
   assert.deepEqual(normalized, {
+    'common.apiSourceByPlatform': {},
     'common.apiFallbackSources': ['b', 'missing', 'c'],
     'common.apiFallbackMode': 'serial',
   })
@@ -37,6 +38,7 @@ test('changing primary removes the new primary and never adds the old one', () =
     'common.apiFallbackSources': ['new', 'backup'],
     'common.apiFallbackMode': 'serial',
   }, 'new'), {
+    'common.apiSourceByPlatform': {},
     'common.apiSource': 'new',
     'common.apiFallbackSources': ['backup'],
     'common.apiFallbackMode': 'serial',
@@ -51,6 +53,7 @@ test('changing primary returns only structured-clone-safe playback source fields
     'common.apiFallbackMode': 'serial',
     unrelated,
   }, 'new'), {
+    'common.apiSourceByPlatform': {},
     'common.apiSource': 'new',
     'common.apiFallbackSources': ['backup'],
     'common.apiFallbackMode': 'serial',
@@ -104,7 +107,7 @@ test('authoritative deletion removes only missing IDs and inserts nothing', () =
   }
   assert.deepEqual(
     sourceSetting.normalizePlaybackSourceSetting(setting, new Set(['primary', 'kept'])),
-    { 'common.apiFallbackSources': ['kept'], 'common.apiFallbackMode': 'serial' },
+    { 'common.apiSourceByPlatform': {}, 'common.apiFallbackSources': ['kept'], 'common.apiFallbackMode': 'serial' },
   )
 })
 

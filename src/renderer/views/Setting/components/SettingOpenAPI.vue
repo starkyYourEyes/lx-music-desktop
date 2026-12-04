@@ -1,22 +1,18 @@
 <template lang="pug">
-dt#sync {{ $t('setting__open_api') }}
-dd.gap-top
-  div
-    .p
-      base-checkbox(id="setting_open_api_enable" :model-value="appSetting['openAPI.enable']" :label="$t('setting__open_api_enable')" @update:model-value="updateSetting({ 'openAPI.enable': $event })")
-    .p.gap-top
-      base-checkbox(id="setting_open_api_bind_lan" :model-value="appSetting['openAPI.bindLan']" :label="$t('setting__open_api_bind_lan')" @update:model-value="updateSetting({ 'openAPI.bindLan': $event })")
-    .p.gap-top.small
-      | {{ $t('setting__open_api_address') }}
+SettingGroup(:title="$t('setting__open_api')" title-id="open_api")
+  SettingRow(:label="$t('setting__open_api_enable')" label-for="setting_open_api_enable")
+    template(#control)
+      SettingSwitch(id="setting_open_api_enable" :model-value="appSetting['openAPI.enable']" @update:model-value="updateSetting({ 'openAPI.enable': $event })")
+  SettingRow(:label="$t('setting__open_api_bind_lan')" label-for="setting_open_api_bind_lan")
+    template(#control)
+      SettingSwitch(id="setting_open_api_bind_lan" :model-value="appSetting['openAPI.bindLan']" @update:model-value="updateSetting({ 'openAPI.bindLan': $event })")
+  SettingRow(:label="$t('setting__open_api_address')" :description="openAPI.message || undefined")
+    template(#control)
       span.select {{ openAPI.address }}
-    .p.small(v-if="openAPI.message") {{ openAPI.message }}
-    .p
-      .p.small {{ $t('setting__open_api_port') }}
-      div
-        base-input.gap-left(:class="$style.portInput" :model-value="appSetting['openAPI.port']" type="number" :placeholder="$t('setting__open_api_port_tip')" @update:model-value="setPort")
-
-dd.gap-top
-  div
+  SettingRow(:label="$t('setting__open_api_port')" label-id="open_api_port")
+    template(#control)
+      base-input(:class="$style.portInput" aria-labelledby="open_api_port" :model-value="appSetting['openAPI.port']" type="number" :placeholder="$t('setting__open_api_port_tip')" @update:model-value="setPort")
+  .setting-block
     .p
       | {{ $t('setting__open_api_tip') }}
       strong.hover.underline(:aria-label="projectIdentity.repositoryUrl + '#readme'" @click="openUrl(projectIdentity.repositoryUrl + '#readme')") {{ $t('setting__open_api_tip_link') }}
@@ -29,9 +25,17 @@ import { openUrl } from '@common/utils/electron'
 import { appSetting, updateSetting } from '@renderer/store/setting'
 import { debounce } from '@common/utils'
 import { PROJECT_IDENTITY } from '@common/projectIdentity'
+import SettingGroup from './common/SettingGroup.vue'
+import SettingRow from './common/SettingRow.vue'
+import SettingSwitch from './common/SettingSwitch.vue'
 
 export default {
   name: 'SettingOpenAPI',
+  components: {
+    SettingGroup,
+    SettingRow,
+    SettingSwitch,
+  },
   setup() {
     const setPort = debounce(port => {
       updateSetting({ 'openAPI.port': port.trim() })

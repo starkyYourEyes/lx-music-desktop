@@ -191,10 +191,18 @@ interface TrayMenuState {
   isDesktopLyricAvailable: boolean
 }
 
-const trayMenuWindowSize = {
+const trayMenuLayout = {
   width: 190,
-  height: 275,
+  border: 1,
+  titleHeight: 42,
+  controlsHeight: 56,
+  rowHeight: 44,
 }
+const getTrayMenuWindowSize = () => ({
+  width: trayMenuLayout.width,
+  height: trayMenuLayout.border * 2 + trayMenuLayout.titleHeight + trayMenuLayout.controlsHeight +
+    trayMenuLayout.rowHeight * (isFeatureEnabled(global.lx.appSetting, 'desktopLyric') ? 4 : 3),
+})
 const trayMenuWindowOffset = 6
 
 const getIconPath = (id: number) => {
@@ -223,6 +231,11 @@ export const createTray = () => {
       showTrayMenuWindow()
     })
     if (getFeatureMode(global.lx.appSetting, 'customTrayMenu') == 'resident') void preloadTrayMenuWindow()
+  } else if (!isMac) {
+    // Linux 托盘：点击图标打开主界面
+    tray.on('click', () => {
+      showMainWindow()
+    })
   }
 }
 
@@ -306,6 +319,16 @@ const getTrayMenuState = (): TrayMenuState => {
 const sendTrayMenuState = () => {
   if (!trayMenuWindow || trayMenuWindow.isDestroyed() || !isTrayMenuWindowReady) return
   if (trayMenuWindow.webContents.isDestroyed()) return
+  const bounds = trayMenuWindow.getBounds()
+  const size = getTrayMenuWindowSize()
+  if (bounds.height != size.height) {
+    const display = screen.getDisplayNearestPoint({ x: bounds.x, y: bounds.y }).bounds
+    trayMenuWindow.setBounds({
+      ...bounds,
+      ...size,
+      y: Math.max(display.y + 4, bounds.y + bounds.height - size.height),
+    })
+  }
   trayMenuWindow.webContents.send('tray-menu-state', getTrayMenuState())
 }
 
@@ -335,19 +358,19 @@ const getTrayMenuHtml = () => {
 <style>
 *{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:transparent;font-family:"Microsoft YaHei UI","Microsoft YaHei",Segoe UI,sans-serif;color:#73788c}
 body{padding:0}
-.menu{width:190px;height:275px;border:1px solid rgba(123,128,148,.16);border-radius:7px;background:rgba(255,255,255,.98);box-shadow:0 10px 24px rgba(24,31,43,.16);overflow:hidden}
-.title{height:42px;padding:0 15px;display:flex;align-items:center;gap:9px;border-bottom:1px solid #edf0f5;font-size:13px;color:#6d7289;white-space:nowrap}
+.menu{width:100%;height:100%;border:${trayMenuLayout.border}px solid rgba(123,128,148,.16);border-radius:7px;background:rgba(255,255,255,.98);box-shadow:0 10px 24px rgba(24,31,43,.16);overflow:hidden}
+.title{height:${trayMenuLayout.titleHeight}px;padding:0 15px;display:flex;align-items:center;gap:9px;border-bottom:1px solid #edf0f5;font-size:13px;color:#6d7289;white-space:nowrap}
 .title svg{width:17px;height:17px;flex:none;color:#6b7286}.title span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.controls{height:56px;padding:0 8px;display:grid;grid-template-columns:repeat(4,1fr);align-items:center;border-bottom:1px solid #edf0f5}
+.controls{height:${trayMenuLayout.controlsHeight}px;padding:0 8px;display:grid;grid-template-columns:repeat(4,1fr);align-items:center;border-bottom:1px solid #edf0f5}
 button{border:0;background:transparent;margin:0;padding:0;color:#6e7588;font:inherit;cursor:pointer;outline:none}
 button:hover{color:#3f4657;background:#f6f7fa}.ctrl{width:42px;height:42px;border-radius:7px;display:flex;align-items:center;justify-content:center}.ctrl svg{width:29px;height:29px;fill:currentColor}
-.volume-row{height:44px;padding:0 15px;display:flex;align-items:center;gap:11px;border-bottom:1px solid #edf0f5;position:relative}
+.volume-row{height:${trayMenuLayout.rowHeight}px;padding:0 15px;display:flex;align-items:center;gap:11px;border-bottom:1px solid #edf0f5;position:relative}
 .volume-btn{width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;flex:none}.volume-btn svg{width:18px;height:18px}
 .volume-slider{flex:auto;min-width:0;height:4px;appearance:none;background:linear-gradient(to right,#6f7b91 0%,#6f7b91 ${volume}%,#e5e8ef ${volume}%,#e5e8ef 100%);border-radius:999px;outline:none}
 .volume-slider::-webkit-slider-thumb{appearance:none;width:12px;height:12px;border:2px solid #fff;border-radius:50%;background:#6f7b91;box-shadow:0 1px 5px rgba(36,44,59,.28);cursor:pointer}
 .volume-slider::-webkit-slider-runnable-track{height:4px;border-radius:999px}
 .volume-tip{position:absolute;right:14px;top:-18px;min-width:34px;height:20px;padding:0 7px;border-radius:6px;background:rgba(58,66,82,.94);box-shadow:0 4px 12px rgba(24,31,43,.2);color:#fff;font-size:12px;line-height:20px;text-align:center;pointer-events:none;opacity:0;transform:translateY(3px);transition:opacity .12s ease,transform .12s ease}.volume-row:hover .volume-tip{opacity:1;transform:translateY(0)}
-.row{height:44px;padding:0 15px;display:flex;align-items:center;gap:9px;border-bottom:1px solid #edf0f5;font-size:13px;text-align:left;width:100%}.row svg{width:17px;height:17px;flex:none;color:#737b91}.row span{flex:auto;text-align:left}.row .arrow{width:13px;height:13px;margin-left:auto}
+.row{height:${trayMenuLayout.rowHeight}px;padding:0 15px;display:flex;align-items:center;gap:9px;border-bottom:1px solid #edf0f5;font-size:13px;text-align:left;width:100%}.row svg{width:17px;height:17px;flex:none;color:#737b91}.row span{flex:auto;text-align:left}.row .arrow{width:13px;height:13px;margin-left:auto}
 .row.exit{border-bottom:0}.separator{height:0}
 [data-action="toggle-desktop-lyric"]{display:${state.isDesktopLyricAvailable ? 'flex' : 'none'}}
 </style>
@@ -431,6 +454,7 @@ if (volumeSlider) {
 }
 
 const getTrayMenuBounds = () => {
+  const trayMenuWindowSize = getTrayMenuWindowSize()
   const cursor = screen.getCursorScreenPoint()
   const display = screen.getDisplayNearestPoint(cursor)
   const bounds = display.bounds
@@ -502,7 +526,7 @@ const createTrayMenuWindow = () => {
   if (trayMenuWindow && !trayMenuWindow.isDestroyed()) return trayMenuWindow
 
   trayMenuWindow = new BrowserWindow({
-    ...trayMenuWindowSize,
+    ...getTrayMenuWindowSize(),
     show: false,
     frame: false,
     resizable: false,

@@ -32,6 +32,7 @@ export interface CandidatePlaybackResource {
   platform?: LX.OnlineSource
   quality: LX.Quality
   reportedQuality?: LX.Quality
+  expiresAtMs?: number
   cacheKey?: AuthorizedMusicUrlKeyV1
   deadlineAt: number
 }
@@ -169,6 +170,7 @@ const toCandidateResource = (
   ...(candidate.platform ? { platform: candidate.platform } : {}),
   quality: candidate.quality,
   ...(candidate.reportedQuality == null ? {} : { reportedQuality: candidate.reportedQuality }),
+  ...(candidate.expiresAtMs == null ? {} : { expiresAtMs: candidate.expiresAtMs }),
   cacheKey: candidate.cacheKey,
   deadlineAt: candidate.deadlineAt,
 })

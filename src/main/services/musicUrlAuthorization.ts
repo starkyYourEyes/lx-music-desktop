@@ -33,6 +33,12 @@ export interface MusicUrlAuthorizationService {
     provider: PersistentMusicUrlProviderV1,
     mutation: () => Promise<AccountTransitionDecision<T>>,
   ) => Promise<T>
+  invalidateAll: () => Promise<void>
+  /**
+   * Runs `clear` once every earlier read/write on both providers has settled, after advancing
+   * both generations, so no write authorized before the clear can land after it.
+   */
+  clearAll: <T>(clear: () => Promise<T>) => Promise<T>
   flush: () => Promise<void>
 }
 
@@ -167,12 +173,27 @@ export const createMusicUrlAuthorizationService = ({
     return decision.value
   })
 
+  const invalidateAll: MusicUrlAuthorizationService['invalidateAll'] = async() => {
+    await Promise.all([
+      enqueue('wy', async() => { generations.wy++ }),
+      enqueue('tx', async() => { generations.tx++ }),
+    ])
+  }
+
+  const clearAll: MusicUrlAuthorizationService['clearAll'] = async(clear) => enqueue('wy', async() => enqueue('tx', async() => {
+    generations.wy++
+    generations.tx++
+    return clear()
+  }))
+
   return {
     authorize,
     read,
     write,
     delete: deleteUrl,
     transition,
+    invalidateAll,
+    clearAll,
     flush: async() => { await Promise.all([tails.wy, tails.tx]) },
   }
 }

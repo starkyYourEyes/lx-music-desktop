@@ -168,8 +168,8 @@ describe('typed non-activity IPC', () => {
     const firstWrite = new Promise(resolve => { resolveFirstWrite = resolve })
     const originalLoad = Module._load
     Module._load = function(request, parent, isMain) {
-      if (request == '@common/rendererIpc' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { rendererOn: () => {} }
-      if (request == '@common/ipcNames' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { WIN_MAIN_RENDERER_EVENT_NAME: {} }
+      if (request == '@common/rendererIpc' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { rendererOn: () => {} }
+      if (request == '@common/ipcNames' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { WIN_MAIN_RENDERER_EVENT_NAME: {} }
       if (request == '@renderer/utils/storageState') {
         return {
           getCatalogPreferences: async() => structuredClone(initial),
@@ -191,7 +191,7 @@ describe('typed non-activity IPC', () => {
         }
       }
       if (request == '@renderer/store/list/action') return { setUpdateTime: () => {} }
-      if (request == './index' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { dateFormat: () => '' }
+      if (request == './index' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { dateFormat: () => '' }
       return originalLoad.call(this, request, parent, isMain)
     }
 
@@ -236,8 +236,8 @@ describe('typed non-activity IPC', () => {
     const secondRead = new Promise(resolve => { resolveSecondRead = resolve })
     const originalLoad = Module._load
     Module._load = function(request, parent, isMain) {
-      if (request == '@common/rendererIpc' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { rendererOn: () => {} }
-      if (request == '@common/ipcNames' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { WIN_MAIN_RENDERER_EVENT_NAME: {} }
+      if (request == '@common/rendererIpc' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { rendererOn: () => {} }
+      if (request == '@common/ipcNames' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { WIN_MAIN_RENDERER_EVENT_NAME: {} }
       if (request == '@renderer/utils/storageState') {
         return {
           getCatalogPreferences: () => {
@@ -262,7 +262,7 @@ describe('typed non-activity IPC', () => {
         }
       }
       if (request == '@renderer/store/list/action') return { setUpdateTime: () => {} }
-      if (request == './index' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { dateFormat: () => '' }
+      if (request == './index' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { dateFormat: () => '' }
       return originalLoad.call(this, request, parent, isMain)
     }
 
@@ -298,8 +298,8 @@ describe('typed non-activity IPC', () => {
     const secondRecoveryRead = new Promise(resolve => { resolveSecondRecoveryRead = resolve })
     const originalLoad = Module._load
     Module._load = function(request, parent, isMain) {
-      if (request == '@common/rendererIpc' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { rendererOn: () => {} }
-      if (request == '@common/ipcNames' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { WIN_MAIN_RENDERER_EVENT_NAME: {} }
+      if (request == '@common/rendererIpc' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { rendererOn: () => {} }
+      if (request == '@common/ipcNames' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { WIN_MAIN_RENDERER_EVENT_NAME: {} }
       if (request == '@renderer/utils/storageState') {
         return {
           getCatalogPreferences: () => { throw new Error('unexpected catalog read') },
@@ -317,7 +317,7 @@ describe('typed non-activity IPC', () => {
       if (request == '@common/utils') return { throttle: fn => fn }
       if (request == '@common/constants') return { DEFAULT_SETTING: {}, LIST_IDS: { DEFAULT: 'default' } }
       if (request == '@renderer/store/list/action') return { setUpdateTime: () => {} }
-      if (request == './index' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { dateFormat: () => '' }
+      if (request == './index' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { dateFormat: () => '' }
       return originalLoad.call(this, request, parent, isMain)
     }
 
@@ -351,7 +351,7 @@ describe('typed non-activity IPC', () => {
     process.once('unhandledRejection', onUnhandledRejection)
     const originalLoad = Module._load
     Module._load = function(request, parent, isMain) {
-      if (request == './storageState' && parent?.filename.endsWith('renderer\\utils\\ipc.ts')) {
+      if (request == './storageState' && parent?.filename.endsWith(path.join('renderer', 'utils', 'ipc.ts'))) {
         return {
           getLocalState: () => { throw new Error('unexpected local-state read') },
           setLocalState: update => {
@@ -402,8 +402,8 @@ describe('typed non-activity IPC', () => {
     process.once('unhandledRejection', onUnhandledRejection)
     const originalLoad = Module._load
     Module._load = function(request, parent, isMain) {
-      if (request == '@common/rendererIpc' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { rendererOn: () => {} }
-      if (request == '@common/ipcNames' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { WIN_MAIN_RENDERER_EVENT_NAME: {} }
+      if (request == '@common/rendererIpc' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { rendererOn: () => {} }
+      if (request == '@common/ipcNames' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { WIN_MAIN_RENDERER_EVENT_NAME: {} }
       if (request == '@renderer/utils/storageState') {
         return {
           getCatalogPreferences: () => { throw new Error('unexpected catalog read') },
@@ -430,7 +430,7 @@ describe('typed non-activity IPC', () => {
       }
       if (request == '@common/constants') return { DEFAULT_SETTING: {}, LIST_IDS: { DEFAULT: 'default' } }
       if (request == '@renderer/store/list/action') return { setUpdateTime: () => {} }
-      if (request == './index' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { dateFormat: () => '' }
+      if (request == './index' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { dateFormat: () => '' }
       return originalLoad.call(this, request, parent, isMain)
     }
 
@@ -459,8 +459,8 @@ describe('typed non-activity IPC', () => {
     let mutationCount = 0
     const originalLoad = Module._load
     Module._load = function(request, parent, isMain) {
-      if (request == '@common/rendererIpc' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { rendererOn: () => {} }
-      if (request == '@common/ipcNames' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { WIN_MAIN_RENDERER_EVENT_NAME: {} }
+      if (request == '@common/rendererIpc' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { rendererOn: () => {} }
+      if (request == '@common/ipcNames' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { WIN_MAIN_RENDERER_EVENT_NAME: {} }
       if (request == '@renderer/utils/storageState') {
         return {
           getCatalogPreferences: () => { throw new Error('unexpected catalog read') },
@@ -488,7 +488,7 @@ describe('typed non-activity IPC', () => {
         }
       }
       if (request == '@renderer/store/list/action') return { setUpdateTime: () => {} }
-      if (request == './index' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { dateFormat: () => '' }
+      if (request == './index' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { dateFormat: () => '' }
       return originalLoad.call(this, request, parent, isMain)
     }
 
@@ -513,8 +513,8 @@ describe('typed non-activity IPC', () => {
     let mutationCount = 0
     const originalLoad = Module._load
     Module._load = function(request, parent, isMain) {
-      if (request == '@common/rendererIpc' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { rendererOn: () => {} }
-      if (request == '@common/ipcNames' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { WIN_MAIN_RENDERER_EVENT_NAME: {} }
+      if (request == '@common/rendererIpc' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { rendererOn: () => {} }
+      if (request == '@common/ipcNames' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { WIN_MAIN_RENDERER_EVENT_NAME: {} }
       if (request == '@renderer/utils/storageState') {
         return {
           getCatalogPreferences: () => { throw new Error('unexpected catalog read') },
@@ -542,7 +542,7 @@ describe('typed non-activity IPC', () => {
         }
       }
       if (request == '@renderer/store/list/action') return { setUpdateTime: () => {} }
-      if (request == './index' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { dateFormat: () => '' }
+      if (request == './index' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { dateFormat: () => '' }
       return originalLoad.call(this, request, parent, isMain)
     }
 
@@ -586,8 +586,8 @@ describe('typed non-activity IPC', () => {
     const commands = []
     const originalLoad = Module._load
     Module._load = function(request, parent, isMain) {
-      if (request == '@common/rendererIpc' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { rendererOn: () => {} }
-      if (request == '@common/ipcNames' && parent?.filename.endsWith('renderer\\utils\\data.ts')) return { WIN_MAIN_RENDERER_EVENT_NAME: {} }
+      if (request == '@common/rendererIpc' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { rendererOn: () => {} }
+      if (request == '@common/ipcNames' && parent?.filename.endsWith(path.join('renderer', 'utils', 'data.ts'))) return { WIN_MAIN_RENDERER_EVENT_NAME: {} }
       if (request == '@renderer/utils/storageState') {
         return {
           getSearchHistory: async() => historyList,
@@ -597,10 +597,10 @@ describe('typed non-activity IPC', () => {
           },
         }
       }
-      if (request == '../setting' && parent?.filename.endsWith('renderer\\store\\search\\action.ts')) {
+      if (request == '../setting' && parent?.filename.endsWith(path.join('renderer', 'store', 'search', 'action.ts'))) {
         return { appSetting: { 'search.isShowHistorySearch': true } }
       }
-      if (request == './state' && parent?.filename.endsWith('renderer\\store\\search\\action.ts')) {
+      if (request == './state' && parent?.filename.endsWith(path.join('renderer', 'store', 'search', 'action.ts'))) {
         return { searchText: { value: '' }, historyList }
       }
       return originalLoad.call(this, request, parent, isMain)

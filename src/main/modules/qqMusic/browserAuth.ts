@@ -1,4 +1,4 @@
-import { BrowserWindow, session } from 'electron'
+import { BrowserWindow, nativeImage, session } from 'electron'
 import {
   configureSessionProxy,
   type SessionProxyConfig,
@@ -74,6 +74,7 @@ interface QrImageInfo extends RectLike {
   complete: boolean
   naturalWidth: number
   naturalHeight: number
+  src: string
 }
 
 type FrameLoginState = 'waiting' | 'scanned' | 'expired'
@@ -111,6 +112,7 @@ const GET_QR_IMAGE_INFO_SCRIPT = `(() => {
     complete: image.complete,
     naturalWidth: image.naturalWidth,
     naturalHeight: image.naturalHeight,
+    src: image.currentSrc || image.src || '',
   }
 })()`
 
@@ -310,6 +312,55 @@ const findLoginFrame = (win: Electron.BrowserWindow): Electron.WebFrameMain | nu
   }) ?? null
 }
 
+const PNG_DATA_URL_PREFIX = 'data:image/png;base64,'
+
+// The login window is created hidden, so on some Linux compositors the page is
+// never painted: capturePage() then yields a blank frame even after the <img>
+// reports itself as loaded. Reading the image bytes through the login session is
+// independent of compositing and always returns the real QR code.
+const readQrImageDataUrl = async(
+  win: Electron.BrowserWindow,
+  src: string,
+): Promise<string | null> => {
+  if (!src) return null
+  try {
+    let buffer: Buffer
+    if (src.startsWith('data:')) {
+      if (!src.includes(';base64,')) return null
+      buffer = Buffer.from(src.slice(src.indexOf(',') + 1), 'base64')
+    } else {
+      const url = new URL(src)
+      if (url.protocol != 'https:' && url.protocol != 'http:') return null
+      const response = await win.webContents.session.fetch(src)
+      if (!response.ok) return null
+      buffer = Buffer.from(await response.arrayBuffer())
+    }
+    if (buffer.length == 0) return null
+    const image = nativeImage.createFromBuffer(buffer)
+    if (image.isEmpty()) return null
+    return PNG_DATA_URL_PREFIX + image.toPNG().toString('base64')
+  } catch {
+    return null
+  }
+}
+
+// A painted-but-uniform frame means the QR image was not composited yet; treat
+// it as unusable so the caller keeps polling until the deadline.
+export const isBlankBitmap = (bitmap: Buffer): boolean => {
+  if (bitmap.length < 4) return true
+  const [blue, green, red] = bitmap
+  for (let index = 4; index + 2 < bitmap.length; index += 4) {
+    if (bitmap[index] != blue || bitmap[index + 1] != green || bitmap[index + 2] != red) return false
+  }
+  return true
+}
+
+const isBlankImage = (image: Electron.NativeImage): boolean => {
+  const size = image.getSize()
+  if (size.width <= 0 || size.height <= 0) return true
+  return isBlankBitmap(image.toBitmap())
+}
+
 const captureQrImage = async({
   win,
   signal,
@@ -353,6 +404,15 @@ const captureQrImage = async({
             imageReported = true
             emit('qr-image-ready')
           }
+          const dataUrl = await waitWithinCreation(
+            readQrImageDataUrl(win, imageInfo.src),
+            signal,
+            deadlineAt,
+          )
+          if (dataUrl != null) {
+            emit('qr-captured')
+            return dataUrl
+          }
           const captureRect = getQQMusicQrCaptureRect(iframeRect, imageInfo)
           if (captureRect) {
             const image = await waitWithinCreation(
@@ -360,7 +420,7 @@ const captureQrImage = async({
               signal,
               deadlineAt,
             )
-            if (!image.isEmpty()) {
+            if (!image.isEmpty() && !isBlankImage(image)) {
               emit('qr-captured')
               return image.toDataURL()
             }

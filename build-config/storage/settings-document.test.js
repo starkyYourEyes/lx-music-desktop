@@ -278,6 +278,49 @@ describe('settings Store integration', () => {
     assert.equal(storeOverrides.length, 3)
   })
 
+  it('persists platform sources, restores them on startup, and clears a platform assignment', async() => {
+    const { updateSetting, initSetting } = require('../../src/main/utils/index.ts')
+    const sources = { wy: 'user_api_netease', tx: 'user_api_qq' }
+    const saved = updateSetting({ 'common.apiSourceByPlatform': sources })
+    assert.deepEqual(saved.updatedSettingKeys, ['common.apiSourceByPlatform'])
+    assert.deepEqual(storeState.setting['common.apiSourceByPlatform'], sources)
+    const restored = await initSetting()
+    assert.deepEqual(restored.setting['common.apiSourceByPlatform'], sources)
+    Object.assign(global.lx.appSetting, restored.setting)
+    const cleared = updateSetting({ 'common.apiSourceByPlatform': { tx: 'user_api_qq' } })
+    assert.deepEqual(cleared.setting['common.apiSourceByPlatform'], { tx: 'user_api_qq' })
+    assert.deepEqual(storeState.setting['common.apiSourceByPlatform'], { tx: 'user_api_qq' })
+  })
+
+  it('asks on upgrade and persists either remembered playlist choice across restarts', async() => {
+    const { updateSetting, initSetting } = require('../../src/main/utils/index.ts')
+    delete storeState.setting['list.isShowPlayListConfirm']
+    const upgraded = await initSetting()
+    assert.equal(upgraded.setting['list.isShowPlayListConfirm'], true)
+    Object.assign(global.lx.appSetting, upgraded.setting)
+
+    for (const switchList of [true, false]) {
+      updateSetting({ 'list.isShowPlayListConfirm': false, 'list.isClickPlayList': switchList })
+      const restored = await initSetting()
+      assert.equal(restored.setting['list.isShowPlayListConfirm'], false)
+      assert.equal(restored.setting['list.isClickPlayList'], switchList)
+      Object.assign(global.lx.appSetting, restored.setting)
+    }
+
+    updateSetting({ 'list.isShowPlayListConfirm': true })
+    assert.equal((await initSetting()).setting['list.isShowPlayListConfirm'], true)
+  })
+
+  it('equivalent mappings and unrelated updates do not announce a platform source change', () => {
+    const { updateSetting } = require('../../src/main/utils/index.ts')
+    const saved = updateSetting({ 'common.apiSourceByPlatform': { wy: 'a', tx: 'b' } })
+    Object.assign(global.lx.appSetting, saved.setting)
+    assert.deepEqual(updateSetting({ 'common.apiSourceByPlatform': { tx: 'b', wy: 'a' } }).updatedSettingKeys, [])
+    const unrelated = updateSetting({ 'player.volume': 0.23 })
+    assert.deepEqual(unrelated.updatedSettingKeys, ['player.volume'])
+    assert.deepEqual(unrelated.setting['common.apiSourceByPlatform'], { wy: 'a', tx: 'b' })
+  })
+
   it('initializes from legacy config without invoking the retired data migration', async() => {
     const { initSetting } = require('../../src/main/utils/index.ts')
     storeState = {}
@@ -300,5 +343,43 @@ describe('settings Store integration', () => {
     assert.deepEqual(storeState.catalogPreferences, defaultCatalogPreferences)
     assert.equal(Object.hasOwn(storeState.setting, 'webdav.username'), false)
     assert.equal(Object.hasOwn(storeState.setting, 'webdav.password'), false)
+  })
+
+  it('defaults and persists player.audioCache settings across restarts', async() => {
+    const { updateSetting, initSetting } = require('../../src/main/utils/index.ts')
+    delete storeState.setting['player.audioCache.enable']
+    delete storeState.setting['player.audioCache.maxSizeMb']
+    delete storeState.setting['player.audioCache.autoArchiveDownload']
+    delete storeState.setting['player.audioCache.dir']
+    delete storeState.setting['player.audioCache.onlyMyLists']
+
+    const upgraded = await initSetting()
+    assert.equal(upgraded.setting['player.audioCache.enable'], true)
+    assert.equal(upgraded.setting['player.audioCache.maxSizeMb'], 2048)
+    assert.equal(upgraded.setting['player.audioCache.autoArchiveDownload'], false)
+    assert.equal(upgraded.setting['player.audioCache.dir'], '')
+    assert.equal(upgraded.setting['player.audioCache.onlyMyLists'], false)
+    Object.assign(global.lx.appSetting, upgraded.setting)
+
+    const saved = updateSetting({
+      'player.audioCache.enable': false,
+      'player.audioCache.maxSizeMb': 5120,
+      'player.audioCache.autoArchiveDownload': true,
+      'player.audioCache.dir': '/data/lx-audio-cache',
+      'player.audioCache.onlyMyLists': true,
+    })
+    assert.deepEqual(saved.updatedSettingKeys.sort(), [
+      'player.audioCache.autoArchiveDownload',
+      'player.audioCache.dir',
+      'player.audioCache.enable',
+      'player.audioCache.maxSizeMb',
+      'player.audioCache.onlyMyLists',
+    ])
+    const restored = await initSetting()
+    assert.equal(restored.setting['player.audioCache.enable'], false)
+    assert.equal(restored.setting['player.audioCache.maxSizeMb'], 5120)
+    assert.equal(restored.setting['player.audioCache.autoArchiveDownload'], true)
+    assert.equal(restored.setting['player.audioCache.dir'], '/data/lx-audio-cache')
+    assert.equal(restored.setting['player.audioCache.onlyMyLists'], true)
   })
 })

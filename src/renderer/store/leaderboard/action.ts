@@ -2,9 +2,25 @@
 import { deduplicationList, toNewMusicInfo } from '@renderer/utils'
 import musicSdk from '@renderer/utils/musicSdk'
 import { markRaw, markRawList } from '@common/utils/vueTools'
+import { BoundedCache } from '@common/performance/boundedCache'
+import { CACHE_IDLE_TTL, getCacheProfile, registerCacheProfile } from '@common/performance/cacheProfile'
 import { boards, type Board, listDetailInfo, type ListDetailInfo } from './state'
 
-const cache = new Map<string, any>()
+const cache = new BoundedCache<string, ListDetailInfo>({
+  maxEntries: getCacheProfile().onlineEntries,
+  maxWeight: getCacheProfile().onlineSongs,
+  weight: result => result.list?.length ?? 0,
+  ttl: CACHE_IDLE_TTL,
+})
+registerCacheProfile(profile => {
+  cache.configure({ maxEntries: profile.onlineEntries, maxWeight: profile.onlineSongs })
+})
+export const clearLeaderboardCache = () => { cache.clear() }
+const deleteCacheByPrefix = (prefix: string) => {
+  for (const existingKey of [...cache.keys()]) {
+    if (existingKey.startsWith(prefix)) cache.delete(existingKey)
+  }
+}
 
 export const setBoard = (board: Board, source: LX.OnlineSource) => {
   boards[source] = markRaw(board)
@@ -49,13 +65,15 @@ export const getListDetail = async(id: string, page: number, isRefresh = false):
   // if (!bangId) return
   let key = `${id}__${page}`
 
-  if (!isRefresh && cache.has(key)) return cache.get(key)
+  if (isRefresh) deleteCacheByPrefix(`${id}__`)
+  if (!isRefresh && cache.has(key)) return cache.get(key)!
 
   const [source, bangId] = id.split('__') as [LX.OnlineSource, string]
+  const cacheGeneration = cache.generation
 
   return musicSdk[source]?.leaderboard?.getList(bangId, page).then((result: ListDetailInfo) => {
     result.list = markRawList(deduplicationList(result.list.map(m => toNewMusicInfo(m)) as LX.Music.MusicInfoOnline[]))
-    cache.set(key, result)
+    if (cacheGeneration == cache.generation) cache.set(key, result)
     return result
   })
 }
@@ -69,15 +87,17 @@ export const getListDetail = async(id: string, page: number, isRefresh = false):
  */
 export const getListDetailAll = async(id: string, isRefresh = false): Promise<LX.Music.MusicInfoOnline[]> => {
   const [source, bangId] = id.split('__') as [LX.OnlineSource, string]
+  if (isRefresh) deleteCacheByPrefix(`${id}__`)
   // console.log(source, id)
   // eslint-disable-next-line @typescript-eslint/promise-function-async
   const loadData = async(id: string, page: number): Promise<ListDetailInfo> => {
     let key = `${source}__${id}__${page}`
-    if (!isRefresh && cache.has(key)) return cache.get(key)
+    if (!isRefresh && cache.has(key)) return cache.get(key)!
+    const cacheGeneration = cache.generation
 
     return musicSdk[source]?.leaderboard.getList(id, page).then((result: ListDetailInfo) => {
       result.list = markRawList(deduplicationList(result.list.map(m => toNewMusicInfo(m)) as LX.Music.MusicInfoOnline[]))
-      cache.set(key, result)
+      if (cacheGeneration == cache.generation) cache.set(key, result)
       return result
     }) ?? Promise.reject(new Error('source not found' + source))
   }

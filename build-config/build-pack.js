@@ -352,7 +352,9 @@ const build = async(target, arch, packageType, publishType) => {
   if (target == 'dir') {
     await builder.build({
       dir: true,
-      config: { ...options, ...winOptions, ...linuxOptions, ...macOptions },
+      // Native addons are supplied as prebuilt binaries by the beforePack hook,
+      // so the dependency rebuild (which needs electron headers) is skipped here.
+      config: { ...options, ...winOptions, ...linuxOptions, ...macOptions, npmRebuild: false },
     })
     return
   }

@@ -1,6 +1,6 @@
 import { computed, ref } from '@common/utils/vueTools'
 import { prepareQQBrushModeQueue, resetQQBrushModeQueue } from '@renderer/store/qqBrushMode/action'
-import { isLoadingQQBrushMode, isQQBrushMode, qqBrushModeQueue } from '@renderer/store/qqBrushMode/state'
+import { isLoadingQQBrushMode, qqBrushModeQueue } from '@renderer/store/qqBrushMode/state'
 import { getQQMusicAccountKey, initQQMusicAccount } from '@renderer/store/qqMusic'
 import { useRecommendationPage } from '@renderer/core/features/recommendationAccess'
 
@@ -34,17 +34,17 @@ export const useQQBrushModeData = () => {
     }
   }
 
-  const clear = () => {
+  const clearRequest = () => {
     requestRevision++
     loadError.value = ''
+  }
+
+  const clear = () => {
+    clearRequest()
     resetQQBrushModeQueue()
   }
 
-  const isEnabled = useRecommendationPage('qqRecommend', () => {
-    requestRevision++
-    loadError.value = ''
-    if (!isQQBrushMode.value) resetQQBrushModeQueue()
-  })
+  const isEnabled = useRecommendationPage('qqRecommend', clearRequest)
 
   return {
     songs,

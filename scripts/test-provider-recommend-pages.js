@@ -16,8 +16,8 @@ const zhCN = read('src/lang/zh-cn.json')
 const zhTW = read('src/lang/zh-tw.json')
 const enUS = read('src/lang/en-us.json')
 
-assert.strictEqual(JSON.parse(zhCN).setting__recommend, '推荐设置')
-assert.strictEqual(JSON.parse(zhTW).setting__recommend, '推薦設定')
+assert.strictEqual(JSON.parse(zhCN).setting__recommend, '推荐')
+assert.strictEqual(JSON.parse(zhTW).setting__recommend, '推薦')
 assert.strictEqual(JSON.parse(enUS).setting__recommend, 'Recommendations')
 
 require('./test-utils/provider-navigation').assertProviderNavigation('qqRecommend', '/qq-recommend')
@@ -116,9 +116,9 @@ assert.match(settingTypes, /'recommend\.qqGuessLikeApiVersion':\s*LX\.QQMusic\.G
   'QQ Guess You Like API selection should be typed')
 assert.match(settingPage, /appSetting\['recommend\.qqGuessLikeApiVersion'\]/,
   'recommend settings should bind the QQ Guess You Like API selection')
-assert.match(settingPage, /name="setting_qq_guess_like_api_version"[\s\S]*?value="new"/,
+assert.match(settingPage, /name="setting_qq_guess_like_api_version"[\s\S]*?value: 'new'/,
   'recommend settings should expose the new QQ API option')
-assert.match(settingPage, /name="setting_qq_guess_like_api_version"[\s\S]*?value="legacy"/,
+assert.match(settingPage, /name="setting_qq_guess_like_api_version"[\s\S]*?value: 'legacy'/,
   'recommend settings should expose the legacy QQ API option')
 
 for (const [name, source] of [

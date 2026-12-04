@@ -30,7 +30,11 @@ const harness = (options = {}) => {
         updateUrl: async id => { calls.push('url:' + id) },
         writeMeta: async() => { calls.push('meta'); await options.meta?.() },
         saveLrc: async() => { calls.push('lyric'); await options.lyric?.() },
-        createDownloadTasks: async music => { calls.push('create'); return music.map(item => ({ ...task(item.id), status: STATUS.WAITING })) },
+        createDownloadTasks: async(music, quality, name, qualitys) => {
+          calls.push('create')
+          options.onCreate?.(qualitys)
+          return music.map(item => ({ ...task(item.id), status: STATUS.WAITING }))
+        },
       },
       dispose: () => { disposed++ },
     }
@@ -60,7 +64,7 @@ const harness = (options = {}) => {
     '@renderer/utils': { arrPush: (target, items) => target.push(...items), arrUnshift: (target, items) => target.unshift(...items), joinPath: (...items) => items.join('/') },
     '@common/constants': { DOWNLOAD_STATUS: STATUS },
     '../index': { proxy: {} }, './utils': { buildSavePath: () => 'out' },
-    '@renderer/core/music/primarySource': { ensurePrimarySourceCapabilities: async() => {} },
+    '@renderer/core/music/primarySource': { ensurePrimarySourceCapabilities: options.ensureSource ?? (async() => ({ sources: {} })) },
     '@renderer/core/features/downloadRuntime': runtime,
   }, {
     window: { lx: { worker: { download: manager.facade } }, app_event: { downloadListUpdate() {} }, i18n: { t: key => key } },
@@ -81,6 +85,22 @@ test('off rejects enqueue and resume, and resident prewarm does not resume pause
   await h.runtime.prepareDownloadRuntime()
   assert.equal(h.created, 1)
   assert.equal(h.calls.length, 0)
+})
+
+test('mixed-platform downloads pass the capabilities of each selected platform source to the worker', async() => {
+  const sources = []
+  let qualitys
+  const h = harness({
+    ensureSource: async source => {
+      sources.push(source)
+      return { sources: { [source]: { actions: ['musicUrl'], qualitys: source == 'wy' ? ['128k', '320k'] : ['flac'] } } }
+    },
+    onCreate: value => { qualitys = value },
+  })
+  await h.actions.createDownloadTasks([{ id: 'a', source: 'wy' }, { id: 'b', source: 'tx' }, { id: 'c', source: 'wy' }], '320k')
+  assert.deepEqual(sources, ['wy', 'tx'])
+  assert.deepEqual(JSON.parse(JSON.stringify(qualitys)), { wy: ['128k', '320k'], tx: ['flac'] })
+  await h.actions.pauseDownloadTasks(h.list)
 })
 
 test('disable drains both metadata and lyric writes and preserves queued tasks paused', async() => {

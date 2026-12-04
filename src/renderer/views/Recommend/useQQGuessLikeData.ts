@@ -1,6 +1,6 @@
 import { computed, ref } from '@common/utils/vueTools'
 import { prepareQQGuessLikeQueue, resetQQGuessLikeQueue } from '@renderer/store/qqGuessLike/action'
-import { isLoadingQQGuessLike, isQQGuessLikeMode, qqGuessLikeQueue } from '@renderer/store/qqGuessLike/state'
+import { isLoadingQQGuessLike, qqGuessLikeQueue } from '@renderer/store/qqGuessLike/state'
 import { getQQMusicAccountKey, initQQMusicAccount } from '@renderer/store/qqMusic'
 import { useRecommendationPage } from '@renderer/core/features/recommendationAccess'
 
@@ -38,19 +38,19 @@ export const useQQGuessLikeData = () => {
     }
   }
 
-  const clear = () => {
+  const clearRequest = () => {
     requestRevision++
     loadError.value = ''
     isRefreshing.value = false
+  }
+
+  const clear = () => {
+    clearRequest()
     resetQQGuessLikeQueue()
   }
 
-  const isEnabled = useRecommendationPage('qqRecommend', () => {
-    requestRevision++
-    loadError.value = ''
-    isRefreshing.value = false
-    if (!isQQGuessLikeMode.value) resetQQGuessLikeQueue()
-  })
+  // The store owns the session queue and clears it when recommendations are disabled.
+  const isEnabled = useRecommendationPage('qqRecommend', clearRequest)
 
   return {
     songs,

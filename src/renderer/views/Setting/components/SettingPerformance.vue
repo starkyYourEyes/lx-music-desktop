@@ -5,50 +5,54 @@
     <p>{{ $t('performance_restart_pending') }}: {{ restartFeatures.map(id => $t(`performance_feature_${id}`)).join('、') }}</p>
     <base-btn min @click="showRestartNotice = true">{{ $t('performance_restart_review') }}</base-btn>
   </dd>
-  <dd>
-    <h3>{{ $t('performance_loading') }}</h3>
-    <fieldset :disabled="performanceSaving" :class="$style.fields">
-      <div v-for="feature in FEATURE_IDS" :key="feature" :class="$style.feature">
-        <div>
-          <label :for="`policy-${feature}`">{{ $t(`performance_feature_${feature}`) }}</label>
-          <p :class="$style.detail">{{ $t(`performance_description_${feature}`) }}</p>
-          <p :class="$style.status" role="status">{{ statusLabel(feature) }}</p>
-          <base-btn v-if="performanceStates[feature].error" min @click="retryFeature(feature)">{{ $t('performance_retry') }}</base-btn>
+  <SettingGroup :title="$t('performance_loading')" title-id="performance_loading">
+    <div class="setting-block">
+      <fieldset :disabled="performanceSaving" :class="$style.fields">
+        <div v-for="feature in FEATURE_IDS" :key="feature" :class="$style.feature">
+          <div>
+            <label :for="`policy-${feature}`">{{ $t(`performance_feature_${feature}`) }}</label>
+            <p :class="$style.detail">{{ $t(`performance_description_${feature}`) }}</p>
+            <p :class="$style.status" role="status">{{ statusLabel(feature) }}</p>
+            <base-btn v-if="performanceStates[feature].error" min @click="retryFeature(feature)">{{ $t('performance_retry') }}</base-btn>
+          </div>
+          <select :id="`policy-${feature}`" :value="performanceDraft[featureSettingKey(feature)]" @change="editMode(feature, $event)">
+            <option v-for="mode in FEATURE_MODES" :key="mode" :value="mode">{{ $t(`performance_mode_${mode}`) }}</option>
+          </select>
         </div>
-        <select :id="`policy-${feature}`" :value="performanceDraft[featureSettingKey(feature)]" @change="editMode(feature, $event)">
-          <option v-for="mode in FEATURE_MODES" :key="mode" :value="mode">{{ $t(`performance_mode_${mode}`) }}</option>
-        </select>
+      </fieldset>
+      <div v-if="performanceStates.download.draining" :class="$style.notice" role="status">
+        <p>{{ $t('performance_download_draining', { count: performanceStates.download.activeCount }) }}</p>
+        <base-btn min @click="pauseDownloads">{{ $t('performance_pause_downloads') }}</base-btn>
       </div>
-    </fieldset>
-    <div v-if="performanceStates.download.draining" :class="$style.notice" role="status">
-      <p>{{ $t('performance_download_draining', { count: performanceStates.download.activeCount }) }}</p>
-      <base-btn min @click="pauseDownloads">{{ $t('performance_pause_downloads') }}</base-btn>
     </div>
-  </dd>
-  <dd>
-    <h3>{{ $t('performance_cache') }}</h3>
-    <fieldset :disabled="performanceSaving" :class="$style.fields">
-      <label :class="$style.control">
-        {{ $t('performance_cache_profile') }}
-        <select :value="performanceDraft['performance.cacheProfile']" @change="editProfile">
-          <option v-for="profile in ['compact', 'balanced', 'generous']" :key="profile" :value="profile">{{ $t(`performance_profile_${profile}`) }}</option>
-        </select>
-      </label>
-      <p :class="$style.detail">{{ $t('performance_cache_description') }}</p>
-      <label :class="$style.control">
-        {{ $t('performance_source_idle') }}
-        <select :value="performanceDraft['performance.sourceIdleMinutes']" @change="editIdle">
-          <option v-for="minutes in [1, 5, 15, 0]" :key="minutes" :value="minutes">{{ minutes ? $t('performance_minutes', { count: minutes }) : $t('performance_never') }}</option>
-        </select>
-      </label>
-      <p :class="$style.detail">{{ $t('performance_source_description') }}</p>
-    </fieldset>
-  </dd>
-  <dd>
-    <h3>{{ $t('performance_visuals') }}</h3>
-    <base-checkbox id="performance_simple_visuals" :disabled="performanceSaving" :model-value="performanceDraft['performance.simplifyVisuals']" :label="$t('performance_simplify')" @update:model-value="editPerformanceSetting('performance.simplifyVisuals', $event)" />
-    <p :class="$style.detail">{{ $t('performance_simplify_description') }}</p>
-  </dd>
+  </SettingGroup>
+  <SettingGroup :title="$t('performance_cache')" title-id="performance_cache">
+    <div class="setting-block">
+      <fieldset :disabled="performanceSaving" :class="$style.fields">
+        <label :class="$style.control">
+          {{ $t('performance_cache_profile') }}
+          <select :value="performanceDraft['performance.cacheProfile']" @change="editProfile">
+            <option v-for="profile in ['compact', 'balanced', 'generous']" :key="profile" :value="profile">{{ $t(`performance_profile_${profile}`) }}</option>
+          </select>
+        </label>
+        <p :class="$style.detail">{{ $t('performance_cache_description') }}</p>
+        <label :class="$style.control">
+          {{ $t('performance_source_idle') }}
+          <select :value="performanceDraft['performance.sourceIdleMinutes']" @change="editIdle">
+            <option v-for="minutes in [1, 5, 15, 0]" :key="minutes" :value="minutes">{{ minutes ? $t('performance_minutes', { count: minutes }) : $t('performance_never') }}</option>
+          </select>
+        </label>
+        <p :class="$style.detail">{{ $t('performance_source_description') }}</p>
+      </fieldset>
+    </div>
+  </SettingGroup>
+  <SettingGroup :title="$t('performance_visuals')" title-id="performance_visuals">
+    <SettingRow :label="$t('performance_simplify')" :description="$t('performance_simplify_description')" label-for="performance_simple_visuals">
+      <template #control>
+        <SettingSwitch id="performance_simple_visuals" :disabled="performanceSaving" :model-value="performanceDraft['performance.simplifyVisuals']" @update:model-value="editPerformanceSetting('performance.simplifyVisuals', $event)" />
+      </template>
+    </SettingRow>
+  </SettingGroup>
   <dd :class="$style.actions">
     <p v-if="performanceConflicts.length" role="alert">{{ $t('performance_conflict') }} <base-btn min @click="confirmPerformanceConflicts">{{ $t('performance_confirm_draft') }}</base-btn></p>
     <p v-if="performanceError" role="alert">{{ $t(performanceError) }}</p>
@@ -60,6 +64,9 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from '@renderer/plugins/i18n'
+import SettingGroup from './common/SettingGroup.vue'
+import SettingRow from './common/SettingRow.vue'
+import SettingSwitch from './common/SettingSwitch.vue'
 import { FEATURE_IDS, FEATURE_MODES, featureSettingKey, getFeatureMode, type FeatureId, type FeatureLoadMode, type CacheProfile } from '@common/performance/featurePolicy'
 import { appSetting } from '@renderer/store/setting'
 import { prepareFeature } from '@renderer/core/features/runtime'

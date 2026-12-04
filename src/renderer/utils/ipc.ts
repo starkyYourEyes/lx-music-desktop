@@ -10,7 +10,11 @@ import { APP_EVENT_NAMES, DATA_KEYS } from '@common/constants'
 import type { ListeningTimeStats } from '@common/utils/listeningTime'
 import type { StorageCapabilitiesV1, StorageRequestV1 } from '@common/storage/contracts'
 import {
+  AUDIO_CACHE_COMPLETED_EVENT,
   STORAGE_CACHE_GENERATION_EVENT,
+  type AudioCacheCompletedEventV1,
+  type AudioCacheKeyV1,
+  type AudioCacheStatsV1,
   type AuthorizedMusicUrlDeleteInputV1,
   type AuthorizedMusicUrlKeyV1,
   type CacheDiagnosticCodeV1,
@@ -18,6 +22,7 @@ import {
   type CacheWriteResultV1,
   type MusicUrlAuthorizationV1,
   type MusicUrlCacheValueV1,
+  type MusicUrlCacheWriteValueV1,
   type PersistentMusicUrlProviderV1,
   type StorageCacheGenerationV1,
   type TrackIdentityV1,
@@ -29,11 +34,27 @@ export { registerShutdownFlusher } from './shutdown'
 
 type RemoveListener = () => void
 
+const storageCacheGenerationListeners = new Set<LX.IpcRendererEventListenerParams<StorageCacheGenerationV1>>()
+
+const notifyLocalCacheGeneration = (result: unknown) => {
+  const generation = (result as { generation?: unknown } | null)?.generation
+  if (typeof generation != 'number' || !Number.isSafeInteger(generation) || generation <= 0) return
+  for (const listener of [...storageCacheGenerationListeners]) {
+    try {
+      listener({ event: undefined as unknown as Electron.IpcRendererEvent, params: generation })
+    } catch {}
+  }
+}
+
 export const onStorageCacheGeneration = (
   listener: LX.IpcRendererEventListenerParams<StorageCacheGenerationV1>,
 ): RemoveListener => {
+  storageCacheGenerationListeners.add(listener)
   rendererOn(STORAGE_CACHE_GENERATION_EVENT, listener)
-  return () => { rendererOff(STORAGE_CACHE_GENERATION_EVENT, listener) }
+  return () => {
+    storageCacheGenerationListeners.delete(listener)
+    rendererOff(STORAGE_CACHE_GENERATION_EVENT, listener)
+  }
 }
 
 const toCloneable = <T>(value: T): T => JSON.parse(JSON.stringify(toRaw(value)))
@@ -81,7 +102,8 @@ export const putOtherSourcesInCache = async(identity: TrackIdentityV1, candidate
   })
 }
 export const clearOtherSource = async() => {
-  await rendererInvoke(WIN_MAIN_RENDERER_EVENT_NAME.other_sources_clear)
+  const result = await rendererInvoke(WIN_MAIN_RENDERER_EVENT_NAME.other_sources_clear)
+  notifyLocalCacheGeneration(result)
 }
 export const getOtherSourceCount = async() => {
   return rendererInvoke<number>(WIN_MAIN_RENDERER_EVENT_NAME.other_sources_count)
@@ -654,7 +676,9 @@ export const getMusicUrl = async(key: AuthorizedMusicUrlKeyV1): Promise<MusicUrl
       WIN_MAIN_RENDERER_EVENT_NAME.music_url_get,
       { ...key, nowMs: Date.now() },
     )
-    return result.status == 'hit' ? result.value : null
+    if (result.status != 'hit' || result.value == null || typeof result.value.url != 'string' ||
+      !Number.isSafeInteger(result.value.expiresAtMs) || result.value.expiresAtMs < 0) return null
+    return result.value
   } catch (error) {
     if (isStaleMusicUrlAuthorization(error)) return null
     throw error
@@ -728,16 +752,17 @@ export const getMusicUrlByKey = async(key: string): Promise<string> => {
 
 const putMusicUrl = async(
   key: AuthorizedMusicUrlKeyV1,
-  value: MusicUrlCacheValueV1,
+  value: MusicUrlCacheWriteValueV1,
   providerExpiresAtMs?: number,
 ) => {
+  const effectiveExpiresAtMs = providerExpiresAtMs ?? value.expiresAtMs
   try {
     const result = await rendererInvoke<LX.Music.AuthorizedMusicUrlPutInputV1, CacheWriteResultV1>(WIN_MAIN_RENDERER_EVENT_NAME.music_url_put, {
       ...key,
       url: value.url,
       nowMs: Date.now(),
       ...(value.reportedQuality == null ? {} : { reportedQuality: value.reportedQuality }),
-      ...(providerExpiresAtMs == null ? {} : { providerExpiresAtMs }),
+      ...(effectiveExpiresAtMs == null ? {} : { providerExpiresAtMs: effectiveExpiresAtMs }),
     })
     requireCacheStored(result)
   } catch (error) {
@@ -759,19 +784,19 @@ const deleteMusicUrl = async(key: AuthorizedMusicUrlKeyV1): Promise<void> => {
 
 export function saveMusicUrl(
   key: AuthorizedMusicUrlKeyV1,
-  value: MusicUrlCacheValueV1,
+  value: MusicUrlCacheWriteValueV1,
   providerExpiresAtMs?: number,
 ): Promise<void>
 export function saveMusicUrl(musicInfo: LX.Music.MusicInfo, quality: LX.Quality, url: string): Promise<void>
 export async function saveMusicUrl(
   keyOrMusicInfo: AuthorizedMusicUrlKeyV1 | LX.Music.MusicInfo,
-  valueOrQuality: MusicUrlCacheValueV1 | LX.Quality,
+  valueOrQuality: MusicUrlCacheWriteValueV1 | LX.Quality,
   providerExpiresAtMsOrUrl?: number | string,
 ): Promise<void> {
   if ('authorization' in keyOrMusicInfo) {
     await putMusicUrl(
       keyOrMusicInfo,
-      valueOrQuality as MusicUrlCacheValueV1,
+      valueOrQuality as MusicUrlCacheWriteValueV1,
       typeof providerExpiresAtMsOrUrl == 'number' ? providerExpiresAtMsOrUrl : undefined,
     )
     return
@@ -795,11 +820,110 @@ export const removeMusicUrl = async(key: AuthorizedMusicUrlKeyV1) => {
  * 清理所有缓存的歌曲URL
  */
 export const clearMusicUrl = async() => {
-  await rendererInvoke(WIN_MAIN_RENDERER_EVENT_NAME.music_url_clear)
+  const result = await rendererInvoke(WIN_MAIN_RENDERER_EVENT_NAME.music_url_clear)
+  notifyLocalCacheGeneration(result)
 }
 
 export const getMusicUrlCount = async() => {
   return rendererInvoke<number>(WIN_MAIN_RENDERER_EVENT_NAME.music_url_count)
+}
+
+export interface AudioCacheFileMatch {
+  filePath: string
+  quality: LX.Quality
+  ext: string
+}
+
+export interface AudioCacheStreamRegistrationInput {
+  provider: LX.OnlineSource
+  sourceTrackId: string
+  quality: LX.Quality
+  upstreamUrl: string
+  musicInfo: LX.Music.MusicInfoOnline
+}
+
+export const lookupAudioCacheComplete = async(
+  input: AudioCacheKeyV1,
+): Promise<AudioCacheFileMatch | null> => {
+  return rendererInvoke<AudioCacheKeyV1, AudioCacheFileMatch | null>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_lookup_complete,
+    input,
+  )
+}
+
+export const findBestAudioCacheComplete = async(
+  input: { provider: LX.OnlineSource, sourceTrackId: string },
+): Promise<AudioCacheFileMatch | null> => {
+  return rendererInvoke<{ provider: LX.OnlineSource, sourceTrackId: string }, AudioCacheFileMatch | null>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_find_best_complete,
+    input,
+  )
+}
+
+export const registerAudioCacheStream = async(
+  input: AudioCacheStreamRegistrationInput,
+): Promise<{ token: string, proxyUrl: string } | null> => {
+  return rendererInvoke<AudioCacheStreamRegistrationInput, { token: string, proxyUrl: string } | null>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_register_stream,
+    toCloneable(input),
+  )
+}
+
+export const confirmAudioCacheStream = async(token: string): Promise<void> => {
+  await rendererInvoke<{ token: string }>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_confirm_stream,
+    { token },
+  )
+}
+
+export const abortAudioCacheStream = async(
+  token: string,
+  options?: { discardPartial?: boolean },
+): Promise<void> => {
+  await rendererInvoke<{ token: string, discardPartial?: boolean }>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_abort_stream,
+    { token, discardPartial: Boolean(options?.discardPartial) },
+  )
+}
+
+export const getAudioCacheStats = async(): Promise<AudioCacheStatsV1> => {
+  return rendererInvoke<AudioCacheStatsV1>(WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_get_stats)
+}
+
+export const clearAudioCache = async(): Promise<void> => {
+  await rendererInvoke(WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_clear)
+}
+
+export const pruneAudioCache = async(maxBytes?: number): Promise<void> => {
+  await rendererInvoke<{ maxBytes?: number } | undefined>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_prune,
+    maxBytes == null ? undefined : { maxBytes },
+  )
+}
+
+export const deleteAudioCacheEntry = async(input: AudioCacheKeyV1): Promise<void> => {
+  await rendererInvoke<AudioCacheKeyV1>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_delete_entry,
+    input,
+  )
+}
+
+export const copyAudioCacheToDownload = async(
+  input: AudioCacheKeyV1 & { targetPath: string },
+): Promise<boolean> => {
+  return rendererInvoke<AudioCacheKeyV1 & { targetPath: string }, boolean>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_archive_copy,
+    input,
+  )
+}
+
+export const onAudioCacheEntryCompleted = (
+  listener: LX.IpcRendererEventListenerParams<AudioCacheCompletedEventV1>,
+): RemoveListener => {
+  rendererOn(AUDIO_CACHE_COMPLETED_EVENT, listener)
+  return () => {
+    rendererOff(AUDIO_CACHE_COMPLETED_EVENT, listener)
+  }
 }
 
 export const testWebDAV = async(config: LX.Music.WebDAVConfig) => {

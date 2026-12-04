@@ -1,103 +1,59 @@
 <template lang="pug">
-dt#other {{ $t('setting__other') }}
-dd
-  div
-    .gap-top
-      base-checkbox(id="setting_transparent_window" :model-value="appSetting['common.transparentWindow']" :label="$t('setting__other_transparent_window')" @update:model-value="updateSetting({'common.transparentWindow': $event})")
-      svg-icon(class="help-icon" name="help-circle-outline" :aria-label="$t('setting__other_transparent_window_tip')")
-
-dd
-  h3#other_tray_theme {{ $t('setting__other_tray_theme') }}
-  div
-    base-checkbox.gap-left(
-      v-for="item in trayThemeList" :id="'setting_tray_theme_' + item.id" :key="item.id" :model-value="appSetting['tray.themeId']" name="setting_tray_theme"
-      need :label="item.label" :value="item.id" @update:model-value="updateSetting({'tray.themeId': $event})")
-
-dd
-  h3#other_resource_cache
-    | {{ $t('setting__other_resource_cache') }}
-    svg-icon(class="help-icon" name="help-circle-outline" :aria-label="$t('setting__other_resource_cache_tip')")
-  div
-    .p
-      | {{ $t('setting__other_resource_cache_label') }}
+dt#storage {{ $t('setting__storage') }}
+SettingGroup(:title="$t('setting__other_resource_cache')" title-id="other_resource_cache")
+  SettingRow(:label="$t('setting__other_resource_cache_label')" :description="$t('setting__other_resource_cache_tip')")
+    template(#control)
       span.auto-hidden {{ cacheSize }}
-    .p
       base-btn.btn(min :disabled="isDisabledResourceCacheClear" @click="clearResourceCache") {{ $t('setting__other_resource_cache_clear_btn') }}
-
-dd
-  h3#other_other_source {{ $t('setting__other_other_cache') }}
-  div
-    .p
-      | {{ $t('setting__other_other_source_label') }}
+SettingGroup(:title="$t('setting__other_other_cache')" title-id="other_other_source")
+  SettingRow(:label="$t('setting__other_other_source_label')")
+    template(#control)
       span.auto-hidden {{ otherSourceCount }}
-    .p
-      | {{ $t('setting__other_music_url_label') }}
-      span.auto-hidden {{ musicUrlCount }}
-    .p
-      | {{ $t('setting__other_lyric_raw_label') }}
-      span.auto-hidden {{ lyricRawCount }}
-    .p
       base-btn.btn(min :disabled="isDisabledOtherSourceCacheClear" @click="handleClearOtherSourceCache") {{ $t('setting__other_other_source_clear_btn') }}
+  SettingRow(:label="$t('setting__other_music_url_label')")
+    template(#control)
+      span.auto-hidden {{ musicUrlCount }}
       base-btn.btn(min :disabled="isDisabledMusicUrlCacheClear" @click="handleClearMusicUrlCache") {{ $t('setting__other_music_url_clear_btn') }}
+  SettingRow(:label="$t('setting__other_lyric_raw_label')")
+    template(#control)
+      span.auto-hidden {{ lyricRawCount }}
       base-btn.btn(min :disabled="isDisabledLyricRawCacheClear" @click="handleClearLyricRawCache") {{ $t('setting__other_lyric_raw_clear_btn') }}
-
-dd
-  h3#other_lyric_edited {{ $t('setting__other_dislike_list') }}
-  div
-    .p
-      | {{ $t('setting__other_dislike_list_label') }}
-      span.auto-hidden {{ dislikeRuleCount }}
-    .p
-      base-btn.btn(min @click="isShowDislikeList = true") {{ $t('setting__other_dislike_list_show_btn') }}
-  DislikeListModal(v-model="isShowDislikeList")
-
-dd
-  h3#other_lyric_edited {{ $t('setting__other_lyric_edited_cache') }}
-  div
-    .p
-      | {{ $t('setting__other_lyric_edited_label') }}
-      span.auto-hidden {{ lyricEditedCount }}
-    .p
-      base-btn.btn(min :disabled="isDisabledLyricEditedCacheClear" @click="handleClearLyricEditedCache") {{ $t('setting__other_lyric_edited_clear_btn') }}
-
-SettingOdc
+SettingGroup(:title="$t('setting__other_audio_cache')" title-id="other_audio_cache")
+  SettingRow(v-if="audioCacheDir" :label="$t('setting__play_audio_cache_dir_label')")
+    span.setting-path.hover(:title="audioCacheDir" :aria-label="$t('setting__play_audio_cache_dir_open_label')" @click="openDirInExplorer(audioCacheDir)") {{ audioCacheDir }}
+  SettingRow(:label="$t('setting__other_audio_cache_size_label')" :description="$t('setting__other_audio_cache_tip')")
+    template(#control)
+      span.auto-hidden {{ audioCacheSize }}
+  SettingRow(:label="$t('setting__other_audio_cache_count_label')")
+    template(#control)
+      span.auto-hidden {{ audioCacheCompleteCount }} / {{ audioCachePartialCount }}
+      base-btn.btn(min :disabled="isDisabledAudioCacheClear" @click="handleClearAudioCache") {{ $t('setting__other_audio_cache_clear_btn') }}
 </template>
 
 <script>
-import { ref, computed } from '@common/utils/vueTools'
+import { ref } from '@common/utils/vueTools'
 import {
   clearCache, getCacheSize,
   getOtherSourceCount, clearOtherSource,
   getMusicUrlCount, clearMusicUrl,
   getLyricRawCount, clearLyricRaw,
-  getLyricEditedCount, clearLyricEdited,
+  getAudioCacheStats, clearAudioCache,
+  openDirInExplorer,
 } from '@renderer/utils/ipc'
 import { sizeFormate } from '@common/utils/common'
 import { dialog } from '@renderer/plugins/Dialog'
 import { useI18n } from '@renderer/plugins/i18n'
-import { appSetting, updateSetting } from '@renderer/store/setting'
-import { dislikeRuleCount } from '@renderer/store/dislikeList'
-import DislikeListModal from './DislikeListModal.vue'
-import SettingOdc from './SettingOdc.vue'
-import { TRAY_AUTO_ID } from '@common/constants'
+import SettingGroup from './common/SettingGroup.vue'
+import SettingRow from './common/SettingRow.vue'
 
 export default {
-  name: 'SettingOther',
+  name: 'SettingStorage',
   components: {
-    DislikeListModal,
-    SettingOdc,
+    SettingGroup,
+    SettingRow,
   },
   setup() {
     const t = useI18n()
-
-    const trayThemeList = computed(() => {
-      return [
-        { id: 0, name: 'native', label: t('setting__other_tray_theme_native') },
-        { id: 2, name: 'black', label: t('setting__other_tray_theme_black') },
-        { id: 1, name: 'origin', label: t('setting__other_tray_theme_origin') },
-        { id: TRAY_AUTO_ID, name: 'auto', label: t('setting__other_tray_theme_auto') },
-      ]
-    })
 
     const cacheSize = ref('0 B')
     const isDisabledResourceCacheClear = ref(false)
@@ -154,8 +110,6 @@ export default {
     }
     refreshMusicUrlCount()
 
-    const isShowDislikeList = ref(false)
-
     const lyricRawCount = ref(0)
     const isDisabledLyricRawCacheClear = ref(false)
     const refreshLyricRawCount = () => {
@@ -173,31 +127,34 @@ export default {
     refreshLyricRawCount()
 
 
-    const lyricEditedCount = ref(0)
-    const isDisabledLyricEditedCacheClear = ref(false)
-    const refreshLyricEditedCount = () => {
-      void getLyricEditedCount().then(count => {
-        lyricEditedCount.value = count
+    const audioCacheDir = ref('')
+    const audioCacheSize = ref('0 B')
+    const audioCacheCompleteCount = ref(0)
+    const audioCachePartialCount = ref(0)
+    const isDisabledAudioCacheClear = ref(false)
+    const refreshAudioCacheStats = () => {
+      void getAudioCacheStats().then(stats => {
+        audioCacheDir.value = stats?.cacheDir ?? ''
+        audioCacheSize.value = sizeFormate(stats?.storedBytes ?? 0)
+        audioCacheCompleteCount.value = stats?.completeCount ?? 0
+        audioCachePartialCount.value = stats?.partialCount ?? 0
       })
     }
-    const handleClearLyricEditedCache = async() => {
+    const handleClearAudioCache = async() => {
       if (!await dialog.confirm({
-        message: t('setting__other_lyric_edited_clear_tip_confirm'),
+        message: t('setting__other_audio_cache_clear_tip_confirm'),
         cancelButtonText: t('cancel_button_text'),
         confirmButtonText: t('setting__other_resource_cache_confirm'),
       })) return
-      isDisabledLyricEditedCacheClear.value = true
-      void clearLyricEdited().then(() => {
-        refreshLyricEditedCount()
-        isDisabledLyricEditedCacheClear.value = false
+      isDisabledAudioCacheClear.value = true
+      void clearAudioCache().then(() => {
+        refreshAudioCacheStats()
+        isDisabledAudioCacheClear.value = false
       })
     }
-    refreshLyricEditedCount()
+    refreshAudioCacheStats()
 
     return {
-      appSetting,
-      updateSetting,
-      trayThemeList,
       cacheSize,
       isDisabledResourceCacheClear,
       clearResourceCache,
@@ -210,17 +167,17 @@ export default {
       isDisabledMusicUrlCacheClear,
       handleClearMusicUrlCache,
 
-      dislikeRuleCount,
-      isShowDislikeList,
-
       lyricRawCount,
       isDisabledLyricRawCacheClear,
       handleClearLyricRawCache,
 
-      lyricEditedCount,
-      isDisabledLyricEditedCacheClear,
-      handleClearLyricEditedCache,
-
+      audioCacheDir,
+      audioCacheSize,
+      audioCacheCompleteCount,
+      audioCachePartialCount,
+      isDisabledAudioCacheClear,
+      handleClearAudioCache,
+      openDirInExplorer,
     }
   },
 }

@@ -120,7 +120,7 @@ const assertLiteralDurableRows = snapshot => {
 }
 
 describe('fixture-only Phase 4 durability acceptance', () => {
-  it('preserves a corrupt installed cache as unavailable, serves durable rows, and replaces only cache on explicit reset', async() => {
+  it('preserves a corrupt installed cache aside, recreates it, keeps durable rows, and replaces only cache on explicit reset', async() => {
     const fixture = createPhase4DurableFixture({ layout: 'installed' })
     fixtures.push(fixture)
     seedDurableFiles(fixture)
@@ -141,8 +141,11 @@ describe('fixture-only Phase 4 durability acceptance', () => {
     const before = snapshotDurableFixture(fixture, dbService.getAppDB())
     assertLiteralDurableRows(before)
 
-    assert.deepEqual(await phase4.initializePhase4(), { schemaVersion: 6, typedOwnershipVerified: false })
-    assert.deepEqual(fs.readFileSync(fixture.cachePath), corruptBytes)
+    assert.deepEqual(await phase4.initializePhase4(), { schemaVersion: 7, typedOwnershipVerified: true })
+    const preserved = fs.readdirSync(fixture.cacheRoot).filter(name => name.startsWith('.cache.db.corrupt-'))
+    assert.equal(preserved.length, 1)
+    assert.deepEqual(fs.readFileSync(path.join(fixture.cacheRoot, preserved[0])), corruptBytes)
+    assert.notDeepEqual(fs.readFileSync(fixture.cachePath), corruptBytes)
     assert.deepEqual(editedLyrics.getEditedLyric('phase4-track'), {
       lyric: '[00:00.00]Playlist edited',
       tlyric: '[00:00.00]Translated',

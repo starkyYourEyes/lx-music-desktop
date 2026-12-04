@@ -38,6 +38,36 @@ const replaceSqliteLib = async(electronNodeAbi, arch) => {
   await fsPromises.copyFile(filePath, targetPath)
 }
 
+// bufferutil / utf-8-validate ship N-API prebuilds for every platform, so the
+// matching prebuild is copied over the host build output instead of cross-compiling.
+// Each entry maps the package name to its prebuild filename and the filename that
+// node-gyp-build expects under build/Release (they differ for utf-8-validate).
+const napiPrebuildTargets = {
+  bufferutil: { prebuild: 'bufferutil.node', release: 'bufferutil.node' },
+  'utf-8-validate': { prebuild: 'utf-8-validate.node', release: 'validation.node' },
+}
+
+const replaceNapiPrebuilds = async(platform, arch) => {
+  if (platform !== 'linux') return
+  const targetArch = arch == Arch.x64 ? 'x64' : arch == Arch.arm64 ? 'arm64' : null
+  if (targetArch == null || targetArch !== 'x64') {
+    console.log(`skip napi prebuild replacement for ${platform}-${Arch[arch]}`)
+    return
+  }
+  for (const [packageName, { prebuild, release }] of Object.entries(napiPrebuildTargets)) {
+    const packageDir = path.join(__dirname, '../node_modules', packageName)
+    const sourcePath = path.join(packageDir, 'prebuilds', `${platform}-${targetArch}`, prebuild)
+    if (!fs.existsSync(sourcePath)) {
+      console.log(`missing napi prebuild: ${sourcePath}`)
+      continue
+    }
+    console.log(`replace napi prebuild... ${packageName}`)
+    const targetPath = path.join(packageDir, 'build/Release', release)
+    await fsPromises.mkdir(path.dirname(targetPath), { recursive: true })
+    await fsPromises.copyFile(sourcePath, targetPath)
+  }
+}
+
 const replaceQrcDecodeLib = async(electronNodeAbi, platform, arch) => {
   console.log('replace qrc_decode lib...', platform, electronNodeAbi, qrc_decode_fileNameMap[platform][arch])
   const filePath = path.join(__dirname, `./lib/qrc_decode_electron-v${electronNodeAbi}-${qrc_decode_fileNameMap[platform][arch]}.node`)
@@ -55,6 +85,7 @@ module.exports = async(context) => {
   const nodeAbi = await import('node-abi')
   const electronNodeAbi = nodeAbi.getAbi(electronVersion, 'electron')
   await replaceQrcDecodeLib(electronNodeAbi, electronPlatformName, arch)
+  await replaceNapiPrebuilds(electronPlatformName, arch)
   if (electronPlatformName !== 'linux' || process.env.FORCE) return
   const bindingFilePath = path.join(__dirname, '../node_modules/better-sqlite3/binding.gyp')
   const bindingBakFilePath = path.join(__dirname, '../node_modules/better-sqlite3/binding.gyp.bak')

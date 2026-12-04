@@ -1,8 +1,9 @@
 import type Database from 'better-sqlite3'
-import type {
-  CachePruneInputV1,
-  CachePruneReportV1,
-  CachePruneResultV1,
+import {
+  MUSIC_URL_FALLBACK_TTL_MS,
+  type CachePruneInputV1,
+  type CachePruneReportV1,
+  type CachePruneResultV1,
 } from '../../../../../common/storage/cache'
 import {
   runCacheImmediate,
@@ -11,7 +12,7 @@ import {
 } from '../../cacheDb'
 
 export const CACHE_POLICY = {
-  musicUrls: { fallbackTtlMs: 15 * 60 * 1000, maxEntries: 5_000 },
+  musicUrls: { fallbackTtlMs: MUSIC_URL_FALLBACK_TTL_MS, maxEntries: 5_000 },
   rawLyrics: {
     maxBytes: 100 * 1024 * 1024,
     maxTracks: 20_000,
@@ -86,51 +87,63 @@ const safeCount = (value: unknown): number => {
   return value as number
 }
 
-const validateGroupAccounting = (
+/**
+ * Drops owner groups whose byte accounting disagrees with their rows (or whose rows disagree with
+ * their own text). Cache data is disposable, so a corrupt group is removed instead of failing the
+ * whole prune and leaving the cache unavailable. Child rows cascade.
+ */
+const repairGroupAccounting = (
   db: Database.Database,
   utf8ByteLength?: (value: string) => number,
 ): void => {
-  const invalidRaw = db.prepare(`
-    SELECT count(*) AS count FROM raw_lyric_groups AS owner
-    WHERE owner.byte_size != (
+  db.prepare(`
+    DELETE FROM raw_lyric_groups
+    WHERE byte_size != (
       SELECT coalesce(sum(row.byte_size), 0) FROM raw_lyrics AS row
-      WHERE row.provider = owner.provider AND row.source_track_id = owner.source_track_id
+      WHERE row.provider = raw_lyric_groups.provider AND row.source_track_id = raw_lyric_groups.source_track_id
     )
-  `).get() as { count: unknown }
-  const invalidOther = db.prepare(`
-    SELECT count(*) AS count FROM other_source_groups AS owner
-    WHERE owner.byte_size != (
+  `).run()
+  db.prepare(`
+    DELETE FROM other_source_groups
+    WHERE byte_size != (
       SELECT coalesce(sum(row.byte_size), 0) FROM other_sources AS row
-      WHERE row.original_provider = owner.original_provider
-        AND row.original_track_id = owner.original_track_id
+      WHERE row.original_provider = other_source_groups.original_provider
+        AND row.original_track_id = other_source_groups.original_track_id
     )
-  `).get() as { count: unknown }
-  if (safeCount(invalidRaw.count) != 0 || safeCount(invalidOther.count) != 0) {
-    throw new Error('cache_policy_accounting_invalid')
-  }
+  `).run()
   if (utf8ByteLength != null) {
-    const rawRows = db.prepare('SELECT text, byte_size AS byteSize FROM raw_lyrics').all() as Array<{
-      text: unknown
-      byteSize: unknown
-    }>
-    const otherRows = db.prepare('SELECT candidate_json AS json, byte_size AS byteSize FROM other_sources').all() as Array<{
-      json: unknown
-      byteSize: unknown
-    }>
-    if (rawRows.some(row => typeof row.text != 'string' || safeCount(row.byteSize) != utf8ByteLength(row.text)) ||
-      otherRows.some(row => typeof row.json != 'string' || safeCount(row.byteSize) != utf8ByteLength(row.json))) {
-      throw new Error('cache_policy_accounting_invalid')
-    }
+    const rawRows = db.prepare(`
+      SELECT provider, source_track_id AS trackId, text, byte_size AS byteSize FROM raw_lyrics
+    `).all() as Array<{ provider: string, trackId: string, text: unknown, byteSize: unknown }>
+    const otherRows = db.prepare(`
+      SELECT original_provider AS provider, original_track_id AS trackId, candidate_json AS text, byte_size AS byteSize
+      FROM other_sources
+    `).all() as Array<{ provider: string, trackId: string, text: unknown, byteSize: unknown }>
+    const isInvalid = (row: { text: unknown, byteSize: unknown }) =>
+      typeof row.text != 'string' || row.byteSize !== utf8ByteLength(row.text)
+    const removeRaw = db.prepare('DELETE FROM raw_lyric_groups WHERE provider = ? AND source_track_id = ?')
+    const removeOther = db.prepare('DELETE FROM other_source_groups WHERE original_provider = ? AND original_track_id = ?')
+    for (const row of rawRows) if (isInvalid(row)) removeRaw.run(row.provider, row.trackId)
+    for (const row of otherRows) if (isInvalid(row)) removeOther.run(row.provider, row.trackId)
     return
   }
-  const invalidRows = db.prepare(`
-    SELECT
-      (SELECT count(*) FROM raw_lyrics
-        WHERE byte_size != length(CAST(text AS BLOB))) +
-      (SELECT count(*) FROM other_sources
-        WHERE byte_size != length(CAST(candidate_json AS BLOB))) AS count
-  `).get() as { count: unknown }
-  if (safeCount(invalidRows.count) != 0) throw new Error('cache_policy_accounting_invalid')
+  db.prepare(`
+    DELETE FROM raw_lyric_groups
+    WHERE EXISTS (
+      SELECT 1 FROM raw_lyrics AS row
+      WHERE row.provider = raw_lyric_groups.provider AND row.source_track_id = raw_lyric_groups.source_track_id
+        AND row.byte_size != length(CAST(row.text AS BLOB))
+    )
+  `).run()
+  db.prepare(`
+    DELETE FROM other_source_groups
+    WHERE EXISTS (
+      SELECT 1 FROM other_sources AS row
+      WHERE row.original_provider = other_source_groups.original_provider
+        AND row.original_track_id = other_source_groups.original_track_id
+        AND row.byte_size != length(CAST(row.candidate_json AS BLOB))
+    )
+  `).run()
 }
 
 const counts = (db: Database.Database): Counts => {
@@ -278,7 +291,7 @@ const runBatch = (
   validateAccounting: boolean,
   utf8ByteLength?: (value: string) => number,
 ): BatchResult => {
-  if (validateAccounting) validateGroupAccounting(db, utf8ByteLength)
+  if (validateAccounting) repairGroupAccounting(db, utf8ByteLength)
   const before = counts(db)
   let remaining = input.batchSize
   let musicExpired: UrlRow[] = []

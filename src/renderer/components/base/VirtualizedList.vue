@@ -80,7 +80,7 @@ const handleScroll = (element, to, duration = 300, callback = () => {}, onCancel
     }
     if (currentTime < duration) {
       if (cancel) {
-        cancelCallback()
+        cancelCallback?.()
         onCancel()
         return
       }

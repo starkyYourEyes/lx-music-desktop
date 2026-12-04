@@ -51,6 +51,7 @@ export default () => {
     )
     if (
       normalized['common.apiFallbackMode'] == appSetting['common.apiFallbackMode'] &&
+      JSON.stringify(normalized['common.apiSourceByPlatform']) == JSON.stringify(appSetting['common.apiSourceByPlatform']) &&
       normalized['common.apiFallbackSources'].join('\u0000') == appSetting['common.apiFallbackSources'].join('\u0000')
     ) return
     updateSetting(normalized)
@@ -60,6 +61,7 @@ export default () => {
     () => [
       userApi.listLoaded,
       appSetting['common.apiSource'],
+      JSON.stringify(appSetting['common.apiSourceByPlatform']),
       appSetting['common.apiFallbackMode'],
       appSetting['common.apiFallbackSources'].join('\u0000'),
       userApi.list.map(({ id }) => id).join('\u0000'),

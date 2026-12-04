@@ -65,6 +65,7 @@ const getSettingsToc = () => {
       nextTick: callback => callback(),
       ref: value => ({ value }),
       watch() {},
+      onBeforeUnmount() {},
     },
     '@renderer/plugins/i18n': { useI18n: () => key => key },
     '@common/utils/vueRouter': { useRoute: () => ({ query: {} }), useRouter: () => ({}), onBeforeRouteLeave() {}, onBeforeRouteUpdate() {} },
@@ -86,8 +87,8 @@ const getSettingCardRoots = html => html
   })
   .filter(tagName => tagName == 'dd' || tagName.startsWith('Setting'))
 
-const loadSettingBasic = (settingStore = {}) => loadVueComponent(
-  'src/renderer/views/Setting/components/SettingBasic.vue',
+const loadSettingAppearance = (settingStore = {}) => loadVueComponent(
+  'src/renderer/views/Setting/components/SettingAppearance.vue',
   {
     '@common/utils/vueTools': vue,
     '@common/utils/playBarLayout': loadTsModule(path.join(root, 'src/common/utils/playBarLayout.ts')),
@@ -130,24 +131,58 @@ const loadSettingBasic = (settingStore = {}) => loadVueComponent(
   },
 )
 
-test('search controls are the final visible card in Basic settings, not a top-level page', () => {
+const loadSettingList = (settingStore = {}) => loadVueComponent(
+  'src/renderer/views/Setting/components/SettingList.vue',
+  {
+    '@common/utils/vueTools': vue,
+    '@renderer/plugins/i18n': { useI18n: () => key => key },
+    '@renderer/store/dislikeList': { dislikeRuleCount: { value: 0 } },
+    '@renderer/store/setting': { appSetting: {}, updateSetting() {}, ...settingStore },
+  },
+)
+
+test('List settings can change a remembered playback choice and restore confirmation', () => {
+  const appSetting = vue.reactive({ 'list.isShowPlayListConfirm': false, 'list.isClickPlayList': true })
+  const updates = []
+  const component = loadSettingList({
+    appSetting,
+    updateSetting: patch => { updates.push(patch); Object.assign(appSetting, patch) },
+  })
+  const settings = component.setup()
+  assert.equal(settings.doubleClickAction.value, 'switch')
+  settings.updateDoubleClickAction('single')
+  assert.equal(settings.doubleClickAction.value, 'single')
+  assert.deepEqual(updates.at(-1), { 'list.isShowPlayListConfirm': false, 'list.isClickPlayList': false })
+  settings.updateDoubleClickAction('ask')
+  assert.equal(settings.doubleClickAction.value, 'ask')
+  assert.equal(appSetting['list.isShowPlayListConfirm'], true)
+  settings.updateDoubleClickAction('switch')
+  assert.equal(settings.doubleClickAction.value, 'switch')
+  assert.deepEqual(updates.at(-1), { 'list.isShowPlayListConfirm': false, 'list.isClickPlayList': true })
+
+  const html = renderPugTemplate('src/renderer/views/Setting/components/SettingList.vue')
+  assert.match(html, /:model-value="doubleClickAction"/)
+  assert.match(html, /@update:model-value="updateDoubleClickAction"/)
+})
+
+test('search controls live on the Lists & Search page, not a top-level page', () => {
   const toc = getSettingsToc()
   assert.equal(toc.some(item => item.id == 'SettingSearch'), false)
 
   const searchHtml = renderPugTemplate('src/renderer/views/Setting/components/SettingSearch.vue')
-  assert.match(searchHtml, /^\s*<dd>\s*<h3 id="search">/)
+  assert.match(searchHtml, /^\s*<SettingGroup\b[^>]*title-id="search"/)
 
-  const basicHtml = renderPugTemplate('src/renderer/views/Setting/components/SettingBasic.vue')
-  assert.equal(Object.hasOwn(loadSettingBasic().components, 'SettingSearch'), true)
-  assert(
-    positionOf(basicHtml, '<SettingSearch>') > positionOf(basicHtml, 'id="basic_playbar_progress_style"'),
-    'Search controls must follow the last existing Basic settings card',
-  )
-  assert.equal(getSettingCardRoots(basicHtml).at(-1), 'SettingSearch')
+  const listHtml = renderPugTemplate('src/renderer/views/Setting/components/SettingList.vue')
+  assert.equal(Object.hasOwn(loadSettingList().components, 'SettingSearch'), true)
+  assert(getSettingCardRoots(listHtml).includes('SettingSearch'))
+
+  const appearanceHtml = renderPugTemplate('src/renderer/views/Setting/components/SettingAppearance.vue')
+  assert.equal(Object.hasOwn(loadSettingAppearance().components, 'SettingSearch'), false)
+  assert.equal(getSettingCardRoots(appearanceHtml).includes('SettingSearch'), false)
 })
 
-test('Basic settings exposes a bounded localized play bar height control', () => {
-  const html = renderPugTemplate('src/renderer/views/Setting/components/SettingBasic.vue')
+test('Appearance settings exposes a bounded localized play bar height control', () => {
+  const html = renderPugTemplate('src/renderer/views/Setting/components/SettingAppearance.vue')
   assert.match(html, /id="basic_playbar_height"/)
   assert.match(html, /type="range"/)
   assert.match(html, /step="1"/)
@@ -158,7 +193,7 @@ test('Basic settings exposes a bounded localized play bar height control', () =>
   assert.equal((html.match(/aria-labelledby="basic_playbar_height"/g) ?? []).length, 2)
 
   const updates = []
-  const component = loadSettingBasic({ updateSetting: setting => updates.push(setting) })
+  const component = loadSettingAppearance({ updateSetting: setting => updates.push(setting) })
   const { handlePlayBarHeightChange, playBarHeightInput } = component.setup()
   assert.equal(playBarHeightInput.value, 74)
   handlePlayBarHeightChange('80')
@@ -187,9 +222,9 @@ test('Basic settings exposes a bounded localized play bar height control', () =>
   }
 })
 
-test('Basic settings applies a pending background transparency only after confirmation', () => {
-  const html = renderPugTemplate('src/renderer/views/Setting/components/SettingBasic.vue')
-  const source = fs.readFileSync(path.join(root, 'src/renderer/views/Setting/components/SettingBasic.vue'), 'utf8')
+test('Appearance settings applies a pending background transparency only after confirmation', () => {
+  const html = renderPugTemplate('src/renderer/views/Setting/components/SettingAppearance.vue')
+  const source = fs.readFileSync(path.join(root, 'src/renderer/views/Setting/components/SettingAppearance.vue'), 'utf8')
   assert.match(html, /id="basic_background_transparency"/)
   assert.match(source, /common\.backgroundTransparency/)
   assert.match(html, /BACKGROUND_TRANSPARENCY_MIN/)
@@ -211,7 +246,7 @@ test('Basic settings applies a pending background transparency only after confir
     'theme.darkId': 'black',
   })
   const calls = []
-  const component = loadSettingBasic({
+  const component = loadSettingAppearance({
     appSetting: appliedSetting,
     mergeSetting: setting => {
       calls.push(['merge', setting])
@@ -258,14 +293,17 @@ test('Basic settings applies a pending background transparency only after confir
   }
 })
 
-test('Basic settings exposes persistent sidebar navigation preferences', () => {
-  const html = renderPugTemplate('src/renderer/views/Setting/components/SettingBasic.vue')
+test('Appearance settings exposes persistent sidebar navigation preferences', () => {
+  const html = renderPugTemplate('src/renderer/views/Setting/components/SettingAppearance.vue')
   assert.match(html, /id="basic_sidebar"/)
   assert.match(html, /id="setting_basic_sidebar_show_scrollbar"/)
   assert.match(html, /common\.isShowSidebarScrollbar/)
   assert.match(html, /common\.sidebarSettingLocation/)
-  assert.match(html, /value="bottom"/)
-  assert.match(html, /value="accountMenu"/)
+  assert.match(html, /options="sidebarSettingLocationOptions"/)
+  const source = fs.readFileSync(path.join(root, 'src/renderer/views/Setting/components/SettingAppearance.vue'), 'utf8')
+  assert.match(source, /value: 'bottom'/)
+  assert.match(source, /value: 'accountMenu'/)
+  assert.match(html, /name="setting_basic_sidebar_setting_location"/)
 
   const defaults = loadTsModule(path.join(root, 'src/common/defaultSetting.ts'), {
     './performance/featurePolicy': loadTsModule(path.join(__dirname, '../src/common/performance/featurePolicy.ts')),
@@ -295,24 +333,27 @@ test('Basic settings exposes persistent sidebar navigation preferences', () => {
   }
 })
 
-const loadSettingOther = () => loadVueComponent(
-  'src/renderer/views/Setting/components/SettingOther.vue',
+const loadSettingStorage = () => loadVueComponent(
+  'src/renderer/views/Setting/components/SettingStorage.vue',
   {
     '@common/utils/vueTools': {
       computed: createComputed,
       ref: value => ({ value }),
     },
     '@renderer/utils/ipc': {
+      clearAudioCache: async() => {},
       clearCache() {},
       clearLyricEdited() {},
       clearLyricRaw() {},
       clearMusicUrl() {},
       clearOtherSource() {},
+      getAudioCacheStats: async() => ({ completeCount: 0, partialCount: 0, storedBytes: 0, maxBytes: 2048 * 1024 * 1024 }),
       getCacheSize: async() => 0,
       getLyricEditedCount: async() => 0,
       getLyricRawCount: async() => 0,
       getMusicUrlCount: async() => 0,
       getOtherSourceCount: async() => 0,
+      openDirInExplorer() {},
       getWebDAVCredentialStatus: async() => ({ configured: false, usernameHint: null, persistence: 'missing' }),
       removeWebDAVCredentials: async() => {},
       setWebDAVCredentials: async() => {},
@@ -321,30 +362,23 @@ const loadSettingOther = () => loadVueComponent(
     '@common/utils/common': { sizeFormate: () => '0 B' },
     '@renderer/plugins/Dialog': { dialog: Object.assign(() => {}, { confirm: async() => false }) },
     '@renderer/plugins/i18n': { useI18n: () => key => key },
-    '@renderer/store/setting': { appSetting: {}, updateSetting() {} },
-    '@renderer/store/dislikeList': { dislikeRuleCount: { value: 0 } },
-    '@common/constants': { TRAY_AUTO_ID: 3 },
-    '@common/projectIdentity': { PROJECT_IDENTITY: { defaultWebdavUrl: '' } },
   },
 )
 
-test('ODC controls are the final Other card and list cleanup is not exposed', () => {
+test('ODC controls are the final Lists & Search card and list cleanup is not exposed', () => {
   const toc = getSettingsToc()
   assert.equal(toc.some(item => item.id == 'SettingOdc'), false)
 
   const odcHtml = renderPugTemplate('src/renderer/views/Setting/components/SettingOdc.vue')
-  assert.match(odcHtml, /^\s*<dd>\s*<h3 id="odc">/)
+  assert.match(odcHtml, /^\s*<SettingGroup\b[^>]*title-id="odc"/)
 
-  const otherHtml = renderPugTemplate('src/renderer/views/Setting/components/SettingOther.vue')
-  const settingOther = loadSettingOther()
-  assert.equal(Object.hasOwn(settingOther.components, 'SettingOdc'), true)
-  assert(
-    positionOf(otherHtml, '<SettingOdc>') > positionOf(otherHtml, 'setting__other_lyric_edited_cache'),
-    'ODC controls must follow every remaining Other settings card',
-  )
-  assert.equal(getSettingCardRoots(otherHtml).at(-1), 'SettingOdc')
-  assert.doesNotMatch(otherHtml, /setting__other_listdata/)
-  assert.equal(Object.hasOwn(settingOther.setup(), 'handleClearListData'), false)
+  const listHtml = renderPugTemplate('src/renderer/views/Setting/components/SettingList.vue')
+  assert.equal(Object.hasOwn(loadSettingList().components, 'SettingOdc'), true)
+  assert.equal(getSettingCardRoots(listHtml).at(-1), 'SettingOdc')
+
+  const storageHtml = renderPugTemplate('src/renderer/views/Setting/components/SettingStorage.vue')
+  assert.doesNotMatch(storageHtml, /setting__other_listdata/)
+  assert.equal(Object.hasOwn(loadSettingStorage().setup(), 'handleClearListData'), false)
 })
 
 test('Local Music/WebDAV owns the connection card between folders and source settings', () => {
@@ -355,17 +389,17 @@ test('Local Music/WebDAV owns the connection card between folders and source set
   )
 
   const localMusicHtml = renderPugTemplate('src/renderer/views/Setting/components/SettingLocalMusic.vue')
-  const folderPosition = positionOf(localMusicHtml, 'id="local_music_dirs"')
+  const folderPosition = positionOf(localMusicHtml, 'title-id="local_music_dirs"')
   const connectionPosition = positionOf(localMusicHtml, '<SettingWebDAV>')
-  const sourcePosition = positionOf(localMusicHtml, 'id="local_music_webdav"')
+  const sourcePosition = positionOf(localMusicHtml, 'title-id="local_music_webdav"')
   assert(folderPosition < connectionPosition && connectionPosition < sourcePosition)
 
   const webDAVHtml = renderPugTemplate('src/renderer/views/Setting/components/SettingWebDAV.vue')
-  assert.match(webDAVHtml, /^\s*<dd>\s*<h3 id="local_music_webdav_connection">WebDAV 音乐<\/h3>/)
+  assert.match(webDAVHtml, /^\s*<SettingGroup\b[^>]*title="WebDAV 音乐"[^>]*title-id="local_music_webdav_connection"/)
   assert.match(webDAVHtml, /id="setting_webdav_auto_refresh"/)
 
-  const otherHtml = renderPugTemplate('src/renderer/views/Setting/components/SettingOther.vue')
-  assert.doesNotMatch(otherHtml, /other_webdav|setting_webdav_auto_refresh/)
+  const storageHtml = renderPugTemplate('src/renderer/views/Setting/components/SettingStorage.vue')
+  assert.doesNotMatch(storageHtml, /other_webdav|setting_webdav_auto_refresh/)
 
   const locales = [
     ['zh-cn.json', '本地音乐/WebDAV'],
@@ -393,4 +427,64 @@ test('Listening Time renders seven horizontal duration rows and a scrollable pla
   assert.doesNotMatch(template, /song\.time/)
   assert.match(styles, /\.songList\s*\{[^}]*height:\s*420px;/s)
   assert.match(styles, /\.songList\s*\{[^}]*overflow-y:\s*auto;/s)
+})
+
+test('Play and Storage settings expose audio cache controls with localized strings in all locales', () => {
+  const playHtml = renderPugTemplate('src/renderer/views/Setting/components/SettingPlay.vue')
+  assert.match(playHtml, /id="play_audio_cache"/)
+  assert.match(playHtml, /id="setting_player_audio_cache_enable"/)
+  assert.match(playHtml, /player\.audioCache\.enable/)
+  assert.match(playHtml, /id="setting_player_audio_cache_only_my_lists"/)
+  assert.match(playHtml, /player\.audioCache\.onlyMyLists/)
+  assert(
+    positionOf(playHtml, 'id="setting_player_audio_cache_enable"') <
+      positionOf(playHtml, 'id="setting_player_audio_cache_only_my_lists"'),
+    'Only-my-lists option must follow the audio cache switch',
+  )
+  assert.match(playHtml, /player\.audioCache\.dir/)
+  assert.match(playHtml, /handleChangeAudioCacheDir/)
+  assert.match(playHtml, /handleResetAudioCacheDir/)
+  assert.match(playHtml, /player\.audioCache\.maxSizeMb/)
+  assert.match(playHtml, /id="setting_player_audio_cache_auto_archive"/)
+  assert.match(playHtml, /player\.audioCache\.autoArchiveDownload/)
+
+  const storageHtml = renderPugTemplate('src/renderer/views/Setting/components/SettingStorage.vue')
+  assert.match(storageHtml, /id="other_audio_cache"/)
+  assert.match(storageHtml, /setting__other_audio_cache_clear_btn/)
+
+  const requiredKeys = [
+    'setting__play_audio_cache',
+    'setting__play_audio_cache_enable',
+    'setting__play_audio_cache_enable_tip',
+    'setting__play_audio_cache_only_my_lists',
+    'setting__play_audio_cache_only_my_lists_tip',
+    'setting__play_audio_cache_dir_label',
+    'setting__play_audio_cache_dir_open_label',
+    'setting__play_audio_cache_dir_change_btn',
+    'setting__play_audio_cache_dir_reset_btn',
+    'setting__play_audio_cache_select_dir',
+    'setting__play_audio_cache_max_size',
+    'setting__play_audio_cache_auto_archive',
+    'setting__play_audio_cache_auto_archive_tip',
+    'setting__other_audio_cache',
+    'setting__other_audio_cache_tip',
+    'setting__other_audio_cache_size_label',
+    'setting__other_audio_cache_count_label',
+    'setting__other_audio_cache_clear_btn',
+    'setting__other_audio_cache_clear_tip_confirm',
+  ]
+  for (const file of ['zh-cn.json', 'zh-tw.json', 'en-us.json']) {
+    const messages = JSON.parse(fs.readFileSync(path.join(root, 'src/lang', file), 'utf8'))
+    for (const key of requiredKeys) {
+      assert.equal(typeof messages[key], 'string', `Missing ${key} in ${file}`)
+      assert.ok(messages[key].trim().length > 0, `Empty ${key} in ${file}`)
+    }
+  }
+})
+
+test('settings page padding reset leaves group cards alone and path style exists', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/renderer/views/Setting/index.vue'), 'utf8')
+  assert.match(source, /&:not\(\.setting-group\) > div\s*\{\s*padding:\s*0;?\s*\}/)
+  assert(!/^\s*> div\s*\{\s*padding:\s*0/m.test(source), 'unconditional dd > div padding reset must be gone')
+  assert.match(source, /\.setting-path\s*\{/)
 })

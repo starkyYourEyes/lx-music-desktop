@@ -1,15 +1,16 @@
 <template lang="pug">
-dt#network {{ $t('setting__network') }}
-dd
-  h3#network_proxy_title {{ $t('setting__network_proxy_title') }}
-  div
-    .p
-      base-checkbox(id="setting_network_proxy_enable" :model-value="appSetting['network.proxy.enable']" :label="$t('setting__is_enable')" @update:model-value="updateSetting({'network.proxy.enable': $event})")
-    .p
-      base-input(:model-value="appSetting['network.proxy.host']" :placeholder="proxy.envProxy ? proxy.envProxy.host : $t('setting__network_proxy_host')" @update:model-value="setHost")
-    .p
-      base-input(:model-value="appSetting['network.proxy.port']" :placeholder="proxy.envProxy ? proxy.envProxy.port : $t('setting__network_proxy_port')" @update:model-value="setPort")
-
+dt#network {{ $t('setting__network_and_open_api') }}
+SettingGroup(:title="$t('setting__network_proxy_title')" title-id="network_proxy_title")
+  SettingRow(:label="$t('setting__is_enable')" label-for="setting_network_proxy_enable")
+    template(#control)
+      SettingSwitch(id="setting_network_proxy_enable" :model-value="appSetting['network.proxy.enable']" @update:model-value="updateSetting({'network.proxy.enable': $event})")
+  SettingRow(:label="$t('setting__network_proxy_host')" label-id="network_proxy_host")
+    template(#control)
+      base-input(aria-labelledby="network_proxy_host" :model-value="appSetting['network.proxy.host']" :placeholder="proxy.envProxy ? proxy.envProxy.host : $t('setting__network_proxy_host')" @update:model-value="setHost")
+  SettingRow(:label="$t('setting__network_proxy_port')" label-id="network_proxy_port")
+    template(#control)
+      base-input(aria-labelledby="network_proxy_port" :model-value="appSetting['network.proxy.port']" :placeholder="proxy.envProxy ? proxy.envProxy.port : $t('setting__network_proxy_port')" @update:model-value="setPort")
+SettingOpenAPI
 </template>
 
 <script>
@@ -18,9 +19,19 @@ import { proxy } from '@renderer/store'
 import { debounce } from '@common/utils'
 
 import { appSetting, updateSetting } from '@renderer/store/setting'
+import SettingOpenAPI from './SettingOpenAPI.vue'
+import SettingGroup from './common/SettingGroup.vue'
+import SettingRow from './common/SettingRow.vue'
+import SettingSwitch from './common/SettingSwitch.vue'
 
 export default {
   name: 'SettingNetwork',
+  components: {
+    SettingOpenAPI,
+    SettingGroup,
+    SettingRow,
+    SettingSwitch,
+  },
   setup() {
     const setHost = debounce(host => {
       updateSetting({ 'network.proxy.host': host.trim() })

@@ -949,32 +949,65 @@ test('a retained cache commit is observed without delaying accepted playback', a
   assert.equal(JSON.stringify(session.persistenceFailures).includes('private details'), false)
 })
 
-test('playback cache preserves reported metadata without changing lookup order', async() => {
+test('playback cache preserves reported metadata with exact quality lookup only', async() => {
   const reads = []
   const cache = createCacheHarness({
+    now: () => 1_000,
     read: async key => {
       reads.push(key.quality)
       return key.quality == '320k'
-        ? { url: 'https://cache/320', reportedQuality: '192k' }
+        ? { url: 'https://cache/320', reportedQuality: '192k', expiresAtMs: 901_000 }
         : null
     },
   })
-  const hit = await cache.lookup(musicUrlKey(onlineMusic, 'flac'))
+  assert.equal(await cache.lookup(musicUrlKey(onlineMusic, 'flac')), null)
+  assert.deepEqual(reads, ['flac'])
+  const hit = await cache.lookup(musicUrlKey(onlineMusic, '320k'))
   assert.deepEqual(reads, ['flac', '320k'])
   assert.equal(hit.quality, '320k')
   assert.equal(hit.reportedQuality, '192k')
+  assert.equal(hit.expiresAtMs, 901_000)
 })
 
-test('accepted source candidate commits its optional reported quality', async() => {
+test('accepted source candidate commits its optional reported quality and expiry', async() => {
   const harness = createSessionHarness({
     request: async() => ({
-      url: 'https://source/value', resolvedQuality: '320k', reportedQuality: '192k',
+      url: 'https://source/value', resolvedQuality: '320k', reportedQuality: '192k', expiresAtMs: 500_000,
     }),
   })
   const candidate = await harness.nextCandidate()
   assert.equal(harness.accept(candidate.candidateId), 'accepted')
   await harness.flush()
-  assert.deepEqual(harness.cacheCommits[0], [candidate.cacheKey, candidate.url, '192k'])
+  assert.deepEqual(harness.cacheCommits[0], [{
+    key: candidate.cacheKey,
+    url: candidate.url,
+    reportedQuality: '192k',
+    origin: 'source',
+    expiresAtMs: 500_000,
+  }])
+  assert.equal(harness.cacheSaveCalls.length, 1)
+  assert.equal(harness.cacheSaveCalls[0].providerExpiresAtMs, 500_000)
+})
+
+test('accepted cache candidate does not rewrite disk or extend expiresAtMs', async() => {
+  const clock = createFakeClock(10_000)
+  const harness = createSessionHarness({
+    clock,
+    cachedValue: { url: 'https://cache/valid', reportedQuality: '320k', expiresAtMs: 50_000 },
+  })
+  const candidate = await harness.nextCandidate()
+  assert.equal(candidate.origin, 'cache')
+  assert.equal(candidate.expiresAtMs, 50_000)
+  assert.equal(harness.accept(candidate.candidateId), 'accepted')
+  await harness.flush()
+  assert.equal(harness.cacheSaveCalls.length, 0)
+  assert.deepEqual(harness.cacheCommits[0], [{
+    key: candidate.cacheKey,
+    url: 'https://cache/valid',
+    reportedQuality: '320k',
+    origin: 'cache',
+    expiresAtMs: 50_000,
+  }])
 })
 
 test('legacy cache hit carries no reported quality', async() => {
@@ -1283,4 +1316,139 @@ test('session cancellation tries no fallback and emits no visible error', async 
   assert.deepEqual(harness.sourceOrder, ['primary'])
   assert.equal(harness.visibleErrorCount, 0)
   assert.equal(harness.autoSkipCalls, 0)
+})
+
+test('exact-quality completed audio cache hit returns direct local file with zero online session creation', async() => {
+  const lookups = []
+  const harness = createMusicFacadeHarness({
+    requestedQuality: 'flac',
+    lookupAudioCacheComplete: async input => {
+      lookups.push(input)
+      if (input.quality == 'flac') return { filePath: '/cache/audio-cache/abc.flac', quality: 'flac', ext: 'flac' }
+      return null
+    },
+  })
+  const initial = await harness.createPlaybackRequest({ musicInfo: flacMusic, reason: 'initial' })
+  assert.equal(initial.kind, 'direct')
+  assert.equal(initial.resource.url, 'encoded:/cache/audio-cache/abc.flac')
+  assert.equal(initial.resource.reportedQuality, 'flac')
+  assert.equal(harness.sessionCreateCount, 0)
+
+  const preload = await harness.createPlaybackRequest({ musicInfo: flacMusic, reason: 'preload' })
+  assert.equal(preload.kind, 'direct')
+  assert.equal(preload.resource.url, 'encoded:/cache/audio-cache/abc.flac')
+  assert.equal(harness.sessionCreateCount, 0)
+  assert.equal(lookups.length, 2)
+})
+
+test('lower-quality local download or audio cache does not block online high-quality playback', async() => {
+  const harness = createMusicFacadeHarness({
+    requestedQuality: 'flac',
+    downloadList: [{
+      id: 'dl-320k',
+      isComplate: true,
+      progress: 100,
+      status: 'completed',
+      metadata: { musicInfo: flacMusic, quality: '320k', fileName: 'song.mp3', filePath: 'D:\\downloads\\song.mp3' },
+    }],
+    lookupAudioCacheComplete: async input => (
+      input.quality == '320k'
+        ? { filePath: '/cache/audio-cache/320.mp3', quality: '320k', ext: 'mp3' }
+        : null
+    ),
+  })
+  const result = await harness.createPlaybackRequest({ musicInfo: flacMusic, reason: 'initial' })
+  assert.equal(result.kind, 'session')
+  assert.equal(harness.sessionCreateCount, 1)
+})
+
+test('forceRefresh bypasses direct audio cache hit and deletes the target quality audio cache entry', async() => {
+  const deleted = []
+  const harness = createMusicFacadeHarness({
+    requestedQuality: '320k',
+    lookupAudioCacheComplete: async() => ({ filePath: '/cache/audio-cache/old.mp3', quality: '320k', ext: 'mp3' }),
+    deleteAudioCacheEntry: async input => { deleted.push(input) },
+  })
+  const result = await harness.createPlaybackRequest({ musicInfo: onlineMusic, reason: 'forceRefresh' })
+  assert.equal(result.kind, 'session')
+  assert.equal(harness.sessionCreateCount, 1)
+  assert.deepEqual(deleted, [{ provider: 'wy', sourceTrackId: 'song', quality: '320k' }])
+})
+
+test('stream-save proxy wraps candidate URL for playback while committing original upstream URL on accept', async() => {
+  const events = []
+  const session = createSessionHarness({
+    sourceIds: ['a'],
+    requestedQuality: '320k',
+    request: async() => ({ url: 'https://cdn.example.com/song.mp3?sign=ok', quality: '320k' }),
+    audioStreamCache: {
+      async registerStream(input) {
+        events.push({ kind: 'register', upstreamUrl: input.upstreamUrl, quality: input.quality })
+        return { token: 'tok-1', proxyUrl: 'http://127.0.0.1:45555/audio-cache/tok-1' }
+      },
+      async confirmStream(token) { events.push({ kind: 'confirm', token }) },
+      async abortStream(token, options) { events.push({ kind: 'abort', token, ...options }) },
+    },
+  })
+
+  const candidate = await session.nextCandidate()
+  assert.equal(candidate.url, 'http://127.0.0.1:45555/audio-cache/tok-1')
+  assert.equal(candidate.upstreamUrl, 'https://cdn.example.com/song.mp3?sign=ok')
+  assert.equal(candidate.streamCacheToken, 'tok-1')
+
+  assert.equal(session.accept(candidate.candidateId), 'accepted')
+  await session.flush()
+
+  assert.deepEqual(events, [
+    { kind: 'register', upstreamUrl: 'https://cdn.example.com/song.mp3?sign=ok', quality: '320k' },
+    { kind: 'confirm', token: 'tok-1' },
+  ])
+  assert.equal(session.cacheCommits.length, 1)
+  assert.equal(session.cacheCommits[0][0].url, 'https://cdn.example.com/song.mp3?sign=ok')
+})
+
+test('stream-save aborts with discardPartial on rejectMedia/expire and preserves partial on cancel', async() => {
+  const events = []
+  let seq = 0
+  const audioStreamCache = {
+    async registerStream() {
+      const token = `tok-${++seq}`
+      return { token, proxyUrl: `http://127.0.0.1:45555/audio-cache/${token}` }
+    },
+    async confirmStream(token) { events.push({ kind: 'confirm', token }) },
+    async abortStream(token, options) { events.push({ kind: 'abort', token, discardPartial: options?.discardPartial }) },
+  }
+
+  const s1 = createSessionHarness({
+    sourceIds: ['a', 'b'],
+    requestedQuality: '320k',
+    request: async({ apiId }) => ({ url: `https://cdn.example.com/${apiId}.mp3`, quality: '320k' }),
+    audioStreamCache,
+  })
+  const c1 = await s1.nextCandidate()
+  assert.equal(s1.rejectMedia(c1.candidateId), 'resumed')
+  const c2 = await s1.nextCandidate()
+  s1.cancel('songChanged')
+  await s1.flush()
+
+  assert.deepEqual(events, [
+    { kind: 'abort', token: c1.streamCacheToken, discardPartial: true },
+    { kind: 'abort', token: c2.streamCacheToken, discardPartial: false },
+  ])
+})
+
+test('exhausted online sources fall back to best local completed audio cache with accurate reportedQuality', async() => {
+  const session = createSessionHarness({
+    sourceIds: ['a', 'b'],
+    requestedQuality: 'flac',
+    request: async({ apiId }) => { throw playbackError('source', 'request', apiId) },
+    findOfflineFallback: async() => ({ url: 'encoded:/cache/audio-cache/best320.mp3', quality: '320k' }),
+  })
+
+  const fallback = await session.nextCandidate()
+  assert.equal(fallback.url, 'encoded:/cache/audio-cache/best320.mp3')
+  assert.equal(fallback.quality, '320k')
+  assert.equal(fallback.reportedQuality, '320k')
+  assert.equal(session.accept(fallback.candidateId), 'accepted')
+  assert.equal(session.cacheCommits.length, 0)
 })

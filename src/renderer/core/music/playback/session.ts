@@ -21,6 +21,18 @@ export type PreloadCancelReason = LX.Playback.PreloadCancelReason
 export type PlaybackResolveSession = LX.Playback.PlaybackResolveSession
 export type SourceAttemptDiagnostic = LX.Playback.SourceAttemptDiagnostic
 
+export interface AudioStreamCacheSessionBridge {
+  registerStream: (input: {
+    provider: LX.OnlineSource
+    sourceTrackId: string
+    quality: LX.Quality
+    upstreamUrl: string
+    musicInfo: LX.Music.MusicInfoOnline
+  }) => Promise<{ token: string, proxyUrl: string } | null>
+  confirmStream: (token: string) => Promise<void>
+  abortStream: (token: string, options?: { discardPartial?: boolean }) => Promise<void>
+}
+
 export interface CreatePlaybackResolveSessionOptions {
   musicInfo: LX.Music.MusicInfoOnline | LX.Music.MusicInfoLocal
   sourceIds: readonly string[]
@@ -33,6 +45,8 @@ export interface CreatePlaybackResolveSessionOptions {
   createId: () => string
   diagnostics: { record: (value: SourceAttemptDiagnostic) => void }
   reportPersistenceFailure: (value: PlaybackCachePersistenceFailure) => void
+  audioStreamCache?: AudioStreamCacheSessionBridge
+  findOfflineFallback?: () => Promise<{ url: string, quality: LX.Quality } | null>
 }
 
 export type CreatePlaybackResolveSession = (
@@ -219,6 +233,7 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
   let terminalFailure: LX.Playback.SourceError | null = null
   let released = false
   let pendingCommit: Promise<void> | null = null
+  let offlineFallbackTried = false
   const sessionController = new AbortController()
 
   options.adapter.retainSources(sourceIds, id)
@@ -278,8 +293,57 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
       },
     )
   }
+  const abortCandidateStream = (
+    candidate: PlaybackUrlCandidate | null,
+    discardPartial: boolean,
+  ) => {
+    const token = candidate?.streamCacheToken
+    if (!token || !options.audioStreamCache) return
+    void options.audioStreamCache.abortStream(token, { discardPartial }).catch(() => {})
+  }
+  const confirmCandidateStream = (candidate: PlaybackUrlCandidate) => {
+    const token = candidate.streamCacheToken
+    if (!token || !options.audioStreamCache) return
+    void options.audioStreamCache.confirmStream(token).catch(() => {})
+  }
+  const isRemoteHttpUrl = (url: string): boolean => (
+    /^https?:\/\//i.test(url) &&
+    !/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\//i.test(url)
+  )
+  const wrapCandidateWithStreamCache = async(
+    candidate: PlaybackUrlCandidate,
+    ownerMusicInfo: LX.Music.MusicInfoOnline | null,
+  ): Promise<PlaybackUrlCandidate> => {
+    if (!options.audioStreamCache || !ownerMusicInfo || !isRemoteHttpUrl(candidate.url)) {
+      return candidate
+    }
+    let registered: { token: string, proxyUrl: string } | null = null
+    try {
+      registered = await options.audioStreamCache.registerStream({
+        provider: ownerMusicInfo.source,
+        sourceTrackId: ownerMusicInfo.id,
+        quality: candidate.quality,
+        upstreamUrl: candidate.url,
+        musicInfo: ownerMusicInfo,
+      })
+    } catch {
+      return candidate
+    }
+    if (!registered) return candidate
+    if (state != 'active') {
+      void options.audioStreamCache.abortStream(registered.token, { discardPartial: false }).catch(() => {})
+      return candidate
+    }
+    return {
+      ...candidate,
+      upstreamUrl: candidate.url,
+      url: registered.proxyUrl,
+      streamCacheToken: registered.token,
+    }
+  }
   const expireActiveCandidate = (candidate: PlaybackUrlCandidate): CandidateSettlement => {
     activeCandidate = null
+    abortCandidateStream(candidate, true)
     const cacheKey = candidate.cacheKey
     if (candidate.origin == 'cache' && cacheKey) {
       observeDelete(async() => options.cache.tombstoneKey(cacheKey))
@@ -343,14 +407,19 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
       const hit = await Promise.race([lookup, timeout, cancellation.promise])
       throwIfSessionCancelled(sessionController.signal)
       if (!hit) return null
-      return makeCandidate({
+      const candidate = makeCandidate({
         origin: 'cache',
         quality: hit.quality,
         url: hit.url,
         ...(hit.reportedQuality == null ? {} : { reportedQuality: hit.reportedQuality }),
+        expiresAtMs: hit.expiresAtMs,
         cacheKey: hit.key,
         deadlineAt: options.clock.now() + SOURCE_TIMEOUT,
       })
+      return wrapCandidateWithStreamCache(
+        candidate,
+        options.musicInfo.source == 'local' ? null : options.musicInfo,
+      )
     } finally {
       if (timer) options.clock.clearTimeout(timer)
       cancellation.dispose()
@@ -462,6 +531,7 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
               quality: resolved.resolvedQuality,
               ...(resolved.reportedQuality == null ? {} : { reportedQuality: resolved.reportedQuality }),
               url: resolved.url,
+              ...(resolved.expiresAtMs == null ? {} : { expiresAtMs: resolved.expiresAtMs }),
               deadlineAt: attempt.deadlineAt,
             })
           } catch (error) {
@@ -513,18 +583,23 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
             sessionController.signal,
           )
           attempt.resolvedQuality = resolved.resolvedQuality
-          return makeCandidate({
+          const candidate = makeCandidate({
             origin: 'source',
             apiId: attempt.apiId,
             platform: musicInfo.source,
             quality: resolved.resolvedQuality,
             ...(resolved.reportedQuality == null ? {} : { reportedQuality: resolved.reportedQuality }),
             url: resolved.url,
+            ...(resolved.expiresAtMs == null ? {} : { expiresAtMs: resolved.expiresAtMs }),
             ...(authorizedKey == null
               ? {}
               : { cacheKey: { ...authorizedKey, quality: resolved.resolvedQuality } satisfies AuthorizedMusicUrlKeyV1 }),
             deadlineAt: attempt.deadlineAt,
           })
+          return wrapCandidateWithStreamCache(
+            candidate,
+            options.musicInfo.source == 'local' ? musicInfo : options.musicInfo,
+          )
         } catch (error) {
           const failure = normalizeFailure(error, attempt.apiId, musicInfo.source)
           if (failure.scope != 'candidate') throw failure
@@ -575,6 +650,27 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
         return candidate
       }
     }
+    if (!offlineFallbackTried && options.findOfflineFallback != null) {
+      offlineFallbackTried = true
+      let fallback: { url: string, quality: LX.Quality } | null = null
+      try {
+        fallback = await options.findOfflineFallback()
+      } catch {
+        fallback = null
+      }
+      if (state != 'active') throw terminalFailure ?? createSessionCancellation('stop')
+      if (fallback != null) {
+        const candidate = makeCandidate({
+          origin: 'cache',
+          quality: fallback.quality,
+          reportedQuality: fallback.quality,
+          url: fallback.url,
+          deadlineAt: options.clock.now() + SOURCE_TIMEOUT,
+        })
+        activeCandidate = candidate
+        return candidate
+      }
+    }
     const failure = createPlaybackSourceError({
       message: 'Playback resolution exhausted all configured sources',
       scope: 'session',
@@ -606,6 +702,7 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
       if (options.clock.now() >= candidate.deadlineAt) return expireActiveCandidate(candidate)
       activeCandidate = null
       finalize('accepted')
+      confirmCandidateStream(candidate)
       const accepted = createPlaybackSourceError({
         message: 'Playback candidate accepted',
         scope: 'session',
@@ -615,7 +712,13 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
       if (!candidate.cacheKey) return 'accepted'
       let committing: Promise<void>
       try {
-        committing = options.cache.commit(candidate.cacheKey, candidate.url, candidate.reportedQuality)
+        committing = options.cache.commit({
+          key: candidate.cacheKey,
+          url: candidate.upstreamUrl ?? candidate.url,
+          ...(candidate.reportedQuality == null ? {} : { reportedQuality: candidate.reportedQuality }),
+          origin: candidate.origin,
+          ...(candidate.expiresAtMs == null ? {} : { expiresAtMs: candidate.expiresAtMs }),
+        })
       } catch (error) {
         committing = Promise.reject(error)
       }
@@ -637,6 +740,7 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
       if (!candidate) return 'stale'
       if (options.clock.now() >= candidate.deadlineAt) return expireActiveCandidate(candidate)
       activeCandidate = null
+      abortCandidateStream(candidate, true)
       const cacheKey = candidate.cacheKey
       if (cacheKey) observeDelete(async() => options.cache.tombstoneKey(cacheKey))
       if (candidate.origin == 'cache') return 'resumed'
@@ -664,7 +768,9 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
     cancel(reason) {
       const failure = createSessionCancellation(reason)
       if (!finalize('cancelled', failure)) return
+      const pendingCandidate = activeCandidate
       activeCandidate = null
+      abortCandidateStream(pendingCandidate, false)
     },
   }
   return session

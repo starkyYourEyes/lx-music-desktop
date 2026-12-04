@@ -1,10 +1,15 @@
 import fs from 'node:fs'
-import { createRequire } from 'node:module'
 import { compileFunction } from 'node:vm'
 import path from 'node:path'
 
 // Load the pinned package's individual endpoints, never its main/server entry.
 declare const __non_webpack_require__: NodeRequire
+
+// webpack rewrites every `createRequire(...)` call imported from 'node:module'
+// into `undefined` (see CommonJsImportsParserPlugin), which would leave the
+// scoped require below uncallable in packaged builds. Reading the builtin module
+// off `process` keeps the real implementation intact.
+const nodeModule = process.getBuiltinModule('node:module')
 
 const endpointNames = [
   'login_qr_key', 'login_qr_create', 'login_qr_check', 'login_status', 'logout',
@@ -58,7 +63,7 @@ export const createNeteaseApiClient = (dependencies: Dependencies = {}): Netease
     const requestPath = path.join(root(), 'util', 'request.js')
     const requestDirectory = path.dirname(requestPath)
     const tokenPath = path.join(requestDirectory, 'anonymous_token')
-    const nativeRequire = createRequire(requestPath)
+    const nativeRequire = nodeModule.createRequire(requestPath)
     const scopedFs = new Proxy(fs, {
       get(target, property) {
         if (property == 'readFileSync') {
@@ -94,7 +99,14 @@ export const createNeteaseApiClient = (dependencies: Dependencies = {}): Netease
       const tracked = dependencies.trackActivity?.(name) ?? true
       if (tracked) dependencies.onActivity?.(++active)
       try {
-        return await endpoint({ ...query, cookie: normalizeCookie(query.cookie) }, send)
+        // login_qr_create reads sDeviceId from a Cookie string to build chainId;
+        // unlike HTTP endpoints, it cannot consume the normalized object.
+        const cookie = name == 'login_qr_create'
+          ? (typeof query.cookie == 'string'
+              ? query.cookie
+              : Object.entries(query.cookie ?? {}).map(([key, value]) => `${key}=${String(value)}`).join('; '))
+          : normalizeCookie(query.cookie)
+        return await endpoint({ ...query, cookie }, send)
       } finally {
         if (tracked) dependencies.onActivity?.(--active)
       }

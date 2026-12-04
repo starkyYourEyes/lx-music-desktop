@@ -1,12 +1,14 @@
 import type Database from 'better-sqlite3'
-import type {
-  MusicUrlAccountInvalidationV1,
-  MusicUrlDeleteInputV1,
-  MusicUrlGetInputV1,
-  MusicUrlInvalidationResultV1,
-  MusicUrlCacheValueV1,
-  MusicUrlPutInputV1,
-  MusicUrlSourceInvalidationV1,
+import {
+  MUSIC_URL_FALLBACK_TTL_MS,
+  MUSIC_URL_MAX_TTL_MS,
+  type MusicUrlAccountInvalidationV1,
+  type MusicUrlDeleteInputV1,
+  type MusicUrlGetInputV1,
+  type MusicUrlInvalidationResultV1,
+  type MusicUrlCacheValueV1,
+  type MusicUrlPutInputV1,
+  type MusicUrlSourceInvalidationV1,
 } from '../../../../../common/storage/cache'
 import {
   parseMusicUrlAccountInvalidation,
@@ -19,11 +21,13 @@ import {
 import { runCacheImmediate, runCacheRead, runCacheWrite, type CacheReadResult, type CacheWriteResult } from '../../cacheDb'
 import { scheduleCachePruneAfterWrite } from '../cacheLifecycle/prune'
 
-const URL_TTL_MS = 15 * 60 * 1000
-
 const expiryFor = (input: MusicUrlPutInputV1): number => {
-  if (input.providerExpiresAtMs != null) return input.providerExpiresAtMs
-  const expiry = input.nowMs + URL_TTL_MS
+  if (input.providerExpiresAtMs != null) {
+    // Provider/URL-derived expiries can be signing timestamps or far-future values; never trust beyond the cap.
+    const cap = input.nowMs + MUSIC_URL_MAX_TTL_MS
+    return Number.isSafeInteger(cap) ? Math.min(input.providerExpiresAtMs, cap) : input.providerExpiresAtMs
+  }
+  const expiry = input.nowMs + MUSIC_URL_FALLBACK_TTL_MS
   if (!Number.isSafeInteger(expiry)) {
     const error = new Error('music_url_input_invalid') as Error & { code: 'music_url_input_invalid' }
     error.code = 'music_url_input_invalid'
@@ -48,15 +52,21 @@ export const musicUrlGetSync = (db: Database.Database, input: MusicUrlGetInputV1
   if (typeof row.url != 'string' || row.url.length == 0 ||
     (row.reportedQuality != null && !isMusicUrlQuality(row.reportedQuality)) ||
     !Number.isSafeInteger(row.expiresAtMs) || row.expiresAtMs < 0) {
-    throw new Error('music_url_cache_invalid')
+    // A single malformed row is disposable cache data: drop it instead of disabling the cache.
+    db.prepare(`
+      DELETE FROM music_urls
+      WHERE provider = ? AND account_scope = ? AND source_track_id = ? AND quality = ?
+    `).run(parsed.provider, parsed.accountScope, parsed.sourceTrackId, parsed.quality)
+    return null
   }
-  if (row.expiresAtMs <= parsed.nowMs) return null
+  // A row expiring beyond the cap from now means the clock moved backwards; treat it as stale.
+  if (row.expiresAtMs <= parsed.nowMs || row.expiresAtMs - parsed.nowMs > MUSIC_URL_MAX_TTL_MS) return null
   db.prepare(`
     UPDATE music_urls
     SET last_accessed_at_ms = CASE WHEN last_accessed_at_ms > ? THEN last_accessed_at_ms ELSE ? END
     WHERE provider = ? AND account_scope = ? AND source_track_id = ? AND quality = ?
   `).run(parsed.nowMs, parsed.nowMs, parsed.provider, parsed.accountScope, parsed.sourceTrackId, parsed.quality)
-  return { url: row.url, reportedQuality: row.reportedQuality }
+  return { url: row.url, reportedQuality: row.reportedQuality, expiresAtMs: row.expiresAtMs }
 }
 
 export const musicUrlGet = async(input: MusicUrlGetInputV1): Promise<CacheReadResult<MusicUrlCacheValueV1>> => {

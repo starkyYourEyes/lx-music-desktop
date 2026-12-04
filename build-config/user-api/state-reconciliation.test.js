@@ -125,6 +125,20 @@ test('User API replacement and removal are URL invalidation no-ops', async() => 
   }
 })
 
+test('deleting a platform-only source clears its assignment while preserving other platforms', async() => {
+  const harness = createHarness()
+  try {
+    harness.appSetting['common.apiFallbackSources'] = ['a']
+    harness.appSetting['common.apiSourceByPlatform'] = { wy: 'b', tx: 'a' }
+    await harness.module.removeApi(['b'])
+    assert.deepEqual(harness.appSetting['common.apiSourceByPlatform'], { tx: 'a' })
+    assert.deepEqual(harness.configUpdates, [{ 'common.apiSourceByPlatform': { tx: 'a' } }])
+    assert.deepEqual(harness.appSetting['common.apiFallbackSources'], ['a'])
+  } finally {
+    harness.restore()
+  }
+})
+
 test('post-commit deletion config failure exposes the retained committed state', async() => {
   const configFailure = new Error('config update failed after delete commit')
   const harness = createHarness({ configFailure })

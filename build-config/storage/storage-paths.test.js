@@ -4,6 +4,7 @@ const fsp = require('node:fs/promises')
 const path = require('node:path')
 const { afterEach, describe, it } = require('node:test')
 const typescript = require('typescript')
+const loadTsModule = require('../../scripts/test-utils/load-ts-module')
 
 // eslint-disable-next-line n/no-deprecated-api
 require.extensions['.ts'] = (module, filename) => {
@@ -28,6 +29,18 @@ const createFixture = prefix => {
   const fixture = createTestStorageRoot(prefix)
   fixtures.push(fixture)
   return fixture.path
+}
+
+const loadPortableBootstrap = () => {
+  if (process.platform == 'win32') return require(bootstrapModule)
+  // Exercise Windows-only portable discovery against real host filesystem fixtures.
+  // Adapt only its path operations; keep directory guards and migration code real.
+  const legacyUserData = loadTsModule(path.resolve(__dirname, '../../src/main/migration/legacyUserData.js'), {
+    'node:path': { ...path, win32: path },
+  })
+  return loadTsModule(path.resolve(__dirname, bootstrapModule), {
+    './migration/legacyUserData': legacyUserData,
+  })
 }
 
 afterEach(() => {
@@ -111,23 +124,27 @@ describe('storage path contract', () => {
 
   it('builds distinct installed roots and keeps backups under the durable profile', () => {
     const { resolveStoragePaths } = require(storagePathsModule)
-    const profileRoot = 'C:\\Users\\Alice\\AppData\\Roaming\\starky-lx-music-desktop\\LxDatas'
+    const root = createFixture('storage-installed-resolution')
+    const profileRoot = path.join(root, 'roaming', PROJECT_IDENTITY.userDataDirName, 'LxDatas')
+    const applicationCacheRoot = path.join(root, 'local', PROJECT_IDENTITY.userDataDirName)
+    const applicationRuntimeRoot = path.join(applicationCacheRoot, 'runtime')
+    const tempBase = path.join(root, 'os-temp')
 
     assert.deepEqual(resolveStoragePaths({
       profileRoot,
-      applicationCacheRoot: 'C:\\Users\\Alice\\AppData\\Local\\starky-lx-music-desktop',
-      applicationRuntimeRoot: 'C:\\Users\\Alice\\AppData\\Local\\starky-lx-music-desktop\\runtime',
-      tempBase: 'C:\\Windows\\Temp',
+      applicationCacheRoot,
+      applicationRuntimeRoot,
+      tempBase,
       portableRoot: null,
     }), {
       portableRoot: null,
       profileRoot,
-      cacheRoot: 'C:\\Users\\Alice\\AppData\\Local\\starky-lx-music-desktop\\cache',
-      runtimeRoot: 'C:\\Users\\Alice\\AppData\\Local\\starky-lx-music-desktop\\runtime',
-      electronUserDataRoot: 'C:\\Users\\Alice\\AppData\\Local\\starky-lx-music-desktop\\runtime\\electron-user-data',
-      sessionDataRoot: 'C:\\Users\\Alice\\AppData\\Local\\starky-lx-music-desktop\\runtime\\session-data',
-      tempRoot: `C:\\Windows\\Temp\\${PROJECT_IDENTITY.appId}`,
-      backupsRoot: `${profileRoot}\\backups`,
+      cacheRoot: path.join(applicationCacheRoot, 'cache'),
+      runtimeRoot: applicationRuntimeRoot,
+      electronUserDataRoot: path.join(applicationRuntimeRoot, 'electron-user-data'),
+      sessionDataRoot: path.join(applicationRuntimeRoot, 'session-data'),
+      tempRoot: path.join(tempBase, PROJECT_IDENTITY.appId),
+      backupsRoot: path.join(profileRoot, 'backups'),
     })
   })
 
@@ -144,24 +161,25 @@ describe('storage path contract', () => {
 
   it('builds explicit portable siblings beside the executable', () => {
     const { resolveStoragePaths } = require(storagePathsModule)
-    const executablePath = 'D:\\Player\\app.exe'
-    const portableRoot = path.win32.join(path.win32.dirname(executablePath), 'portable')
+    const root = createFixture('storage-portable-resolution')
+    const executablePath = path.join(root, 'player', 'app.exe')
+    const portableRoot = path.join(path.dirname(executablePath), 'portable')
 
     assert.deepEqual(resolveStoragePaths({
-      profileRoot: 'C:\\ignored\\profile',
-      applicationCacheRoot: 'C:\\ignored\\cache',
-      applicationRuntimeRoot: 'C:\\ignored\\runtime',
-      tempBase: 'C:\\ignored\\temp',
+      profileRoot: path.join(root, 'ignored', 'profile'),
+      applicationCacheRoot: path.join(root, 'ignored', 'cache'),
+      applicationRuntimeRoot: path.join(root, 'ignored', 'runtime'),
+      tempBase: path.join(root, 'ignored', 'temp'),
       portableRoot,
     }), {
-      portableRoot: 'D:\\Player\\portable',
-      profileRoot: 'D:\\Player\\portable\\profile',
-      cacheRoot: 'D:\\Player\\portable\\cache',
-      runtimeRoot: 'D:\\Player\\portable\\runtime',
-      electronUserDataRoot: 'D:\\Player\\portable\\runtime\\electron-user-data',
-      sessionDataRoot: 'D:\\Player\\portable\\runtime\\session-data',
-      tempRoot: 'D:\\Player\\portable\\temp',
-      backupsRoot: 'D:\\Player\\portable\\backups',
+      portableRoot,
+      profileRoot: path.join(portableRoot, 'profile'),
+      cacheRoot: path.join(portableRoot, 'cache'),
+      runtimeRoot: path.join(portableRoot, 'runtime'),
+      electronUserDataRoot: path.join(portableRoot, 'runtime', 'electron-user-data'),
+      sessionDataRoot: path.join(portableRoot, 'runtime', 'session-data'),
+      tempRoot: path.join(portableRoot, 'temp'),
+      backupsRoot: path.join(portableRoot, 'backups'),
     })
   })
 
@@ -501,7 +519,7 @@ describe('early Electron bootstrap', () => {
       requestSingleInstanceLock() { return true },
       exit(code) { calls.push(`exit:${code}`) },
     }
-    const { bootstrap } = require(bootstrapModule)
+    const { bootstrap } = loadPortableBootstrap()
 
     await bootstrap(fakeElectron, async() => { calls.push('application') }, {
       platform: 'win32',
@@ -567,7 +585,7 @@ describe('early Electron bootstrap', () => {
           requestSingleInstanceLock() { return true },
           exit(code) { calls.push(`exit:${code}`) },
         }
-        const { bootstrap } = require(bootstrapModule)
+        const { bootstrap } = loadPortableBootstrap()
 
         await bootstrap(fakeElectron, async() => { calls.push('application') }, { platform: 'win32', env: {} })
 
@@ -601,7 +619,7 @@ describe('early Electron bootstrap', () => {
           requestSingleInstanceLock() { return true },
           exit(code) { calls.push(`exit:${code}`) },
         }
-        const { bootstrap } = require(bootstrapModule)
+        const { bootstrap } = loadPortableBootstrap()
 
         await bootstrap(fakeElectron, async() => { calls.push('application') }, { platform: 'win32', env: {} })
 
@@ -630,7 +648,7 @@ describe('early Electron bootstrap', () => {
       requestSingleInstanceLock() { return true },
       exit(code) { calls.push(`exit:${code}`) },
     }
-    const { bootstrap } = require(bootstrapModule)
+    const { bootstrap } = loadPortableBootstrap()
 
     await bootstrap(fakeElectron, async() => { calls.push('application') }, { platform: 'win32', env: {} })
 
@@ -642,8 +660,14 @@ describe('early Electron bootstrap', () => {
     const appData = path.join(root, 'roaming')
     const sessionDataTrap = path.join(appData, 'stale-session-data')
     const cacheBase = path.join(root, 'local-cache')
-    const applicationCacheRoot = path.join(cacheBase, PROJECT_IDENTITY.userDataDirName)
     const homePath = path.join(root, 'home')
+    const applicationCacheRoot = path.join(
+      process.platform == 'darwin' ? path.join(homePath, 'Library', 'Caches') : cacheBase,
+      PROJECT_IDENTITY.userDataDirName,
+    )
+    const applicationRuntimeRoot = process.platform == 'win32'
+      ? path.join(applicationCacheRoot, 'runtime')
+      : path.join(appData, `${PROJECT_IDENTITY.userDataDirName}-runtime`)
     const tempBase = path.join(root, 'temp')
     fs.mkdirSync(appData)
     fs.mkdirSync(cacheBase)
@@ -672,8 +696,8 @@ describe('early Electron bootstrap', () => {
     const { bootstrap } = require(bootstrapModule)
 
     await bootstrap(fakeElectron, importApplication, {
-      platform: 'win32',
-      env: { LOCALAPPDATA: cacheBase },
+      platform: process.platform,
+      env: { LOCALAPPDATA: cacheBase, XDG_CACHE_HOME: cacheBase },
     })
 
     const relevantCalls = calls.filter(call => call.startsWith('setPath:') || call.startsWith('import:'))
@@ -689,9 +713,9 @@ describe('early Electron bootstrap', () => {
     assert.equal(calls.includes('getPath:cache'), false)
     assert.equal(calls.includes('getPath:sessionData'), false)
     assert.equal(global.storagePaths.cacheRoot, path.join(applicationCacheRoot, 'cache'))
-    assert.equal(global.storagePaths.runtimeRoot, path.join(applicationCacheRoot, 'runtime'))
-    assert.equal(global.storagePaths.electronUserDataRoot, path.join(applicationCacheRoot, 'runtime', 'electron-user-data'))
-    assert.equal(global.storagePaths.sessionDataRoot, path.join(applicationCacheRoot, 'runtime', 'session-data'))
+    assert.equal(global.storagePaths.runtimeRoot, applicationRuntimeRoot)
+    assert.equal(global.storagePaths.electronUserDataRoot, path.join(applicationRuntimeRoot, 'electron-user-data'))
+    assert.equal(global.storagePaths.sessionDataRoot, path.join(applicationRuntimeRoot, 'session-data'))
     assert.equal(fs.existsSync(global.storagePaths.cacheRoot), false)
   })
 })

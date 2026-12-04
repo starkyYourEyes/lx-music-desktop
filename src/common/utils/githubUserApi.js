@@ -1,5 +1,5 @@
-const REPOSITORY = 'Macrohard0001/lx-ikun-music-sources'
-const VERSION_RXP = /^[vV](\d{6})$/
+const GITHUB_USER_API_REPOSITORY = 'pdone/lx-music-source'
+const GITHUB_USER_API_BRANCH = 'main'
 const SHA_RXP = /^[0-9a-f]{40}$/i
 const ENTRY_TYPES = new Set(['blob', 'tree', 'commit'])
 
@@ -14,6 +14,13 @@ const createGitHubUserApiError = (code, detail = '') => Object.assign(
   new Error(detail ? `${code}: ${detail}` : code),
   { code, detail },
 )
+
+const getGitHubUserApiSourceGroup = filePath => {
+  if (typeof filePath != 'string' || filePath.includes('\\')) return null
+  const parts = filePath.split('/')
+  if (parts.length != 2 || !parts[0] || parts[0].startsWith('.') || parts[1] != 'latest.js') return null
+  return parts[0]
+}
 
 const assertTreeEntry = item => {
   if (!item || !ENTRY_TYPES.has(item.type) || typeof item.path != 'string' || !item.path) {
@@ -57,30 +64,21 @@ const parseGitHubUserApiSnapshot = (branchData, treeData) => {
 
   treeData.tree.forEach(assertTreeEntry)
 
-  const versions = treeData.tree.flatMap(item => {
-    if (item.type != 'tree' || item.path.includes('/')) return []
-    const match = VERSION_RXP.exec(item.path)
-    return match ? [{ path: item.path, number: Number(match[1]) }] : []
-  }).sort((a, b) => b.number - a.number || b.path.localeCompare(a.path))
-  if (!versions.length) throw createGitHubUserApiError('GITHUB_VERSION_NOT_FOUND')
-
-  const version = versions[0].path
-  const prefix = `${version}/`
   const files = treeData.tree.flatMap(item => {
-    if (item.type != 'blob' || !item.path.startsWith(prefix) || !/\.js$/i.test(item.path)) return []
-
-    const relativeParts = item.path.substring(prefix.length).split('/')
+    if (item.type != 'blob') return []
+    const group = getGitHubUserApiSourceGroup(item.path)
+    if (!group) return []
     return [{
       path: item.path,
       blobSha: item.sha,
       size: item.size,
-      group: relativeParts.length > 1 ? relativeParts[0] : version,
+      group,
     }]
   })
   if (!files.length) throw createGitHubUserApiError('GITHUB_SCRIPTS_NOT_FOUND')
 
   assertBatchLimits(files)
-  return { commitSha, version, files }
+  return { commitSha, version: GITHUB_USER_API_BRANCH, files }
 }
 
 const buildGitHubUserApiRawUrl = (commitSha, filePath) => {
@@ -91,7 +89,7 @@ const buildGitHubUserApiRawUrl = (commitSha, filePath) => {
     throw createGitHubUserApiError('GITHUB_INVALID_RESPONSE', 'file path')
   }
   const encodedPath = filePath.split('/').map(encodeURIComponent).join('/')
-  return `https://raw.githubusercontent.com/${REPOSITORY}/${commitSha}/${encodedPath}`
+  return `https://raw.githubusercontent.com/${GITHUB_USER_API_REPOSITORY}/${commitSha}/${encodedPath}`
 }
 
 const buildGitHubUserApiCdnUrl = (commitSha, filePath) => {
@@ -102,12 +100,12 @@ const buildGitHubUserApiCdnUrl = (commitSha, filePath) => {
     throw createGitHubUserApiError('GITHUB_INVALID_RESPONSE', 'file path')
   }
   const encodedPath = filePath.split('/').map(encodeURIComponent).join('/')
-  return `https://cdn.jsdelivr.net/gh/${REPOSITORY}@${commitSha}/${encodedPath}`
+  return `https://cdn.jsdelivr.net/gh/${GITHUB_USER_API_REPOSITORY}@${commitSha}/${encodedPath}`
 }
 
 const assertDownloadSnapshot = snapshot => {
   if (!snapshot || !SHA_RXP.test(snapshot.commitSha ?? '') ||
-    typeof snapshot.version != 'string' || !VERSION_RXP.test(snapshot.version) ||
+    snapshot.version !== GITHUB_USER_API_BRANCH ||
     !Array.isArray(snapshot.files)) {
     throw createGitHubUserApiError('GITHUB_INVALID_RESPONSE', 'snapshot')
   }
@@ -115,7 +113,7 @@ const assertDownloadSnapshot = snapshot => {
 
   for (const file of snapshot.files) {
     if (!file || typeof file.path != 'string' || !file.path ||
-      typeof file.group != 'string' || !file.group ||
+      typeof file.group != 'string' || !file.group || file.group !== getGitHubUserApiSourceGroup(file.path) ||
       !SHA_RXP.test(file.blobSha ?? '') ||
       !Number.isSafeInteger(file.size) || file.size < 0) {
       throw createGitHubUserApiError('GITHUB_INVALID_RESPONSE', 'snapshot file')
@@ -159,7 +157,7 @@ const downloadGitHubUserApiScripts = async(snapshot, fetchScript) => {
           script,
           remote: {
             provider: 'github',
-            repository: REPOSITORY,
+            repository: GITHUB_USER_API_REPOSITORY,
             version: snapshot.version,
             group: file.group,
             path: file.path,
@@ -185,8 +183,11 @@ const downloadGitHubUserApiScripts = async(snapshot, fetchScript) => {
 }
 
 module.exports = {
+  GITHUB_USER_API_REPOSITORY,
+  GITHUB_USER_API_BRANCH,
   GITHUB_USER_API_LIMITS,
   createGitHubUserApiError,
+  getGitHubUserApiSourceGroup,
   parseGitHubUserApiSnapshot,
   buildGitHubUserApiRawUrl,
   buildGitHubUserApiCdnUrl,

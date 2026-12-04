@@ -60,8 +60,18 @@ const removeUnavailablePlaybackSources = (removedIds: ReadonlySet<string>) => {
   if (!removedIds.size) return
   const nextFallbacks = global.lx.appSetting['common.apiFallbackSources']
     .filter(id => !removedIds.has(id))
-  if (nextFallbacks.length == global.lx.appSetting['common.apiFallbackSources'].length) return
-  global.lx.event_app.update_config({ 'common.apiFallbackSources': nextFallbacks })
+  const platformSources = global.lx.appSetting['common.apiSourceByPlatform'] ?? {}
+  const nextPlatformSources = Object.fromEntries(
+    Object.entries(platformSources).filter(([, id]) => !removedIds.has(id)),
+  )
+  const changes: Partial<LX.AppSetting> = {}
+  if (nextFallbacks.length != global.lx.appSetting['common.apiFallbackSources'].length) {
+    changes['common.apiFallbackSources'] = nextFallbacks
+  }
+  if (Object.keys(nextPlatformSources).length != Object.keys(platformSources).length) {
+    changes['common.apiSourceByPlatform'] = nextPlatformSources
+  }
+  if (Object.keys(changes).length) global.lx.event_app.update_config(changes)
 }
 
 const reconcileRetainedUserApiState = (
@@ -312,6 +322,7 @@ export default () => {
     publishStatus: sendStatusChange,
     initialConfiguredApiIds: new Set([
       global.lx.appSetting['common.apiSource'],
+      ...Object.values(global.lx.appSetting['common.apiSourceByPlatform'] ?? {}),
       ...global.lx.appSetting['common.apiFallbackSources'],
     ].filter(Boolean)),
     logError: (message, reason) => log.error(message, reason),
@@ -329,9 +340,11 @@ export default () => {
     if (keys.includes('common.apiSource') || keys.includes('performance.sourceIdleMinutes')) {
       void applyIdlePolicy().catch(error => log.error('configure user API idle policy failed', error))
     }
-    if (!keys.includes('common.apiSource') && !keys.includes('common.apiFallbackSources')) return
+    if (!keys.includes('common.apiSource') && !keys.includes('common.apiFallbackSources') &&
+      !keys.includes('common.apiSourceByPlatform')) return
     const configured = new Set([
       global.lx.appSetting['common.apiSource'],
+      ...Object.values(global.lx.appSetting['common.apiSourceByPlatform'] ?? {}),
       ...global.lx.appSetting['common.apiFallbackSources'],
     ].filter(Boolean))
     void runtimePool.markConfigured(configured).catch(error => {

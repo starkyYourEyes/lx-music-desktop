@@ -17,6 +17,7 @@ import { qualityList } from '@renderer/store'
 import { createDownloadTasks } from '@renderer/store/download/action'
 import { ensurePrimarySourceCapabilities } from '@renderer/core/music/primarySource'
 import { appSetting } from '@renderer/store/setting'
+import { getPlaybackPrimarySource } from '@common/utils/playbackSourceSetting'
 
 export default {
   props: {
@@ -76,21 +77,21 @@ export default {
       const musicInfo = this.musicInfo
       if (!musicInfo) return
       const token = ++this.sourceRequestToken
-      const primaryId = appSetting['common.apiSource']
+      const primaryId = getPlaybackPrimarySource(appSetting, musicInfo.source)
       const musicKey = `${musicInfo.source}:${musicInfo.id}`
       this.sourceState = 'loading'
       this.availableQualitys = []
       try {
-        const capabilities = await ensurePrimarySourceCapabilities()
+        const capabilities = await ensurePrimarySourceCapabilities(musicInfo.source)
         if (!this.show || token != this.sourceRequestToken ||
-          primaryId != appSetting['common.apiSource'] ||
+          primaryId != getPlaybackPrimarySource(appSetting, musicInfo.source) ||
           musicKey != `${this.musicInfo?.source}:${this.musicInfo?.id}`) return
         const sourceInfo = capabilities.sources[musicInfo.source]
         this.availableQualitys = sourceInfo?.actions.includes('musicUrl') ? [...sourceInfo.qualitys] : []
         this.sourceState = this.qualitys.length ? 'ready' : 'unsupported'
       } catch {
         if (!this.show || token != this.sourceRequestToken ||
-          primaryId != appSetting['common.apiSource'] ||
+          primaryId != getPlaybackPrimarySource(appSetting, musicInfo.source) ||
           musicKey != `${this.musicInfo?.source}:${this.musicInfo?.id}`) return
         this.sourceState = 'failed'
       }

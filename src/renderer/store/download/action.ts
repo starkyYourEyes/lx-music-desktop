@@ -11,7 +11,6 @@ import {
 import { markRaw, toRaw } from '@common/utils/vueTools'
 import { getPrimaryMusicUrl as getMusicUrl, getPicUrl, getLyricInfo } from '@renderer/core/music/online'
 import { appSetting } from '../setting'
-import { qualityList } from '..'
 import { proxyCallback } from '@renderer/worker/utils'
 import { arrPush, arrUnshift, joinPath } from '@renderer/utils'
 import { DOWNLOAD_STATUS } from '@common/constants'
@@ -296,6 +295,45 @@ const handleRefreshUrl = (run: TaskRun) => {
   void refreshing.finally(() => { run.refreshing.delete(refreshing) })
 }
 
+const runDownloadPostProcess = async(downloadInfo: LX.Download.ListItem): Promise<void> => {
+  const results = await Promise.allSettled([saveMeta(downloadInfo), downloadLyric(downloadInfo)])
+  const failed = results.find((result): result is PromiseRejectedResult => result.status == 'rejected')
+  if (failed) {
+    const error = failed.reason instanceof Error ? failed.reason : new Error(String(failed.reason))
+    reportDownloadError(failed.reason)
+    throw error
+  }
+}
+
+export const postProcessArchivedDownload = async(downloadInfo: LX.Download.ListItem): Promise<void> => {
+  if (!canStartDownload() || window.lx?.worker?.download == null) return
+  const release = acquireDownloadActivity()
+  try {
+    await runDownloadPostProcess(downloadInfo)
+  } finally {
+    release()
+  }
+}
+
+export const upsertCompletedDownloadTask = async(downloadInfo: LX.Download.ListItem): Promise<void> => {
+  const existing = downloadList.find(item => item.id == downloadInfo.id)
+  if (existing != null) {
+    existing.metadata.filePath = downloadInfo.metadata.filePath
+    existing.metadata.fileName = downloadInfo.metadata.fileName
+    existing.total = downloadInfo.total
+    existing.downloaded = downloadInfo.downloaded
+    existing.progress = 100
+    existing.speed = ''
+    existing.isComplate = true
+    setStatus(existing, DOWNLOAD_STATUS.COMPLETED, downloadInfo.statusText)
+    await flushUpdates()
+    window.app_event.downloadListUpdate()
+    return
+  }
+  markRaw(downloadInfo.metadata)
+  await addTasks([downloadInfo])
+}
+
 const finishTask = async(run: TaskRun, message?: string): Promise<void> => {
   if (run.finishing) return run.finishing
   run.finishing = (async() => {
@@ -308,12 +346,11 @@ const finishTask = async(run: TaskRun, message?: string): Promise<void> => {
       // A downloaded file remains owned until both independent write paths settle.
       downloadInfo.progress = 100
       downloadInfo.isComplate = true
-      const results = await Promise.allSettled([saveMeta(downloadInfo), downloadLyric(downloadInfo)])
-      const failed = results.find((result): result is PromiseRejectedResult => result.status == 'rejected')
-      if (failed) {
-        writeError = failed.reason instanceof Error ? failed.reason : new Error(String(failed.reason))
+      try {
+        await runDownloadPostProcess(downloadInfo)
+      } catch (error) {
+        writeError = error instanceof Error ? error : new Error(String(error))
         resultMessage = writeError.message
-        reportDownloadError(failed.reason)
       }
     }
     if (run.started) await window.lx.worker.download.removeTask(downloadInfo.id)
@@ -449,10 +486,15 @@ export const createDownloadTasks = async(list: LX.Music.MusicInfoOnline[], quali
   const release = acquireDownloadActivity()
   const version = getDownloadGeneration()
   try {
-    await ensurePrimarySourceCapabilities()
+    const qualitys: LX.QualityList = {}
+    await Promise.all([...new Set(list.map(info => info.source))].map(async source => {
+      const capabilities = await ensurePrimarySourceCapabilities(source)
+      const info = capabilities.sources[source]
+      if (info?.actions.includes('musicUrl')) qualitys[source] = [...info.qualitys]
+    }))
     if (!canStartDownload(version)) return
     const tasks = filterTask(await window.lx.worker.download.createDownloadTasks(list, quality,
-      appSetting['download.fileName'], toRaw(qualityList.value), listId))
+      appSetting['download.fileName'], qualitys, listId))
     if (!canStartDownload(version)) return
     if (tasks.length) await addTasks(tasks)
     if (!canStartDownload(version)) {

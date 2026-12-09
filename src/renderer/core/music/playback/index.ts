@@ -106,6 +106,8 @@ export interface PlaybackSessionFactoryInput<TMusicInfo> {
   musicInfo: TMusicInfo
   policy: LX.Playback.ResolvePolicy
   cacheMode: 'lookup' | 'bypass'
+  /** Drop the primary source's cached URLs for the requested quality and below before resolving. */
+  invalidateCachedUrls?: boolean
 }
 
 export interface PlaybackSessionSettingSnapshot {
@@ -179,12 +181,18 @@ export type CreatePlaybackMusicFacade = (
 
 export const resolvePolicyForReason = (
   reason: LX.Playback.ResolveReason,
-): { policy: LX.Playback.ResolvePolicy, cacheMode: 'lookup' | 'bypass' } => {
+): {
+  policy: LX.Playback.ResolvePolicy
+  cacheMode: 'lookup' | 'bypass'
+  invalidateCachedUrls: boolean
+} => {
   switch (reason) {
-    case 'postCommitError': return { policy: 'primaryOnly', cacheMode: 'bypass' }
-    case 'forceRefresh': return { policy: 'fallback', cacheMode: 'bypass' }
+    // The failed resource may have come from a fallback source, so recovery walks the whole chain.
+    // The player already deleted the exact URL that failed; other cached URLs stay usable.
+    case 'postCommitError': return { policy: 'fallback', cacheMode: 'bypass', invalidateCachedUrls: false }
+    case 'forceRefresh': return { policy: 'fallback', cacheMode: 'bypass', invalidateCachedUrls: true }
     case 'initial':
-    case 'preload': return { policy: 'fallback', cacheMode: 'lookup' }
+    case 'preload': return { policy: 'fallback', cacheMode: 'lookup', invalidateCachedUrls: false }
   }
 }
 
@@ -193,6 +201,7 @@ export const createPlaybackSessionFactories: CreatePlaybackSessionFactories = de
     musicInfo: LX.Music.MusicInfoOnline | LX.Music.MusicInfoLocal,
     policy: LX.Playback.ResolvePolicy,
     cacheMode: 'lookup' | 'bypass',
+    invalidateCachedUrls: boolean,
     candidateProvider: OnlineCandidateProvider | LocalCandidateProvider,
   ): Promise<PlaybackResolveSession> => {
     const setting = deps.readSettings(musicInfo.source)
@@ -200,7 +209,7 @@ export const createPlaybackSessionFactories: CreatePlaybackSessionFactories = de
     const sourceIds = policy == 'primaryOnly'
       ? [setting.primaryId]
       : [...new Set([setting.primaryId, ...setting.fallbackIds])]
-    if (cacheMode == 'bypass' && policy == 'fallback') {
+    if (invalidateCachedUrls) {
       let invalidation: Promise<void>
       try {
         invalidation = Promise.resolve().then(async() => {
@@ -251,11 +260,11 @@ export const createPlaybackSessionFactories: CreatePlaybackSessionFactories = de
   }
 
   return {
-    createOnlinePlaybackSession: async({ musicInfo, policy, cacheMode }) => createSession(
-      musicInfo, policy, cacheMode, deps.createOnlineCandidateProvider(musicInfo),
+    createOnlinePlaybackSession: async({ musicInfo, policy, cacheMode, invalidateCachedUrls = false }) => createSession(
+      musicInfo, policy, cacheMode, invalidateCachedUrls, deps.createOnlineCandidateProvider(musicInfo),
     ),
-    createLocalPlaybackSession: async({ musicInfo, policy, cacheMode }) => createSession(
-      musicInfo, policy, cacheMode, deps.createLocalCandidateProvider(musicInfo),
+    createLocalPlaybackSession: async({ musicInfo, policy, cacheMode, invalidateCachedUrls = false }) => createSession(
+      musicInfo, policy, cacheMode, invalidateCachedUrls, deps.createLocalCandidateProvider(musicInfo),
     ),
   }
 }
@@ -263,7 +272,7 @@ export const createPlaybackSessionFactories: CreatePlaybackSessionFactories = de
 export const createPlaybackMusicFacade: CreatePlaybackMusicFacade = deps => {
   const createPlaybackRequest: CreatePlaybackRequest = async({ musicInfo, reason }) => {
     const songIdentity = getPlaybackSongIdentity(musicInfo)
-    const { policy, cacheMode } = resolvePolicyForReason(reason)
+    const { policy, cacheMode, invalidateCachedUrls } = resolvePolicyForReason(reason)
     if ('progress' in musicInfo) {
       const path = await deps.getDownloadFilePath(musicInfo, deps.buildSavePath(musicInfo))
       return path
@@ -282,6 +291,7 @@ export const createPlaybackMusicFacade: CreatePlaybackMusicFacade = deps => {
               musicInfo: musicInfo.metadata.musicInfo,
               policy,
               cacheMode,
+              invalidateCachedUrls,
             }),
           }
     }
@@ -305,6 +315,7 @@ export const createPlaybackMusicFacade: CreatePlaybackMusicFacade = deps => {
               musicInfo,
               policy,
               cacheMode,
+              invalidateCachedUrls,
             }),
           }
     }
@@ -359,7 +370,7 @@ export const createPlaybackMusicFacade: CreatePlaybackMusicFacade = deps => {
     }
     return {
       kind: 'session',
-      session: await deps.createOnlinePlaybackSession({ musicInfo, policy, cacheMode }),
+      session: await deps.createOnlinePlaybackSession({ musicInfo, policy, cacheMode, invalidateCachedUrls }),
     }
   }
   return { resolvePolicyForReason, createPlaybackRequest }

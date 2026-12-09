@@ -122,10 +122,11 @@ const createInMemoryAudioDb = () => {
 }
 
 const createUpstreamServer = ({ payload, etag = '"v1"', contentType = 'audio/mpeg' }) => {
-  const state = { payload, etag, contentType, requests: [], ignoreRange: false, omitContentRange: false }
+  const state = { payload, etag, contentType, requests: [], ignoreRange: false, omitContentRange: false, chunkedFull: false, maxRangeBytes: 0 }
   const server = http.createServer((req, res) => {
     const rangeHeader = req.headers.range ?? null
     state.requests.push({ method: req.method, url: req.url, range: rangeHeader, acceptEncoding: req.headers['accept-encoding'] ?? null })
+    state.onRequest?.(req)
     if (state.gzipFull) {
       const gz = require('node:zlib').gzipSync(state.payload)
       res.writeHead(200, { 'Content-Type': state.contentType, 'Content-Encoding': 'gzip', 'Content-Length': String(gz.length) })
@@ -133,6 +134,13 @@ const createUpstreamServer = ({ payload, etag = '"v1"', contentType = 'audio/mpe
       return
     }
     const total = state.payload.length
+    if (state.chunkedFull) {
+      // No Content-Length: Node sends the body with chunked transfer encoding.
+      res.writeHead(200, { 'Content-Type': state.contentType, ETag: state.etag })
+      if (req.method != 'HEAD') res.write(state.payload)
+      res.end()
+      return
+    }
     const baseHeaders = {
       'Content-Type': state.contentType,
       'Accept-Ranges': 'bytes',
@@ -146,7 +154,9 @@ const createUpstreamServer = ({ payload, etag = '"v1"', contentType = 'audio/mpe
         return
       }
       const start = Number(match[1])
-      const end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1
+      const requestedEnd = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1
+      // Some CDNs cap how many bytes one range response may carry.
+      const end = state.maxRangeBytes > 0 ? Math.min(requestedEnd, start + state.maxRangeBytes - 1) : requestedEnd
       if (start >= total || start > end) {
         res.writeHead(416, { ...baseHeaders, 'Content-Range': `bytes */${total}` })
         res.end()
@@ -248,6 +258,36 @@ const httpGetPartialThenAbort = (url, maxBytes, headers = {}) => new Promise((re
   })
 })
 
+// Resolves with how the response finished: 'end' (complete body), 'error' (connection
+// aborted) or 'timeout' (the server stopped sending but never closed the response).
+const httpGetOutcome = (url, headers = {}, timeoutMs = 3000) => new Promise((resolve, reject) => {
+  const chunks = []
+  let settled = false
+  let response = null
+  const finish = outcome => {
+    if (settled) return
+    settled = true
+    clearTimeout(timer)
+    resolve({ outcome, statusCode: response?.statusCode, headers: response?.headers, body: Buffer.concat(chunks) })
+  }
+  const req = http.get(url, { headers, agent: false }, res => {
+    response = res
+    res.on('data', chunk => chunks.push(chunk))
+    res.on('end', () => finish(res.complete ? 'end' : 'error'))
+    res.on('aborted', () => finish('error'))
+    res.on('error', () => finish('error'))
+  })
+  const timer = setTimeout(() => {
+    finish('timeout')
+    req.destroy()
+  }, timeoutMs)
+  req.on('error', error => {
+    if (settled) return
+    if (response != null || error.code == 'ECONNRESET') finish('error')
+    else reject(error)
+  })
+})
+
 const sampleMusicInfo = {
   id: 'song-1',
   source: 'wy',
@@ -257,7 +297,7 @@ const sampleMusicInfo = {
   meta: { songId: 'song-1', albumName: 'Album', qualitys: [], _qualitys: { '320k': {} } },
 }
 
-const createServerHarness = ({ getCustomDir, reuse } = {}) => {
+const createServerHarness = ({ getCustomDir, reuse, wrapStorage, now } = {}) => {
   const fixture = reuse?.fixture ?? createTestStorageRoot('audio-stream-cache')
   if (reuse == null) cleanups.push(() => fixture.cleanup())
   const cacheModule = loadTsModule(path.join(root, 'src/common/storage/cache.ts'))
@@ -271,10 +311,11 @@ const createServerHarness = ({ getCustomDir, reuse } = {}) => {
   const { createAudioCacheStorage } = loadTsModule(storagePath, {
     '../../common/storage/cachePhase': cachePhaseModule,
   })
-  const storage = reuse?.storage ?? createAudioCacheStorage({
+  const realStorage = reuse?.storage ?? createAudioCacheStorage({
     cacheRoot: path.join(fixture.path, 'cache'),
     ...(getCustomDir ? { getCustomDir } : {}),
   })
+  const storage = wrapStorage ? wrapStorage(realStorage) : realStorage
   const db = reuse?.db ?? createInMemoryAudioDb()
   const completedEvents = []
   const { createAudioStreamCacheServer } = loadTsModule(serverPath, {
@@ -287,6 +328,7 @@ const createServerHarness = ({ getCustomDir, reuse } = {}) => {
     db,
     getMaxBytes: () => 50 * 1024 * 1024,
     onEntryCompleted: event => completedEvents.push(event),
+    ...(now ? { now } : {}),
   })
   cleanups.push(() => server.close())
   return { fixture, storage, db, server, completedEvents }
@@ -741,5 +783,398 @@ describe('audio stream cache proxy server', () => {
     await harness.server.confirmSessionValidated(session.token)
     await harness.server.abortStreamSession(session.token)
     assert.equal((await harness.db.audioCacheGet(key)).status, 'miss')
+  })
+})
+
+describe('audio stream cache proxy robustness', () => {
+  const register = (harness, upstream, sourceTrackId) => harness.server.registerStreamSession({
+    provider: 'wy',
+    sourceTrackId,
+    quality: '320k',
+    upstreamUrl: upstream.url,
+    musicInfo: { ...sampleMusicInfo, id: sourceTrackId },
+  })
+
+  const diskFull = () => Object.assign(new Error('no space left'), { code: 'ENOSPC' })
+  for (const [name, openPartWriter] of [
+    ['the part file cannot be opened', async() => { throw diskFull() }],
+    ['a chunk cannot be written', async() => ({ write: async() => { throw diskFull() }, close: async() => {} })],
+  ]) {
+    it(`keeps streaming upstream bytes when ${name}`, async() => {
+      const payload = makePatternBuffer(120_000)
+      const upstream = await createUpstreamServer({ payload })
+      const harness = createServerHarness({
+        wrapStorage: storage => ({
+          ...storage,
+          openPartWriter,
+          writePartAt: async() => { throw diskFull() },
+        }),
+      })
+      const session = await register(harness, upstream, 'song-disk-full')
+
+      const res = await httpGetOutcome(session.proxyUrl, { Range: 'bytes=0-' })
+      assert.equal(res.outcome, 'end')
+      assert.equal(sha256(res.body), sha256(payload))
+      await harness.server.abortStreamSession(session.token)
+      // Nothing reached disk, so no range may be recorded for it.
+      assert.equal((await harness.db.audioCacheGet({ provider: 'wy', sourceTrackId: 'song-disk-full', quality: '320k' })).status, 'miss')
+    })
+  }
+
+  it('part writer writes chunks at their offsets and refuses writes once closed', async() => {
+    const harness = createServerHarness()
+    const fileKey = harness.storage.computeFileKey('wy', 'song-writer', '320k')
+    const writer = await harness.storage.openPartWriter(fileKey)
+    await writer.write(4, Buffer.from('world'))
+    await writer.write(0, Buffer.from('hey '))
+    await writer.close()
+    assert.deepEqual(await harness.storage.readPartSlice(fileKey, 0, 9), Buffer.from('hey world'))
+    await assert.rejects(writer.write(9, Buffer.from('!')))
+  })
+
+  it('part writer never follows a symlink planted at the part path', { skip: process.platform == 'win32' }, async() => {
+    const fs = require('node:fs')
+    const harness = createServerHarness()
+    harness.storage.ensureDirectory()
+    const fileKey = harness.storage.computeFileKey('wy', 'song-symlink', '320k')
+    const outside = path.join(harness.fixture.path, 'outside.bin')
+    fs.writeFileSync(outside, 'untouched')
+    fs.symlinkSync(outside, harness.storage.getPartPath(fileKey))
+    await assert.rejects(harness.storage.openPartWriter(fileKey))
+    assert.equal(fs.readFileSync(outside, 'utf8'), 'untouched')
+  })
+
+  it('writes a whole upstream segment through one part-file handle', async() => {
+    const payload = makePatternBuffer(200_000)
+    const upstream = await createUpstreamServer({ payload })
+    const writers = []
+    const harness = createServerHarness({
+      wrapStorage: storage => ({
+        ...storage,
+        openPartWriter: async fileKey => {
+          const writer = await storage.openPartWriter(fileKey)
+          const record = { writes: 0, closed: false }
+          writers.push(record)
+          return {
+            write: async(offset, data) => {
+              record.writes++
+              await writer.write(offset, data)
+            },
+            close: async() => {
+              record.closed = true
+              await writer.close()
+            },
+          }
+        },
+        // Opening and validating the directory for every chunk blocks the main process.
+        writePartAt: async() => { throw new Error('per-chunk write') },
+      }),
+    })
+    const session = await register(harness, upstream, 'song-one-handle')
+
+    const res = await httpGetOutcome(session.proxyUrl, { Range: 'bytes=0-' })
+    assert.equal(res.outcome, 'end')
+    assert.equal(sha256(res.body), sha256(payload))
+    assert.equal(writers.length, 1)
+    assert.ok(writers[0].writes > 1, `expected several chunk writes, got ${writers[0].writes}`)
+    assert.equal(writers[0].closed, true)
+    const entry = await harness.db.audioCacheGet({ provider: 'wy', sourceTrackId: 'song-one-handle', quality: '320k' })
+    assert.equal(entry.status, 'hit')
+    assert.equal(entry.value.storedBytes, payload.length)
+  })
+
+  it('stops caching an older upstream body once another request resets the changed track', async() => {
+    const oldPayload = makePatternBuffer(200_000)
+    const newPayload = Buffer.from(oldPayload.map(byte => byte ^ 0xff))
+    const upstream = await createUpstreamServer({ payload: oldPayload, etag: '"v1"' })
+    let release
+    const released = new Promise(resolve => { release = resolve })
+    let signalBlocked
+    const blocked = new Promise(resolve => { signalBlocked = resolve })
+    let opened = 0
+    const harness = createServerHarness({
+      wrapStorage: storage => ({
+        ...storage,
+        openPartWriter: async fileKey => {
+          const writer = await storage.openPartWriter(fileKey)
+          // Hold the first request's second chunk write until the other request has reset the track.
+          if (++opened > 1) return writer
+          let writes = 0
+          return {
+            write: async(offset, data) => {
+              if (++writes == 2) {
+                signalBlocked()
+                await released
+              }
+              await writer.write(offset, data)
+            },
+            close: () => writer.close(),
+          }
+        },
+      }),
+    })
+    const session = await register(harness, upstream, 'song-reset-race')
+
+    const stale = httpGetOutcome(session.proxyUrl, { Range: 'bytes=0-' }, 10_000)
+    await Promise.race([
+      blocked,
+      new Promise((resolve, reject) => setTimeout(() => reject(new Error('the first request never wrote through a part writer')), 3000)),
+    ])
+    upstream.state.payload = newPayload
+    upstream.state.etag = '"v2"'
+    const fresh = await httpGetOutcome(session.proxyUrl, { Range: 'bytes=100000-' })
+    assert.equal(fresh.outcome, 'end')
+    assert.equal(sha256(fresh.body), sha256(newPayload.subarray(100_000)))
+    release()
+    // The first client still receives the version it started with.
+    const staleRes = await stale
+    assert.equal(staleRes.outcome, 'end')
+    assert.equal(sha256(staleRes.body), sha256(oldPayload))
+
+    // Every cached byte must belong to the new version.
+    const res = await httpGetOutcome(session.proxyUrl, { Range: 'bytes=0-' })
+    assert.equal(res.outcome, 'end')
+    assert.equal(sha256(res.body), sha256(newPayload))
+  })
+
+  it('delivers the final chunk when promoting the finished file fails', async() => {
+    const payload = makePatternBuffer(120_000)
+    const upstream = await createUpstreamServer({ payload })
+    const harness = createServerHarness({
+      wrapStorage: storage => ({
+        ...storage,
+        promotePartToComplete: async() => { throw Object.assign(new Error('rename blocked'), { code: 'EPERM' }) },
+      }),
+    })
+    const session = await register(harness, upstream, 'song-promote-fails')
+    await harness.server.confirmSessionValidated(session.token)
+
+    const res = await httpGetOutcome(session.proxyUrl, { Range: 'bytes=0-' })
+    assert.equal(res.outcome, 'end')
+    assert.equal(sha256(res.body), sha256(payload))
+  })
+
+  it('relays a fresh upstream body of unknown length instead of answering 416', async() => {
+    const payload = makePatternBuffer(100_000)
+    const upstream = await createUpstreamServer({ payload })
+    upstream.state.chunkedFull = true
+    const harness = createServerHarness()
+    const session = await register(harness, upstream, 'song-chunked')
+
+    const res = await httpGetOutcome(session.proxyUrl, { Range: 'bytes=0-' })
+    assert.equal(res.statusCode, 200)
+    assert.equal(res.outcome, 'end')
+    assert.equal(sha256(res.body), sha256(payload))
+  })
+
+  const cacheAroundGap = async(harness, upstream, sourceTrackId) => {
+    const session = await register(harness, upstream, sourceTrackId)
+    assert.equal((await httpGet(session.proxyUrl, { Range: 'bytes=0-49999' })).body.length, 50_000)
+    assert.equal((await httpGet(session.proxyUrl, { Range: 'bytes=150000-' })).body.length, 50_000)
+    return session
+  }
+
+  it('fetches the rest of a remote gap when the upstream caps each range response', async() => {
+    const payload = makePatternBuffer(200_000)
+    const upstream = await createUpstreamServer({ payload })
+    const harness = createServerHarness()
+    const session = await cacheAroundGap(harness, upstream, 'song-short-segment')
+
+    // The gap [50000, 150000) must come from upstream, which now caps each range at 16 KiB.
+    upstream.state.maxRangeBytes = 16_384
+    const before = upstream.state.requests.length
+    const res = await httpGetOutcome(session.proxyUrl, { Range: 'bytes=0-' })
+    assert.equal(res.outcome, 'end')
+    assert.equal(sha256(res.body), sha256(payload))
+    assert.ok(upstream.state.requests.length - before > 1, 'the capped gap needs several upstream requests')
+  })
+
+  it('aborts instead of splicing in a changed upstream file while refetching a capped gap', async() => {
+    const payload = makePatternBuffer(200_000)
+    const newPayload = Buffer.from(payload.map(byte => byte ^ 0xff))
+    const upstream = await createUpstreamServer({ payload })
+    const harness = createServerHarness()
+    const session = await cacheAroundGap(harness, upstream, 'song-changed-mid-gap')
+
+    upstream.state.maxRangeBytes = 16_384
+    let gapRequests = 0
+    // The file changes after the first capped response, before the proxy asks for the rest.
+    upstream.state.onRequest = () => {
+      if (++gapRequests == 2) {
+        upstream.state.payload = newPayload
+        upstream.state.etag = '"v2"'
+      }
+    }
+    const res = await httpGetOutcome(session.proxyUrl, { Range: 'bytes=0-' })
+    assert.equal(res.outcome, 'error')
+    assert.ok(res.body.equals(payload.subarray(0, res.body.length)), 'only bytes of the original file may be sent')
+  })
+
+  it('aborts without misaligning bytes when an upstream stops serving the rest of a gap', async() => {
+    const payload = makePatternBuffer(200_000)
+    const upstream = await createUpstreamServer({ payload })
+    const harness = createServerHarness()
+    const session = await cacheAroundGap(harness, upstream, 'song-gap-gone')
+
+    upstream.state.maxRangeBytes = 16_384
+    let gapRequests = 0
+    // After the first capped response every further range is refused.
+    upstream.state.onRequest = () => {
+      if (++gapRequests == 2) upstream.state.payload = Buffer.alloc(0)
+    }
+    const res = await httpGetOutcome(session.proxyUrl, { Range: 'bytes=0-' })
+    assert.equal(res.outcome, 'error')
+    assert.ok(res.body.equals(payload.subarray(0, res.body.length)), 'every byte sent must sit at its real offset')
+  })
+
+  it('expires a stream session an hour after its last use, not after its creation', async() => {
+    const payload = makePatternBuffer(60_000)
+    const upstream = await createUpstreamServer({ payload })
+    let clock = 10_000_000
+    const harness = createServerHarness({ now: () => clock })
+    const longTrack = await register(harness, upstream, 'song-long-mix')
+
+    clock += 59 * 60_000
+    assert.equal((await httpGet(longTrack.proxyUrl, { Range: 'bytes=0-1023' })).statusCode, 206)
+    // 61 minutes after creation but only 2 minutes after the last request: a new
+    // registration sweeps expired sessions and must keep this one.
+    clock += 2 * 60_000
+    await register(harness, upstream, 'song-next')
+    assert.equal((await httpGet(longTrack.proxyUrl, { Range: 'bytes=1024-2047' })).statusCode, 206)
+
+    clock += 61 * 60_000
+    await register(harness, upstream, 'song-after-idle')
+    assert.equal((await httpGet(longTrack.proxyUrl, { Range: 'bytes=2048-3071' })).statusCode, 404)
+  })
+
+  it('keeps cached entries that are looked up or deleted while the cache dir switch is pending', async() => {
+    const fs = require('node:fs')
+    const payload = makePatternBuffer(100_000)
+    const upstream = await createUpstreamServer({ payload })
+    let customDir = ''
+    const harness = createServerHarness({ getCustomDir: () => customDir })
+    await harness.server.initialize()
+    const key = { provider: 'wy', sourceTrackId: 'song-pending-lookup', quality: '320k' }
+    const session = await register(harness, upstream, key.sourceTrackId)
+    await harness.server.confirmSessionValidated(session.token)
+    assert.equal(sha256((await httpGet(session.proxyUrl, { Range: 'bytes=0-' })).body), sha256(payload))
+    assert.equal((await harness.db.audioCacheGet(key)).value.state, 'complete')
+
+    const newDir = path.join(harness.fixture.path, 'moved-audio-cache')
+    fs.mkdirSync(newDir)
+    // The setting has changed but the files have not been migrated yet.
+    customDir = newDir
+    assert.equal(await harness.server.lookupCompleteFile(key), null)
+    assert.equal(await harness.server.findBestCompleteFile({ provider: 'wy', sourceTrackId: key.sourceTrackId }), null)
+    assert.equal((await harness.db.audioCacheGet(key)).status, 'hit')
+
+    await harness.server.switchCacheDir()
+    const found = await harness.server.lookupCompleteFile(key)
+    assert.ok(found != null && found.filePath.startsWith(newDir), 'the migrated file is found in the new dir')
+  })
+
+  it('deletes an entry after a pending cache dir switch has moved its file', async() => {
+    const fs = require('node:fs')
+    const payload = makePatternBuffer(100_000)
+    const upstream = await createUpstreamServer({ payload })
+    let customDir = ''
+    let releaseMigration
+    const migrationReleased = new Promise(resolve => { releaseMigration = resolve })
+    const harness = createServerHarness({
+      getCustomDir: () => customDir,
+      wrapStorage: storage => ({
+        ...storage,
+        migrateEntriesToDir: async(...args) => {
+          await migrationReleased
+          return storage.migrateEntriesToDir(...args)
+        },
+      }),
+    })
+    await harness.server.initialize()
+    const key = { provider: 'wy', sourceTrackId: 'song-pending-delete', quality: '320k' }
+    const session = await register(harness, upstream, key.sourceTrackId)
+    await harness.server.confirmSessionValidated(session.token)
+    await httpGet(session.proxyUrl, { Range: 'bytes=0-' })
+    await harness.server.abortStreamSession(session.token)
+    const fileKey = harness.storage.computeFileKey(key.provider, key.sourceTrackId, key.quality)
+
+    const newDir = path.join(harness.fixture.path, 'moved-audio-cache')
+    fs.mkdirSync(newDir)
+    customDir = newDir
+    const switching = harness.server.switchCacheDir()
+    // The user deletes the entry while its file is still waiting to be migrated.
+    const deleting = harness.server.deleteEntry(key)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    releaseMigration()
+    await switching
+    await deleting
+
+    assert.equal((await harness.db.audioCacheGet(key)).status, 'miss')
+    for (const dir of [newDir, harness.storage.defaultAudioCacheRoot]) {
+      const left = fs.existsSync(dir) ? fs.readdirSync(dir).filter(name => name.startsWith(fileKey)) : []
+      assert.deepEqual(left, [], `no file of the deleted entry is left in ${dir}`)
+    }
+  })
+
+  it('relays without caching while the cache is being cleared', async() => {
+    const payload = makePatternBuffer(150_000)
+    const upstream = await createUpstreamServer({ payload })
+    let signalClearing
+    const clearing = new Promise(resolve => { signalClearing = resolve })
+    let releaseClear
+    const clearReleased = new Promise(resolve => { releaseClear = resolve })
+    const harness = createServerHarness({
+      wrapStorage: storage => ({
+        ...storage,
+        clearAllFiles: async() => {
+          signalClearing()
+          await clearReleased
+          await storage.clearAllFiles()
+        },
+      }),
+    })
+    const key = { provider: 'wy', sourceTrackId: 'song-clear-race', quality: '320k' }
+    const first = await register(harness, upstream, key.sourceTrackId)
+    await httpGet(first.proxyUrl, { Range: 'bytes=0-49999' })
+
+    const clearDone = harness.server.clearAll()
+    await clearing
+    // Playback starts again while the files are still being deleted.
+    const during = await register(harness, upstream, key.sourceTrackId)
+    const res = await httpGetOutcome(during.proxyUrl, { Range: 'bytes=0-99999' })
+    assert.equal(res.outcome, 'end')
+    assert.equal(sha256(res.body), sha256(payload.subarray(0, 100_000)))
+    releaseClear()
+    await clearDone
+
+    assert.equal((await harness.db.audioCacheGet(key)).status, 'miss', 'nothing is recorded for files the clear deletes')
+    const after = await httpGetOutcome(during.proxyUrl, { Range: 'bytes=0-99999' })
+    assert.equal(after.outcome, 'end')
+    assert.equal(sha256(after.body), sha256(payload.subarray(0, 100_000)))
+  })
+
+  it('does not record bytes written into a new cache dir before the switch migrates the old one', async() => {
+    const fs = require('node:fs')
+    const payload = makePatternBuffer(300_000)
+    const upstream = await createUpstreamServer({ payload })
+    let customDir = ''
+    const harness = createServerHarness({ getCustomDir: () => customDir })
+    await harness.server.initialize()
+
+    const first = await register(harness, upstream, 'song-switch-race')
+    await httpGet(first.proxyUrl, { Range: 'bytes=0-49999' })
+    await httpGet(first.proxyUrl, { Range: 'bytes=200000-249999' })
+
+    const newDir = path.join(harness.fixture.path, 'new-audio-cache')
+    fs.mkdirSync(newDir)
+    // The setting has changed but switchCacheDir() has not run yet.
+    customDir = newDir
+    const during = await httpGet(first.proxyUrl, { Range: 'bytes=100000-149999' })
+    assert.equal(sha256(during.body), sha256(payload.subarray(100_000, 150_000)))
+    await harness.server.switchCacheDir()
+
+    const second = await register(harness, upstream, 'song-switch-race')
+    const res = await httpGet(second.proxyUrl, { Range: 'bytes=100000-149999' })
+    assert.equal(sha256(res.body), sha256(payload.subarray(100_000, 150_000)))
   })
 })

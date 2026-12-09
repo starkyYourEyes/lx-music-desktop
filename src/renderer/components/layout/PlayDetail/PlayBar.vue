@@ -28,7 +28,7 @@
         <svg v-if="isPlay" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" space="preserve">
           <use xlink:href="#icon-pause" />
         </svg>
-        <svg v-else version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" space="preserve">
+        <svg v-else :class="$style.playIcon" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" space="preserve">
           <use xlink:href="#icon-play" />
         </svg>
       </button>
@@ -37,14 +37,14 @@
           <use xlink:href="#icon-nextMusic" />
         </svg>
       </button>
+    </div>
+    <div :class="$style.footerRight">
+      <control-btns />
       <button type="button" :class="[$style.playBtn, $style.queueBtn, { [$style.playBtnActive]: isShowPlayQueue }]" :aria-label="$t('player__play_queue')" @click="isShowPlayQueue = !isShowPlayQueue">
         <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24" space="preserve">
           <use xlink:href="#icon-play-queue" />
         </svg>
       </button>
-    </div>
-    <div :class="$style.footerRight">
-      <control-btns />
       <button type="button" :class="[$style.partyBtn, {[$style.partyBtnActive]: !!party.room}]" @click="party.isShowModal = true">
         <span :class="$style.partyDot" />
         <span :class="$style.partyLabel">{{ party.room ? `房间 ${party.room.roomCode}` : '一起听' }}</span>
@@ -84,26 +84,29 @@ const progressPosition = computed(() => `${Math.min(Math.max(progress.value || 0
 .footer {
   position: relative;
   z-index: 2;
-  flex: 0 0 72px;
+  flex: 0 0 62px;
   display: grid;
   grid-template-columns: minmax(180px, 1fr) auto minmax(180px, 1fr);
   align-items: center;
   gap: 20px;
-  padding: 10px 28px 4px;
+  padding: 8px 24px 4px;
 
   &::before {
     content: '';
     position: absolute;
     inset: 0;
     z-index: -1;
-    border-top: 1px solid rgba(128, 128, 128, .14);
-    background: var(--color-surface-background, var(--color-content-background));
-    backdrop-filter: saturate(160%) blur(22px);
+    border-top: 1px solid rgba(128, 128, 128, .1);
+    background: color-mix(in srgb, var(--color-surface-background, var(--color-content-background)) 82%, transparent);
+    backdrop-filter: saturate(140%) blur(18px);
   }
 }
 
 .progressTrack {
   --progress-position: 0%;
+  --color-primary-light-100-alpha-800: var(--pd-ring-track, rgba(128, 128, 128, .16));
+  --color-primary-light-100-alpha-400: var(--pd-accent, var(--color-primary));
+  --color-primary-light-100-alpha-200: color-mix(in srgb, var(--pd-accent, var(--color-primary)) 72%, transparent);
   position: absolute;
   top: 0;
   left: 0;
@@ -121,13 +124,13 @@ const progressPosition = computed(() => `${Math.min(Math.max(progress.value || 0
   z-index: 2;
   left: clamp(4px, var(--progress-position), calc(100% - 4px));
   top: 5.5px;
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   box-sizing: border-box;
-  border: 2px solid var(--color-primary);
+  border: 2px solid var(--pd-accent, var(--color-primary));
   border-radius: 50%;
   background: var(--color-content-background);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, .28);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .24);
   transform: translate(-50%, -50%);
   pointer-events: none;
   transition: left .2s ease-out;
@@ -183,11 +186,12 @@ const progressPosition = computed(() => `${Math.min(Math.max(progress.value || 0
 }
 
 .trackInfo {
-  flex: 0 1 260px;
+  flex: 0 1 auto;
+  max-width: 220px;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   overflow: hidden;
 }
 
@@ -213,7 +217,7 @@ const progressPosition = computed(() => `${Math.min(Math.max(progress.value || 0
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 14px;
 }
 
 .footerRight {
@@ -221,28 +225,29 @@ const progressPosition = computed(() => `${Math.min(Math.max(progress.value || 0
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 12px;
+  gap: 6px;
 }
 
 .partyBtn {
   flex: none;
-  min-height: 30px;
+  min-height: 32px;
+  margin-left: 4px;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 10px;
-  border: none;
-  border-radius: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--pd-tag-border, rgba(128, 128, 128, .12));
+  border-radius: 999px;
   outline: none;
   color: var(--color-button-font);
-  background: var(--color-primary-light-900-alpha-500);
+  background: var(--pd-tag-bg, var(--color-primary-light-900-alpha-500));
   cursor: pointer;
-  font-size: 12px;
+  font-size: 12.5px;
   white-space: nowrap;
   transition: background-color .2s ease, opacity .2s ease;
 
   &:hover {
-    background: var(--color-primary-light-900-alpha-700);
+    background: var(--color-button-background-hover);
   }
 
   &:active {
@@ -250,30 +255,31 @@ const progressPosition = computed(() => `${Math.min(Math.max(progress.value || 0
   }
 
   &:focus-visible {
-    outline: 2px solid var(--color-primary);
+    outline: 2px solid var(--pd-accent, var(--color-primary));
     outline-offset: 2px;
   }
 }
 
 .partyBtnActive {
-  color: var(--color-primary);
+  color: var(--pd-lrc-active, var(--color-primary));
+  border-color: color-mix(in srgb, var(--pd-accent, var(--color-primary)) 36%, transparent);
 }
 
 .partyDot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: currentColor;
-  box-shadow: 0 0 0 3px var(--color-primary-alpha-100);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pd-accent, var(--color-primary)) 18%, transparent);
 }
 
 .playBtn {
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   display: grid;
   place-items: center;
-  padding: 6px;
+  padding: 5px;
   border: none;
   border-radius: 50%;
   color: var(--color-button-font);
@@ -296,7 +302,7 @@ const progressPosition = computed(() => `${Math.min(Math.max(progress.value || 0
   }
 
   &:focus-visible {
-    outline: 2px solid var(--color-primary);
+    outline: 2px solid var(--pd-accent, var(--color-primary));
     outline-offset: 2px;
   }
 }
@@ -304,21 +310,45 @@ const progressPosition = computed(() => `${Math.min(Math.max(progress.value || 0
 .playBtnPrimary {
   width: 42px;
   height: 42px;
-  padding: 11px;
-  color: var(--color-button-font-selected);
-  background: var(--color-primary-alpha-200);
+  padding: 10px;
+  color: #fff;
+  background: color-mix(in srgb, var(--pd-accent, var(--color-primary)) 82%, #000 18%);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--pd-accent, var(--color-primary)) 28%, transparent);
 
   &:hover {
-    background: var(--color-primary-alpha-300);
+    background: var(--pd-lrc-active, var(--color-primary));
+  }
+
+  :global(.theme-dark) & {
+    background: var(--pd-accent, var(--color-primary));
+
+    &:hover {
+      background: color-mix(in srgb, var(--pd-accent, var(--color-primary)) 86%, #fff 14%);
+    }
   }
 }
 
+// Optically center the right-pointing play triangle inside the circular button
+// (the raw #icon-play path also sits slightly left/up of the 1024 viewBox center).
+.playIcon {
+  transform: translate(2px, .5px);
+}
+
 .queueBtn {
-  margin-left: 2px;
+  width: 32px;
+  height: 32px;
+  padding: 5px;
+  border-radius: 6px;
+  opacity: .66;
+
+  &:hover {
+    opacity: .96;
+  }
 }
 
 .playBtnActive {
-  color: var(--color-primary);
+  color: var(--pd-lrc-active, var(--color-primary));
+  opacity: 1;
 }
 
 @media (max-width: 1100px) {
@@ -347,8 +377,8 @@ const progressPosition = computed(() => `${Math.min(Math.max(progress.value || 0
   }
 
   .playBtn {
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
   }
 
   .playBtnPrimary {

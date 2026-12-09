@@ -26,6 +26,7 @@ const modules = {
     list_update: 'list_update',
     list_update_position: 'list_update_position',
     list_music_get: 'list_music_get',
+    list_music_first_cover_get: 'list_music_first_cover_get',
     list_music_add: 'list_music_add',
     list_music_move: 'list_music_move',
     list_music_remove: 'list_music_remove',
@@ -133,6 +134,7 @@ const modules = {
     release_user_api_runtime: 'release_user_api_runtime',
     get_user_api_status: 'get_user_api_status',
     user_api_status: 'user_api_status',
+    user_api_list_change: 'user_api_list_change',
     user_api_show_update_alert: 'user_api_show_update_alert',
     user_api_set_allow_update_alert: 'user_api_set_allow_update_alert',
 

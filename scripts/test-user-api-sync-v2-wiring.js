@@ -54,15 +54,21 @@ assert.match(settingSource, /user_api_push/)
 assert.match(settingSource, /user_api_sync__pull_merge/)
 assert.match(settingSource, /user_api_sync__push_overwrite/)
 assert.match(settingSource, /message\.includes\('user_api_push_not_allowed'\)\s*\?\s*t\('user_api_sync__push_not_allowed'\)/)
+assert.match(settingSource, /message\.includes\('user_api_pull_not_allowed'\)\s*\?\s*t\('user_api_sync__pull_not_allowed'\)/)
 
 assert.match(read('src/common/defaultSetting.ts'), /'sync\.server\.allowUserApiPush':\s*false/)
 assert.match(read('src/common/types/app_setting.d.ts'), /'sync\.server\.allowUserApiPush':\s*boolean/)
+// Pulling stays on by default so existing paired devices keep working.
+assert.match(read('src/common/defaultSetting.ts'), /'sync\.server\.allowUserApiPull':\s*true/)
+assert.match(read('src/common/types/app_setting.d.ts'), /'sync\.server\.allowUserApiPull':\s*boolean/)
 const syncServer = read('src/renderer/views/Setting/components/SettingSync/SyncServer.vue')
 assert.match(syncServer, /updateSetting\(\{ 'sync\.server\.allowUserApiPush': \$event \}\)/)
 assert.match(syncServer, /setting__sync_server_allow_user_api_push_tip/)
+assert.match(syncServer, /SettingSwitch\(id="setting_sync_allow_user_api_pull" :model-value="appSetting\['sync\.server\.allowUserApiPull'\]" @update:model-value="updateSetting\(\{ 'sync\.server\.allowUserApiPull': \$event \}\)"\)/)
+assert.match(syncServer, /SettingRow\(:label="\$t\('setting__sync_server_allow_user_api_pull'\)" :description="\$t\('setting__sync_server_allow_user_api_pull_tip'\)" label-for="setting_sync_allow_user_api_pull"\)/)
 for (const lang of ['zh-cn', 'zh-tw', 'en-us']) {
   const translations = JSON.parse(read(`src/lang/${lang}.json`))
-  for (const key of ['setting__sync_server_allow_user_api_push', 'setting__sync_server_allow_user_api_push_tip', 'user_api_sync__push_not_allowed']) {
+  for (const key of ['setting__sync_server_allow_user_api_push', 'setting__sync_server_allow_user_api_push_tip', 'user_api_sync__push_not_allowed', 'setting__sync_server_allow_user_api_pull', 'setting__sync_server_allow_user_api_pull_tip', 'user_api_sync__pull_not_allowed']) {
     assert.equal(typeof translations[key], 'string')
     assert.ok(translations[key].length)
   }

@@ -266,3 +266,209 @@ test('left window controls keep the avatar and account-menu Settings action navi
   app.unmount()
   assert.equal(listeners.size, 0)
 })
+
+test('account avatar displays the first logged-in enabled platform in menu order and falls back on error', async() => {
+  const asidePath = path.join(root, 'src/renderer/components/layout/Aside/index.vue')
+  const listeners = new Map()
+  global.window = {
+    addEventListener: (name, handler) => listeners.set(name, handler),
+    removeEventListener: name => listeners.delete(name),
+    dispatchEvent() {},
+  }
+  const appSetting = reactive({
+    'common.controlBtnPosition': 'right',
+    'common.sidebarSettingLocation': 'bottom',
+  })
+  const qqIsLoggedIn = ref(false)
+  const qqProfile = ref(null)
+  const neteaseIsLoggedIn = ref(false)
+  const neteaseProfile = ref(null)
+  const kugouIsLoggedIn = ref(false)
+  const kugouProfile = ref(null)
+  const ControlBtns = { render: () => h('div') }
+  const NavBar = { render: () => h('div') }
+  const Transition = {
+    inheritAttrs: false,
+    props: ['enterActiveClass', 'leaveActiveClass'],
+    setup: (props, { slots }) => () => slots.default?.(),
+  }
+  const Aside = loadVueSfc(asidePath, {
+    '@common/performance/featurePolicy': loadTsModule(path.join(root, 'src/common/performance/featurePolicy.ts')),
+    '@common/utils/sidebarFontSize': loadTsModule(path.join(root, 'src/common/utils/sidebarFontSize.ts')),
+    '@renderer/store/platformPlaylists/action': { refreshPlatformUserPlaylists: async() => {} },
+    vue: { ...vue, Transition },
+    '@common/utils/vueTools': vue,
+    '@common/utils/vueRouter': {
+      useRoute: () => ({ path: '/recommend' }),
+      useRouter: () => ({ push: () => Promise.resolve() }),
+    },
+    '@renderer/store': { isFullscreen: ref(false) },
+    '@renderer/store/setting': { appSetting },
+    '@renderer/store/netease': {
+      initNeteaseAccount: async() => {},
+      isLoggedIn: neteaseIsLoggedIn,
+      logoutNeteaseAccount: async() => {},
+      profile: neteaseProfile,
+      accountStatus: ref({ isLoggedIn: false, profile: null }),
+    },
+    '@renderer/store/qqMusic': {
+      initQQMusicAccount: async() => {},
+      isLoggedIn: qqIsLoggedIn,
+      logoutQQMusicAccount: async() => {},
+      profile: qqProfile,
+      accountStatus: ref({ isLoggedIn: false, profile: null }),
+    },
+    '@renderer/store/kugouMusic': {
+      initKugouMusicAccount: async() => {},
+      isLoggedIn: kugouIsLoggedIn,
+      logoutKugouMusicAccount: async() => {},
+      profile: kugouProfile,
+      accountStatus: ref({ isLoggedIn: false, profile: null }),
+    },
+    './ControlBtns.vue': ControlBtns,
+    './NavBar.vue': NavBar,
+  }).default
+
+  const app = renderer.createApp({ render: () => h(Aside) })
+  app.config.globalProperties.$style = styleProxy
+  app.config.globalProperties.$t = key => key
+  const container = createNode('#root')
+  app.mount(container)
+
+  const getLogoButton = () => findNode(container, node =>
+    node.type == 'button' && String(node.props?.class ?? '').split(' ').includes('logo'))
+  const getAvatarImg = () => findNode(getLogoButton(), node => node.type == 'img')
+
+  // Logged out -> L X
+  assert.equal(getLogoButton().props['aria-label'], 'LX Music')
+  assert.equal(getAvatarImg(), null)
+
+  // Only KuGou logged in -> KuGou avatar (with {size} normalized)
+  kugouIsLoggedIn.value = true
+  kugouProfile.value = { userId: '3', nickname: 'KugouUser', avatarUrl: 'https://img.kugou.com/{size}/kg.jpg' }
+  await nextTick()
+  assert.equal(getLogoButton().props['aria-label'], 'KugouUser')
+  assert.equal(getAvatarImg().props.src, 'https://img.kugou.com/240/kg.jpg')
+
+  // NetEase + KuGou logged in -> NetEase comes before KuGou
+  neteaseIsLoggedIn.value = true
+  neteaseProfile.value = { userId: 2, nickname: 'NeteaseUser', avatarUrl: 'https://p1.music.126.net/wy.jpg' }
+  await nextTick()
+  assert.equal(getLogoButton().props['aria-label'], 'NeteaseUser')
+  assert.equal(getAvatarImg().props.src, 'https://p1.music.126.net/wy.jpg')
+
+  // QQ + NetEase + KuGou logged in -> QQ comes first
+  qqIsLoggedIn.value = true
+  qqProfile.value = { uin: 'o00123456', nickname: 'QQ 音乐账号' }
+  await nextTick()
+  assert.equal(getLogoButton().props['aria-label'], 'QQ 音乐账号')
+  assert.equal(getAvatarImg().props.src, 'https://q.qlogo.cn/g?b=qq&nk=123456&s=640')
+
+  // Disabling QQ feature hides it from avatar priority -> NetEase
+  appSetting['performance.features.qqRecommend'] = 'off'
+  await nextTick()
+  assert.equal(getLogoButton().props['aria-label'], 'NeteaseUser')
+  assert.equal(getAvatarImg().props.src, 'https://p1.music.126.net/wy.jpg')
+
+  // Re-enabling QQ restores QQ as first
+  appSetting['performance.features.qqRecommend'] = 'onDemand'
+  await nextTick()
+  assert.equal(getAvatarImg().props.src, 'https://q.qlogo.cn/g?b=qq&nk=123456&s=640')
+
+  // Avatar load error cascades through remaining logged-in platforms, then L X
+  getAvatarImg().props.onError()
+  await nextTick()
+  assert.equal(getLogoButton().props['aria-label'], 'NeteaseUser')
+  assert.equal(getAvatarImg().props.src, 'https://p1.music.126.net/wy.jpg')
+
+  getAvatarImg().props.onError()
+  await nextTick()
+  assert.equal(getLogoButton().props['aria-label'], 'KugouUser')
+  assert.equal(getAvatarImg().props.src, 'https://img.kugou.com/240/kg.jpg')
+
+  getAvatarImg().props.onError()
+  await nextTick()
+  assert.equal(getAvatarImg(), null)
+  assert.equal(getLogoButton().props['aria-label'], 'QQ 音乐账号')
+
+  // Logging out of QQ and logging back in resets the failed avatar state
+  qqIsLoggedIn.value = false
+  qqProfile.value = null
+  await nextTick()
+  assert.equal(getAvatarImg().props.src, 'https://p1.music.126.net/wy.jpg')
+
+  qqIsLoggedIn.value = true
+  qqProfile.value = { uin: 'o00123456', nickname: 'QQ 音乐账号' }
+  await nextTick()
+  assert.equal(getAvatarImg().props.src, 'https://q.qlogo.cn/g?b=qq&nk=123456&s=640')
+
+  // Logging out of QQ and NetEase leaves only KuGou
+  qqIsLoggedIn.value = false
+  qqProfile.value = null
+  neteaseIsLoggedIn.value = false
+  neteaseProfile.value = null
+  await nextTick()
+  assert.equal(getLogoButton().props['aria-label'], 'KugouUser')
+  assert.equal(getAvatarImg().props.src, 'https://img.kugou.com/240/kg.jpg')
+
+  // Logging out of all platforms restores L X
+  kugouIsLoggedIn.value = false
+  kugouProfile.value = null
+  await nextTick()
+  assert.equal(getLogoButton().props['aria-label'], 'LX Music')
+  assert.equal(getAvatarImg(), null)
+
+  // Online status dots reflect active logged-in platforms and hide when all providers are disabled
+  const hasClass = (node, name) => String(node.props?.class ?? '').split(' ').includes(name)
+  const getText = node => (node.children ?? []).map(child => child.type == '#text' ? child.text : getText(child)).join('')
+  assert.equal(getText(findNode(getLogoButton(), node => hasClass(node, 'accountName'))), 'LX Music')
+  assert.equal(getText(findNode(getLogoButton(), node => hasClass(node, 'statusText'))).trim(), 'kugou_account_logged_out')
+
+  qqIsLoggedIn.value = true
+  qqProfile.value = { uin: 'o00123456', nickname: 'QQUser' }
+  neteaseIsLoggedIn.value = true
+  neteaseProfile.value = { userId: 2, nickname: 'NeteaseUser', avatarUrl: 'https://p1.music.126.net/wy.jpg' }
+  await nextTick()
+  assert.equal(getText(findNode(getLogoButton(), node => hasClass(node, 'accountName'))), 'QQUser')
+  assert.ok(findNode(getLogoButton(), node => hasClass(node, 'dot_qq')))
+  assert.ok(findNode(getLogoButton(), node => hasClass(node, 'dot_netease')))
+  assert.equal(findNode(getLogoButton(), node => hasClass(node, 'dot_kugou')), null)
+  assert.equal(getText(findNode(getLogoButton(), node => hasClass(node, 'statusText'))).trim(), 'kugou_account_logged_in 2')
+
+  appSetting['performance.features.qqRecommend'] = 'off'
+  appSetting['performance.features.neteaseRecommend'] = 'off'
+  appSetting['performance.features.kugouRecommend'] = 'off'
+  await nextTick()
+  assert.equal(findNode(getLogoButton(), node => hasClass(node, 'accountStatus')), null)
+
+  const asideSource = fs.readFileSync(asidePath, 'utf8')
+  assert.doesNotMatch(asideSource, /backdrop-filter/, 'profile bar should avoid extra GPU backdrop-filter layers')
+
+  app.unmount()
+  assert.equal(listeners.size, 0)
+})
+
+test('provider segmented capsule adapts columns to 3, 2, 1, and 0 enabled providers', async() => {
+  const three = await renderNavBar()
+  assert.match(three, /--provider-cols:3/)
+  assert.doesNotMatch(three, /class="providerLabel"/)
+
+  const two = await renderNavBar({ 'performance.features.kugouRecommend': 'off' })
+  assert.match(two, /--provider-cols:2/)
+  assert.match(two, /class="providerLabel">platform_playlist__provider_netease<\/span>/)
+  assert.match(two, /class="providerLabel">platform_playlist__provider_qq_music<\/span>/)
+
+  const one = await renderNavBar({
+    'performance.features.qqRecommend': 'off',
+    'performance.features.kugouRecommend': 'off',
+  })
+  assert.match(one, /--provider-cols:1/)
+  assert.match(one, /class="providerLabel">platform_playlist__provider_netease<\/span>/)
+
+  const zero = await renderNavBar({
+    'performance.features.neteaseRecommend': 'off',
+    'performance.features.qqRecommend': 'off',
+    'performance.features.kugouRecommend': 'off',
+  })
+  assert.doesNotMatch(zero, /class="list providers"/)
+})

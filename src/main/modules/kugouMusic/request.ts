@@ -31,17 +31,22 @@ interface SigningHelpers {
   signatureWebParams: (params: Record<string, any>, data?: string | Buffer) => string
 }
 
-declare const __non_webpack_require__: NodeRequire
-const packageRequire = __non_webpack_require__
-const packageEntry = packageRequire.resolve('kugoumusicapi')
-const packageRoot = path.dirname(packageEntry)
-const signing = packageRequire(path.join(packageRoot, 'util', 'helper.js')) as SigningHelpers
-const config = packageRequire(path.join(packageRoot, 'util', 'config.json')) as {
+interface KugouConfig {
   appid: number
   clientver: number
   liteAppid: number
   liteClientver: number
 }
+
+declare const __non_webpack_require__: NodeRequire
+const packageRequire = __non_webpack_require__
+// The signing helpers pull in crypto-js and all of node-forge. This module is part of the startup
+// chunk, so load them on the first KuGou request instead of at application start.
+let signingHelpers: SigningHelpers | undefined
+let packageConfig: KugouConfig | undefined
+const packageFile = (...parts: string[]) => path.join(path.dirname(packageRequire.resolve('kugoumusicapi')), ...parts)
+const getSigning = () => signingHelpers ??= packageRequire(packageFile('util', 'helper.js')) as SigningHelpers
+const getConfig = () => packageConfig ??= packageRequire(packageFile('util', 'config.json')) as KugouConfig
 
 const parseSetCookie = (cookie: string): string => cookie.split(';', 1)[0]?.trim() ?? ''
 
@@ -57,6 +62,8 @@ export const createKugouRequest = (fetchImpl: FetchLike = globalThis.fetch): Kug
 
     const cookie = options.cookie ?? {}
     const isLite = process.env.platform == 'lite'
+    const config = getConfig()
+    const signing = getSigning()
     const appid = isLite ? config.liteAppid : config.appid
     const clientver = isLite ? config.liteClientver : config.clientver
     const dfid = cookie.dfid || '-'

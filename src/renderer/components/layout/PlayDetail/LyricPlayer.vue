@@ -4,7 +4,7 @@
       <div
         v-show="!isShowLrcSelectContent"
         ref="dom_lyric"
-        :class="['lyric', $style.lyric, { [$style.draging]: isMsDown }, { [$style.lrcActiveZoom]: isZoomActiveLrc }]" :style="lrcStyles"
+        :class="['lyric', $style.lyric, { [$style.draging]: isMsDown }, { [$style.lrcActiveZoom]: isZoomActiveLrc }, { [$style.swapExtended]: isSwapLyricExtended }]" :style="lrcStyles"
         @wheel="handleWheel" @mousedown="handleLyricMouseDown" @touchstart="handleLyricTouchStart"
         @contextmenu.stop="handleShowLyricMenu"
       >
@@ -68,6 +68,7 @@ export default {
   setup() {
     const isZoomActiveLrc = computed(() => appSetting['playDetail.isZoomActiveLrc'])
     const isShowLyricProgressSetting = computed(() => appSetting['playDetail.isShowLyricProgressSetting'])
+    const isSwapLyricExtended = computed(() => appSetting['player.isSwapLyricTranslationAndRoma'])
 
     const {
       dom_lyric,
@@ -173,6 +174,7 @@ export default {
       isShowLrcSelectContent,
       isShowLyricProgressSetting,
       isZoomActiveLrc,
+      isSwapLyricExtended,
       isStopScroll,
       lyricMenuVisible,
       lyricMenuXY,
@@ -206,26 +208,37 @@ export default {
   height: 100%;
   overflow: hidden;
   font-size: var(--playDetail-lrc-font-size, 16px);
-  -webkit-mask-image: linear-gradient(transparent 0%, #fff 16%, #fff 84%, transparent 100%);
+  -webkit-mask-image: linear-gradient(transparent 0%, #fff 12%, #fff 88%, transparent 100%);
   cursor: grab;
   &.draging {
     cursor: grabbing;
   }
   :global {
     .font-lrc {
-      color: var(--color-450);
+      color: var(--pd-lrc-color, var(--color-450));
     }
     .line-content {
-      line-height: 1.2;
-      padding: calc(var(--playDetail-lrc-font-size, 16px) * .62) 1px;
+      line-height: 1.28;
+      padding: calc(var(--playDetail-lrc-font-size, 16px) * .56) 1px;
       overflow-wrap: break-word;
-      color: var(--color-450);
+      color: var(--pd-lrc-color, var(--color-450));
       transition: @transition-normal;
-      transition-property: padding;
+      transition-property: padding, opacity;
 
       .extended {
-        font-size: 0.8em;
-        margin-top: 5px;
+        font-size: 0.78em;
+        line-height: 1.35;
+        margin-top: 4px;
+        opacity: .78;
+
+        // When both romaji and translation exist (default order: romaji first,
+        // translation second), keep romaji lighter and tighter than translation.
+        &:not(:last-of-type) {
+          font-size: 0.68em;
+          margin-top: 3px;
+          opacity: .56;
+          letter-spacing: .02em;
+        }
       }
       &.line-mode {
         .font-lrc {
@@ -233,12 +246,23 @@ export default {
           transition-property: font-size, color;
         }
       }
-      &.line-mode.active .font-lrc, &.font-mode.played .font-lrc {
-        color: var(--color-primary-dark-200);
+      &.active > .line > .font-lrc {
+        font-weight: 600;
+      }
+      &.line-mode.active .font-lrc,
+      &.font-mode.active .extended .font-lrc {
+        color: var(--pd-lrc-active, var(--color-primary-dark-200));
+      }
+      &.active .extended {
+        opacity: .88;
+
+        &:not(:last-of-type) {
+          opacity: .66;
+        }
       }
       &.font-mode .extended .font-lrc {
-        transition: @transition-slow;
-        transition-property: font-size, color;
+        transition: @transition-normal;
+        transition-property: font-size, color, opacity;
       }
 
       &.font-mode > .line > .font-lrc {
@@ -247,36 +271,81 @@ export default {
           transition-property: font-size;
           font-size: 1em;
           background-repeat: no-repeat;
-          background-color: var(--color-450);
-          background-image: -webkit-linear-gradient(top, var(--color-primary-dark-200), var(--color-primary-dark-200));
+          background-color: var(--pd-lrc-color, var(--color-450));
+          background-image: -webkit-linear-gradient(top, var(--pd-lrc-active, var(--color-primary-dark-200)), var(--pd-lrc-active, var(--color-primary-dark-200)));
           -webkit-text-fill-color: transparent;
           -webkit-background-clip: text;
           background-size: 0 100%;
         }
       }
+
+      // Already-played lines in karaoke mode recede softly instead of staying
+      // lit in the active colour and competing with the current line.
+      &.font-mode.played:not(.active) {
+        opacity: .72;
+
+        > .line > .font-lrc > span {
+          background-image: none;
+          background-color: transparent;
+          -webkit-text-fill-color: var(--pd-lrc-color, var(--color-450));
+        }
+      }
     }
   }
-  // p {
-  //   padding: 8px 0;
-  //   line-height: 1.2;
-  //   overflow-wrap: break-word;
-  //   transition: @transition-normal !important;
-  //   transition-property: color, font-size;
-  // }
-  // .lrc-active {
-  //   color: var(--color-primary);
-  //   font-size: 1.2em;
-  // }
+}
+.swapExtended {
+  :global {
+    .line-content {
+      .extended {
+        &:not(:last-of-type) {
+          font-size: 0.78em;
+          margin-top: 4px;
+          opacity: .78;
+          letter-spacing: normal;
+        }
+        & + br + .extended {
+          font-size: 0.68em;
+          margin-top: 3px;
+          opacity: .56;
+          letter-spacing: .02em;
+        }
+      }
+      &.active .extended {
+        &:not(:last-of-type) {
+          opacity: .88;
+        }
+        & + br + .extended {
+          opacity: .66;
+        }
+      }
+    }
+  }
 }
 .lrcActiveZoom {
   :global {
     .line-content {
       &.active {
         .extended {
-          font-size: .94em;
+          font-size: .84em;
+
+          &:not(:last-of-type) {
+            font-size: .72em;
+          }
         }
         .line {
-          font-size: 1.1em;
+          font-size: 1.14em;
+        }
+      }
+    }
+  }
+  &.swapExtended {
+    :global {
+      .line-content.active .extended {
+        &:not(:last-of-type) {
+          font-size: .84em;
+        }
+        & + br + .extended {
+          font-size: .72em;
         }
       }
     }
@@ -292,7 +361,7 @@ export default {
   pointer-events: none;
   // opacity: .5;
   .line {
-    border-top: 2px dotted var(--color-primary-dark-100);
+    border-top: 2px dotted var(--pd-lrc-active, var(--color-primary-dark-100));
     opacity: .15;
     margin-right: 30px;
     -webkit-mask-image: linear-gradient(90deg, transparent 0%, transparent 15%, #fff 100%);
@@ -303,7 +372,7 @@ export default {
     top: -14px;
     line-height: 1.2;
     font-size: 12px;
-    color: var(--color-primary-dark-100);
+    color: var(--pd-lrc-active, var(--color-primary-dark-100));
     opacity: .7;
   }
   .skipBtn {
@@ -336,7 +405,7 @@ export default {
   width: 100%;
   font-size: var(--playDetail-lrc-font-size, 16px);
   z-index: 10;
-  color: var(--color-400);
+  color: var(--pd-lrc-color, var(--color-400));
 
   .lyricSelectline {
     padding: calc(var(--playDetail-lrc-font-size, 16px) / 2) 1px;
@@ -349,7 +418,7 @@ export default {
     font-size: 14px;
   }
   .lrcActive {
-    color: var(--color-primary);
+    color: var(--pd-lrc-active, var(--color-primary));
   }
 }
 

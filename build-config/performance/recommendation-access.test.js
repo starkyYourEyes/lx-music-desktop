@@ -313,3 +313,85 @@ test('main IPC gates page-only endpoints while preserving account and core music
     }
   }
 })
+
+test('NetEase page keeps its loaded recommendation across leave and re-entry, and drops it when disabled', async() => {
+  const h = rendererHarness()
+  let homeCalls = 0
+  const { useRecommendData } = loadTs('src/renderer/views/Recommend/useRecommendData.ts', {
+    '@common/utils/vueTools': vue,
+    '@renderer/utils/ipc': {
+      getNeteaseRecommendPlaylists: async() => [{ id: 'playlist' }],
+      getNeteaseHomeRecommendation: async({ sections }) => {
+        homeCalls++
+        return sections.includes('charts') ? { charts: [{ id: 'chart' }] } : { radarPlaylists: [{ id: 'radar' }], styleSongs: [], dailySongCategoryPlaylists: [], similarSongs: [], recommendPlaylists: [] }
+      },
+    },
+    '@renderer/store/netease': { isLoggedIn: vue.ref(false) }, '@renderer/store/setting': { appSetting: h.settings },
+    '@renderer/store/privateFm/state': { isPrivateFmMode: vue.ref(false) }, '@renderer/store/privateFm/action': {}, '@renderer/store/dailyRecommend/action': {},
+    './constants': { RECOMMEND_CACHE_TTL: Number.POSITIVE_INFINITY, EXPLORE_PLAYLIST_LIMIT: 30, HOME_RECOMMEND_PLAYLIST_LIMIT: 12, HOME_SONG_LIMIT: 12 },
+    '@renderer/core/features/recommendationAccess': h.api,
+  })
+  const mount = () => {
+    const scope = vue.effectScope()
+    const page = scope.run(() => useRecommendData({ accountKey: vue.ref('account'), isExploreMode: vue.ref(false), playlistScrollRef: vue.ref(null), onHomeSongsUpdated() {} }))
+    return { scope, page }
+  }
+  const first = mount()
+  await first.page.loadRecommendPlaylists(); await tick()
+  assert.equal(homeCalls, 2)
+  first.scope.stop()
+
+  const second = mount()
+  await second.page.loadRecommendPlaylists()
+  assert.equal(homeCalls, 2, 're-entering the page should reuse the cached recommendation')
+  assert.deepEqual(second.page.homeRadarPlaylists.value.map(item => item.id), ['radar'])
+  assert.deepEqual(second.page.homeCharts.value.map(item => item.id), ['chart'])
+  second.scope.stop()
+
+  h.settings['performance.features.neteaseRecommend'] = 'off'
+  h.settings['performance.features.neteaseRecommend'] = 'onDemand'
+  const third = mount()
+  await third.page.loadRecommendPlaylists()
+  assert.equal(homeCalls, 4, 'disabling recommendations while the page is closed should drop the cache')
+  third.scope.stop()
+})
+
+test('Kugou page keeps its loaded recommendation across leave and re-entry, and drops it when disabled', async() => {
+  const h = rendererHarness()
+  const calls = { public: 0, rank: 0, daily: 0 }
+  const { useKugouRecommendData } = loadTs('src/renderer/views/KugouRecommend/useKugouRecommendData.ts', {
+    '@common/utils/vueTools': { ...vue, onBeforeUnmount() {} }, '@common/kugouMusic': { isKugouAuthError: () => false },
+    '@renderer/store/kugouMusic': {},
+    '@renderer/utils/ipc': {
+      getKugouPublicRecommendation: async() => { calls.public++; return { playlists: [{ id: 'playlist' }], ranks: [] } },
+      getKugouRankRecommendation: async() => { calls.rank++; return { rank: null, songs: [{ id: 'song' }] } },
+      getKugouDailyRecommendSongs: async() => { calls.daily++; return [{ id: 'daily' }] },
+      getKugouStyleRecommendation: async() => [],
+      getKugouPrivateFmSongs: async() => [],
+    },
+    '@renderer/core/features/recommendationAccess': h.api,
+  })
+  const mount = () => {
+    const scope = vue.effectScope()
+    const page = scope.run(() => useKugouRecommendData({ accountKey: vue.ref('account') }))
+    return { scope, page }
+  }
+  const first = mount()
+  await Promise.all([first.page.loadPublic(), first.page.loadPrivate()])
+  first.scope.stop()
+
+  const second = mount()
+  await Promise.all([second.page.loadPublic(), second.page.loadPrivate()])
+  assert.deepEqual(calls, { public: 1, rank: 1, daily: 1 }, 're-entering the page should reuse the cached recommendation')
+  assert.deepEqual(second.page.playlists.value.map(item => item.id), ['playlist'])
+  assert.deepEqual(second.page.publicSongs.value.map(item => item.id), ['song'])
+  assert.deepEqual(second.page.dailySongs.value.map(item => item.id), ['daily'])
+  second.scope.stop()
+
+  h.settings['performance.features.kugouRecommend'] = 'off'
+  h.settings['performance.features.kugouRecommend'] = 'onDemand'
+  const third = mount()
+  await Promise.all([third.page.loadPublic(), third.page.loadPrivate()])
+  assert.deepEqual(calls, { public: 2, rank: 2, daily: 2 }, 'disabling recommendations while the page is closed should drop the cache')
+  third.scope.stop()
+})

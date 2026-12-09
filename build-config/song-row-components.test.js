@@ -317,19 +317,35 @@ const createMusicListHarness = async(actionButtonsVisible, options = {}) => {
     ...require('vue'),
     ref: initialValue => ref(initialValue === -1 ? 0 : initialValue),
   }
+  const PlaylistProfileHeader = loadVueSfc(path.join(root, 'src/renderer/views/List/MusicList/components/PlaylistProfileHeader.vue'), {
+    '@common/utils/vueTools': require('vue'),
+  }).default
+  const musicListUtils = loadTsModule(path.join(root, 'src/renderer/views/List/MusicList/utils.ts'), {
+    '@common/utils/common': { encodePath: path => path },
+  })
   const MusicList = loadVueSfc(musicListPath, {
     '@common/utils/electron': { clipboardWriteText: noop },
-    '@common/utils/common': { encodePath: path => path },
     '@common/utils/vueTools': vueTools,
-    '@renderer/store/platformPlaylists/action': { getPlatformPlaylistFailure: noop },
+    '@renderer/components/common/TrackArtwork/artworkSession': {
+      artworkSession: {
+        peek: musicInfo => musicInfo?.meta?.picUrl ?? undefined,
+        resolve: async() => null,
+      },
+    },
+    '@renderer/store/platformPlaylists/action': {
+      getPlatformPlaylistFailure: noop,
+      retryPlatformUserPlaylistGroup: async() => {},
+    },
     '@renderer/store/utils': {
       canOpenPrimaryDownload: () => true,
       canStartPlayback: () => false,
     },
+    './components/PlaylistProfileHeader.vue': PlaylistProfileHeader,
     './components/SearchList.vue': EmptyStub,
     './components/MusicSortModal.vue': EmptyStub,
     './components/MusicToggleModal.vue': EmptyStub,
     './components/ListProfileEditModal.vue': EmptyStub,
+    './utils': musicListUtils,
     './useListInfo': () => ({
       rightClickSelectedIndex: value(-1),
       selectedIndex: value(0),
@@ -431,6 +447,7 @@ const createMusicListHarness = async(actionButtonsVisible, options = {}) => {
       return () => {
         observed.virtualListAttrs.push({ ...attrs })
         const header = slots.header?.()
+        const stickyHeader = slots.stickyHeader?.()
         if (header) observed.headerRenders++
         const rows = props.list.map((rowItem, index) => {
           const renderedRow = slots.default?.({ item: rowItem, index })
@@ -440,7 +457,7 @@ const createMusicListHarness = async(actionButtonsVisible, options = {}) => {
         })
         const footer = slots.footer?.()
         if (footer) observed.footerRenders++
-        return h('div', { class: 'virtualized-list' }, [header, ...rows, footer])
+        return h('div', { class: 'virtualized-list' }, [header, stickyHeader, ...rows, footer])
       }
     },
   })
@@ -740,7 +757,7 @@ const assertOnlineListMode = async(actionButtonsVisible) => {
   assert.match(html, /class="artist"[^>]*>Online Artist</)
   assert.match(html, />tag__lossless_24bit</)
   assert.match(html, />wy</)
-  assert.deepEqual(observed.titleCellSlots[0].map(vnode => vnode.children), ['tag__lossless_24bit', 'wy'])
+  assert.deepEqual(observed.titleCellSlots[0].map(vnode => vnode.children), ['wy', 'tag__lossless_24bit'])
   assert.equal(countRenderedText(html, 'Online Album'), 1)
   assert.equal(countRenderedText(html, '04:05'), 1)
   assert.equal(observed.actionButtons, actionButtonsVisible ? 1 : 0)
@@ -785,10 +802,12 @@ const assertMusicListMode = async(actionButtonsVisible) => {
   })
   assert.match(html, /class="title"[^>]*>Saved Song</)
   assert.match(html, /class="artist"[^>]*>Saved Artist</)
-  assert.deepEqual(observed.titleCellSlots[0].map(vnode => ({
-    class: vnode.props.class,
-    children: vnode.children,
-  })), [{ class: 'no-select badge badge-theme-tertiary', children: 'wy' }])
+  assert.deepEqual(observed.titleCellSlots[0]
+    .filter(vnode => typeof vnode.type == 'string')
+    .map(vnode => ({
+      class: vnode.props.class,
+      children: vnode.children,
+    })), [{ class: 'no-select badge badge-theme-tertiary', children: 'wy' }])
   assert.equal(countRenderedText(html, 'Saved Album'), 1)
   assert.equal(countRenderedText(html, '05:06'), 1)
   assert.equal(observed.actionButtons, actionButtonsVisible ? 1 : 0)

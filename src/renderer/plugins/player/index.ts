@@ -227,7 +227,12 @@ export const createAudio = () => {
         mediaSource = audioContext.createMediaElementSource(next)
         handleMediaListChange()
       } else if (featurePolicy.mediaDeviceId != 'default') {
-        await audio.setSinkId(featurePolicy.mediaDeviceId)
+        // The buffered media is fine; only the output is unavailable. Rejecting here would be read
+        // as a media error and discard a valid URL, so keep the element on the default output, as
+        // the device watcher does when it cannot select the saved device.
+        await audio.setSinkId(featurePolicy.mediaDeviceId).catch((error: unknown) => {
+          console.warn('output device unavailable for the preloaded audio; using the default output', error)
+        })
       }
     },
     canonicalizeUrl(value) {

@@ -107,7 +107,8 @@ test('production playback routing snapshots platform sources for playback, prelo
     ['user_api_qq', 'user_api_backup', 'user_api_netease'])
   assert.deepEqual((await request('kg')).session.sourceIds,
     ['user_api_default', 'user_api_backup', 'user_api_netease'])
-  assert.deepEqual((await request('wy', 'postCommitError')).session.sourceIds, ['user_api_netease'])
+  assert.deepEqual((await request('wy', 'postCommitError')).session.sourceIds,
+    ['user_api_netease', 'user_api_backup'])
   appSetting['common.apiSourceByPlatform'].wy = 'user_api_new'
   assert.deepEqual((await request('wy', 'forceRefresh')).session.sourceIds,
     ['user_api_new', 'user_api_backup', 'user_api_netease'])

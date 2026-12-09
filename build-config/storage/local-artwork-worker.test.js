@@ -74,13 +74,8 @@ test('a large artwork request waits for one-time owned-child configuration befor
     await worker.configureRunTempRoot(config)
     const output = await observedOutput
 
-    if (process.platform == 'linux') {
-      assert.equal(path.dirname(output), config.childPath)
-      assert.deepEqual(await fsp.readFile(output), createPicture(0x31).data)
-    } else {
-      assert.match(output, /^data:image\/png;base64,/)
-      assert.deepEqual(await fsp.readdir(config.childPath), [])
-    }
+    assert.equal(path.dirname(output), config.childPath)
+    assert.deepEqual(await fsp.readFile(output), createPicture(0x31).data)
   } finally {
     fixture.cleanup()
   }
@@ -174,8 +169,7 @@ test('worker configuration is immutable and keeps writes in the first owned chil
     await assert.rejects(Promise.resolve(worker.configureRunTempRoot(second)), /run_temp_root_already_configured/)
     const output = await worker.getMusicFilePic(path.join(fixture.path, 'song.mp3'))
 
-    if (process.platform == 'linux') assert.equal(path.dirname(output), first.config.childPath)
-    else assert.match(output, /^data:image\/png;base64,/)
+    assert.equal(path.dirname(output), first.config.childPath)
     assert.deepEqual(await fsp.readdir(secondPath), [])
   } finally {
     fixture.cleanup()
@@ -322,10 +316,11 @@ test('worker reclaims an exclusive output when the owned child is swapped during
   }
 })
 
-test('Windows falls back before pathname creation when an open child can be junction-swapped', {
+test('Windows writes no artwork bytes outside the owned child when it is junction-swapped during the open', {
   skip: process.platform != 'win32',
 }, async() => {
-  // Catches treating an open Windows directory handle as an openat-style ownership boundary.
+  // The pathname create can land in the junction target, but the identity check before writing finds no
+  // file at the owned path, so the artwork falls back inline and at most an empty file is left outside.
   const fixture = createTestStorageRoot('worker-windows-junction-race')
   try {
     const { config } = await createOwnedArtworkConfig(fixture)
@@ -371,17 +366,20 @@ test('Windows falls back before pathname creation when an open child can be junc
     const output = await worker.getMusicFilePic(path.join(fixture.path, 'song.mp3'))
 
     assert.equal(guardProbeRan, true)
-    assert.equal(exclusiveOpens, 0)
+    assert.equal(exclusiveOpens, 1)
     assert.match(output, /^data:image\/png;base64,/)
-    assert.deepEqual(await fsp.readdir(outside), [])
+    for (const name of await fsp.readdir(outside)) {
+      assert.equal((await fsp.stat(path.join(outside, name))).size, 0, 'no artwork bytes may reach the junction target')
+    }
     assert.deepEqual(await fsp.readdir(config.childPath), [])
   } finally {
     fixture.cleanup()
   }
 })
 
-test('non-Linux workers fall back before exclusive pathname creation', async() => {
-  // Catches unsupported directory-FD paths reaching a pathname create on macOS or Windows.
+test('non-Linux workers write large artwork with an exclusive create in the owned child', async() => {
+  // macOS and Windows have no /proc/self/fd, so they create the file by pathname inside the validated
+  // per-user child; the identity checks around the open still refuse a swapped directory.
   const fixture = createTestStorageRoot('worker-non-linux-fallback')
   const originalPlatform = process.platform
   try {
@@ -400,9 +398,9 @@ test('non-Linux workers fall back before exclusive pathname creation', async() =
 
     const output = await worker.getMusicFilePic(path.join(fixture.path, 'song.mp3'))
 
-    assert.equal(exclusiveOpens, 0)
-    assert.match(output, /^data:image\/png;base64,/)
-    assert.deepEqual(await fsp.readdir(config.childPath), [])
+    assert.equal(exclusiveOpens, 1)
+    assert.equal(path.dirname(output), config.childPath)
+    assert.deepEqual(await fsp.readFile(output), createPicture(0x47).data)
   } finally {
     Object.defineProperty(process, 'platform', { value: originalPlatform })
     fixture.cleanup()

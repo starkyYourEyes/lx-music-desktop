@@ -42,7 +42,11 @@ const harness = (options = {}) => {
   const states = []
   const runtime = loadTs('src/renderer/core/features/downloadRuntime.ts', {
     '@common/utils/vueTools': vue,
-    '@common/performance/featurePolicy': { getFeatureMode: () => settings['performance.features.download'] },
+    '@common/performance/featurePolicy': {
+      getFeatureMode: () => options.featureMode
+        ? options.featureMode(settings['performance.features.download'])
+        : settings['performance.features.download'],
+    },
     '@renderer/store/setting': { appSetting: settings },
     '@renderer/worker/utils': { downloadWorkerManager: manager },
     './runtime': { reportFeatureState: (_id, status) => { states.push(status) }, registerFeaturePreparation: () => () => {} },
@@ -202,6 +206,95 @@ test('shutdown waits for postprocessing even after a metadata error', async() =>
   lyric.resolve(); await rejected
   assert.equal(first.status, STATUS.ERROR)
   assert.match(h.runtime.getDownloadRuntimeStatus().error, /tag write failed/)
+})
+
+test('a song without a timed lyric still completes and skips only the lyric file', async() => {
+  const h = harness({ getLyric: async() => { throw new Error('failed') } })
+  const first = task('one'); h.list.push(first)
+  await h.runtime.prepareDownloadRuntime()
+  await h.actions.startDownloadTasks(h.list); await tick()
+  h.event('one', 'complete'); await tick(); await tick()
+  assert.equal(first.status, STATUS.COMPLETED)
+  assert.equal(h.calls.includes('meta'), true)
+  assert.equal(h.calls.includes('lyric'), false)
+})
+
+test('a waiting task whose cancelled run is still settling cannot spin the scheduler', async() => {
+  const url = deferred()
+  let spinning = false
+  let modeReads = 0
+  // The scheduler re-checks the feature mode on every loop turn; an endless loop of microtasks would
+  // freeze the test runner, so report 'off' after far more turns than any real schedule needs.
+  const h = harness({
+    url: () => url.promise,
+    featureMode: mode => {
+      if (++modeReads <= 10_000) return mode
+      spinning = true
+      return 'off'
+    },
+  })
+  h.settings['download.maxDownloadNum'] = 2
+  const one = task('one', null)
+  const two = task('two')
+  h.list.push(one, two)
+  await h.runtime.prepareDownloadRuntime()
+  await h.actions.startDownloadTasks([one]); await tick()
+  h.settings['performance.features.download'] = 'off'
+  h.settings['performance.features.download'] = 'onDemand'
+  await h.actions.startDownloadTasks([two]); await tick()
+  await h.actions.startDownloadTasks([one]); await tick()
+  assert.equal(one.status, STATUS.WAITING)
+
+  modeReads = 0
+  h.event('two', 'complete'); await tick(); await tick()
+
+  assert.equal(spinning, false)
+  url.resolve({ url: 'https://late.test/file' }); await tick()
+})
+
+// Switching downloads off and on while a URL is pending leaves a cancelled run that settles later.
+const withSettlingRun = async(maxDownloadNum) => {
+  const url = deferred()
+  const h = harness({ url: () => url.promise })
+  h.settings['download.maxDownloadNum'] = maxDownloadNum
+  const one = task('one', null)
+  h.list.push(one)
+  await h.runtime.prepareDownloadRuntime()
+  await h.actions.startDownloadTasks([one]); await tick()
+  h.settings['performance.features.download'] = 'off'
+  h.settings['performance.features.download'] = 'onDemand'
+  assert.equal(one.status, STATUS.PAUSE)
+  return { h, one, url }
+}
+
+test('starting a task whose cancelled run is still settling queues it until the run is released', async() => {
+  const { h, one, url } = await withSettlingRun(2)
+  await h.actions.startDownloadTasks([one]); await tick()
+  assert.equal(one.status, STATUS.WAITING)
+  assert.equal(h.calls.includes('start:one'), false)
+
+  url.resolve({ url: 'https://late.test/file' }); await tick(); await tick()
+  assert.equal(h.calls.includes('start:one'), true)
+  assert.equal(one.status, STATUS.RUN)
+})
+
+test('a restart queued behind a full download slot survives the cancelled run being released', async() => {
+  const { h, one, url } = await withSettlingRun(1)
+  await h.actions.startDownloadTasks([one]); await tick()
+  assert.equal(one.status, STATUS.WAITING)
+
+  url.resolve({ url: 'https://late.test/file' }); await tick(); await tick()
+  assert.equal(h.calls.includes('start:one'), true)
+  assert.equal(one.status, STATUS.RUN)
+})
+
+test('pausing a queued restart keeps the task paused once its old run is released', async() => {
+  const { h, one, url } = await withSettlingRun(2)
+  await h.actions.startDownloadTasks([one]); await tick()
+  const pausing = h.actions.pauseDownloadTasks([one])
+  url.resolve({ url: 'https://late.test/file' }); await pausing; await tick(); await tick()
+  assert.equal(one.status, STATUS.PAUSE)
+  assert.equal(h.calls.includes('start:one'), false)
 })
 
 test('queue persistence failures reject shutdown and can be retried', async() => {

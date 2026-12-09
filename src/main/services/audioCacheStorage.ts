@@ -19,6 +19,12 @@ const AUDIO_CACHE_FILE_PATTERN = /^([0-9a-f]{64})\.(?:part|[a-z0-9]{1,8})$/
 const FILE_MODE = 0o600
 const DIR_MODE = 0o700
 
+/** One open `.part` file: write chunks through it, then close it. */
+export interface AudioCachePartWriter {
+  write: (offset: number, data: Uint8Array) => Promise<void>
+  close: () => Promise<void>
+}
+
 export interface AudioCacheStorage {
   readonly audioCacheRoot: string
   readonly defaultAudioCacheRoot: string
@@ -27,6 +33,8 @@ export interface AudioCacheStorage {
   ensureDirectory: () => void
   getPartPath: (fileKey: string) => string
   getCompletePath: (fileKey: string, ext: string) => string
+  /** Validates the directory and opens the `.part` file once, for a run of chunk writes. */
+  openPartWriter: (fileKey: string) => Promise<AudioCachePartWriter>
   writePartAt: (fileKey: string, offset: number, data: Uint8Array) => Promise<void>
   readPartSlice: (fileKey: string, start: number, end: number) => Promise<Buffer>
   createPartReadStream: (fileKey: string, start: number, endInclusive: number) => fs.ReadStream
@@ -186,30 +194,56 @@ export const createAudioCacheStorage = ({
     withValidatedAudioDir(() => {})
   }
 
-  const writePartAt = async(fileKey: string, offset: number, data: Uint8Array): Promise<void> => {
-    if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('audio_cache_offset_invalid')
+  // The directory checks are synchronous, so a stream pays for them once per run of chunks rather
+  // than once per chunk. The open handle stays bound to this file even if the path changes later.
+  const openPartWriter = async(fileKey: string): Promise<AudioCachePartWriter> => {
     const safeKey = assertValidFileKey(fileKey)
-    if (data.byteLength == 0) return
-    await withValidatedAudioDirAsync(async dirPath => {
+    const handle = await withValidatedAudioDirAsync(async dirPath => {
       const partPath = path.join(dirPath, `${safeKey}.part`)
       const flags = fs.constants.O_CREAT | fs.constants.O_RDWR | noFollowFlag()
-      const handle = await fsp.open(partPath, flags, FILE_MODE)
+      const opened = await fsp.open(partPath, flags, FILE_MODE)
       try {
-        const stat = await handle.stat({ bigint: true })
+        const stat = await opened.stat({ bigint: true })
         if (!stat.isFile()) throw new Error('audio_cache_target_invalid')
+        if (process.platform != 'win32') {
+          try { await opened.chmod(FILE_MODE) } catch {}
+        }
+        return opened
+      } catch (error) {
+        await opened.close().catch(() => {})
+        throw error
+      }
+    })
+    let closed = false
+    return {
+      write: async(offset, data) => {
+        if (closed) throw new Error('audio_cache_writer_closed')
+        if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('audio_cache_offset_invalid')
         let written = 0
         while (written < data.byteLength) {
           const { bytesWritten } = await handle.write(data, written, data.byteLength - written, offset + written)
           if (bytesWritten <= 0) throw new Error('audio_cache_write_short')
           written += bytesWritten
         }
-      } finally {
+      },
+      close: async() => {
+        if (closed) return
+        closed = true
         await handle.close()
-      }
-      if (process.platform != 'win32') {
-        try { await fsp.chmod(partPath, FILE_MODE) } catch {}
-      }
-    })
+      },
+    }
+  }
+
+  const writePartAt = async(fileKey: string, offset: number, data: Uint8Array): Promise<void> => {
+    if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('audio_cache_offset_invalid')
+    assertValidFileKey(fileKey)
+    if (data.byteLength == 0) return
+    const writer = await openPartWriter(fileKey)
+    try {
+      await writer.write(offset, data)
+    } finally {
+      await writer.close()
+    }
   }
 
   const readPartSlice = async(fileKey: string, start: number, end: number): Promise<Buffer> => {
@@ -486,6 +520,7 @@ export const createAudioCacheStorage = ({
     ensureDirectory,
     getPartPath,
     getCompletePath,
+    openPartWriter,
     writePartAt,
     readPartSlice,
     createPartReadStream,

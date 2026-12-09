@@ -7,11 +7,13 @@ import { isWin } from '@common/utils'
 const MIN_WINDOW_HEIGHT = 38
 const MAX_EXTENDED_LINES = 1
 
-const getAutoHeightBounds = (windowWidth, windowHeight, targetHeight) => ({
+// Grow and shrink around the window's vertical centre, so the lyric stays put as lines come and go.
+const getAutoHeightBounds = (windowWidth, targetHeight) => ({
   x: 0,
-  y: windowHeight - targetHeight,
+  y: 0,
   w: windowWidth,
   h: targetHeight,
+  anchor: 'center',
 })
 
 export default () => {
@@ -48,7 +50,7 @@ export default () => {
       const paddingBottom = Math.max(0, setting['desktopLyric.style.paddingBottom'])
       const targetHeight = Math.max(MIN_WINDOW_HEIGHT, Math.ceil(contentHeight + paddingTop + paddingBottom))
       if (Math.abs(window.innerHeight - targetHeight) < 2) return
-      setWindowBounds(getAutoHeightBounds(window.innerWidth, window.innerHeight, targetHeight))
+      setWindowBounds(getAutoHeightBounds(window.innerWidth, targetHeight))
     })
   }
 

@@ -111,12 +111,14 @@ const stableFileHash = async(fsApi, filePath, expectedIdentity, lease) => {
   }
 }
 
-const createDirectoryManifestInternal = async(fsApi, rootPath, lease) => {
+const createDirectoryManifestInternal = async(fsApi, rootPath, lease, excludeEntry) => {
   const manifest = []
 
   const visit = async(entryPath, relativePath) => {
     lease?.assertHeld()
     const before = await awaitWithLease(lstatAsync(fsApi, entryPath), lease)
+    // Excluded entries are left out of the manifest, so they are neither copied nor verified.
+    if (relativePath != '.' && excludeEntry?.({ relativePath, stats: before })) return
     if (before.isSymbolicLink()) {
       throw new UnsupportedDirectoryEntryError(`Migration does not support linked data: ${relativePath}`)
     }
@@ -525,6 +527,7 @@ const copyDirectoryWithManifestPromotion = async({
   logger = console,
   writePayloadMarker,
   beforePromotion,
+  excludeSourceEntry,
 }) => {
   assertDirectChild(rootPath, destinationPath)
   assertDirectChild(rootPath, stagePrefix)
@@ -542,7 +545,7 @@ const copyDirectoryWithManifestPromotion = async({
     let sourceManifest
     try {
       lease.assertHeld()
-      sourceManifest = await createDirectoryManifestInternal(fsApi, sourcePath, lease)
+      sourceManifest = await createDirectoryManifestInternal(fsApi, sourcePath, lease, excludeSourceEntry)
       lease.assertHeld()
     } catch (error) {
       if (error instanceof UnsupportedDirectoryEntryError || error instanceof DirectorySourceChangedError) throw error
@@ -571,7 +574,7 @@ const copyDirectoryWithManifestPromotion = async({
     let finalSourceManifest
     try {
       lease.assertHeld()
-      finalSourceManifest = await createDirectoryManifestInternal(fsApi, sourcePath, lease)
+      finalSourceManifest = await createDirectoryManifestInternal(fsApi, sourcePath, lease, excludeSourceEntry)
       lease.assertHeld()
     } catch (error) {
       throw new DirectorySourceChangedError(`Migration source changed during copy: ${error.message}`)

@@ -159,17 +159,23 @@ export const audioCacheGetSync = (
 export const audioCacheGet = async(
   input: AudioCacheKeyV1 & { nowMs?: number },
 ): Promise<CacheReadResult<AudioCacheEntryV1>> => {
+  // Reject bad input before the gate: a throw inside it would close the whole cache database.
   assertValidKey(input)
+  if (input.nowMs != null) assertSafeNonNegativeInt(input.nowMs)
   return runCacheRead(db => audioCacheGetSync(db, input))
+}
+
+const assertValidTrack = (input: { provider: LX.OnlineSource, sourceTrackId: string }): void => {
+  if (!ONLINE_SOURCES.has(input.provider) || typeof input.sourceTrackId != 'string' || !input.sourceTrackId.trim()) {
+    throw invalidAudioCacheInput()
+  }
 }
 
 export const audioCacheFindBestCompleteSync = (
   db: Database.Database,
   input: { provider: LX.OnlineSource, sourceTrackId: string, nowMs?: number },
 ): AudioCacheEntryV1 | null => {
-  if (!ONLINE_SOURCES.has(input.provider) || typeof input.sourceTrackId != 'string' || !input.sourceTrackId.trim()) {
-    throw invalidAudioCacheInput()
-  }
+  assertValidTrack(input)
   const rows = db.prepare(`
     SELECT ${SELECT_COLUMNS}
     FROM audio_cache_entries
@@ -199,7 +205,12 @@ export const audioCacheFindBestCompleteSync = (
 
 export const audioCacheFindBestComplete = async(
   input: { provider: LX.OnlineSource, sourceTrackId: string, nowMs?: number },
-): Promise<CacheReadResult<AudioCacheEntryV1>> => runCacheRead(db => audioCacheFindBestCompleteSync(db, input))
+): Promise<CacheReadResult<AudioCacheEntryV1>> => {
+  // Reject bad input before the gate: a throw inside it would close the whole cache database.
+  assertValidTrack(input)
+  if (input.nowMs != null) assertSafeNonNegativeInt(input.nowMs)
+  return runCacheRead(db => audioCacheFindBestCompleteSync(db, input))
+}
 
 const validateUpsertPartialInput = (input: AudioCacheUpsertPartialInputV1) => {
   assertValidKey(input)

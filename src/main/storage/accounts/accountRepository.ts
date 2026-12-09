@@ -196,6 +196,15 @@ export const createAccountRepository = ({
       const provider = intent.key
       assertProvider(provider)
       await serialize(provider, async() => {
+        // A routine re-save (e.g. a status refresh) of an account that is still fully stored must not
+        // sign the user out; only roll back a logout or a first save that never completed.
+        if (intent.operation == 'save') {
+          const account = await readAccount(provider)
+          if (account.cookie != null && account.status.profile != null) {
+            await operationJournal.complete(provider, intent.revision)
+            return
+          }
+        }
         await clearDestinations(provider)
         await operationJournal.complete(provider, intent.revision)
       })

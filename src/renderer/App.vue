@@ -162,6 +162,23 @@ body {
   }
 }
 
+// The backdrop above only ever blurs #root's theme background image (utils/blurredBackground.ts).
+// Without an image it would blur a flat colour, so drop it.
+.background-image-none #container::before {
+  backdrop-filter: none;
+}
+// With an image, a pre-blurred small bitmap stretched like the original replaces the live,
+// window-sized backdrop surfaces.
+.background-blur-baked #container::before {
+  backdrop-filter: none;
+  background-image:
+    linear-gradient(135deg, rgba(77, 175, 124, 0.16), rgba(75, 174, 213, 0.1) 46%, rgba(250, 180, 160, 0.12)),
+    var(--background-image-blurred);
+  background-position: 0 0, var(--background-image-position);
+  background-size: 100% 100%, var(--background-image-size);
+  background-repeat: no-repeat;
+}
+
 #left,
 #right {
   position: relative;

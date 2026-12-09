@@ -482,6 +482,57 @@ test('Play and Storage settings expose audio cache controls with localized strin
   }
 })
 
+const loadSettingPlaySetup = appSetting => {
+  const component = loadVueComponent('src/renderer/views/Setting/components/SettingPlay.vue', {
+    '@common/utils/vueTools': { ...vue, onBeforeUnmount() {} },
+    '@renderer/plugins/player': { hasInitedAdvancedAudioFeatures: () => false, setMediaDeviceId: async() => {} },
+    '@renderer/plugins/Dialog': { dialog: Object.assign(async() => {}, { confirm: async() => false }) },
+    '@renderer/plugins/i18n': { useI18n: () => key => key },
+    '@renderer/store/setting': { appSetting, saveMediaDeviceId() {}, updateSetting() {} },
+    '@renderer/core/player/timeoutStop': { useTimeout: () => ({ timeLabel: vue.ref('') }) },
+    '@renderer/core/music/utils': { TRY_QUALITYS_LIST: ['320k'] },
+    '@renderer/utils/ipc': {
+      getAudioCacheStats: async() => null,
+      openDirInExplorer: async() => {},
+      showSelectDialog: async() => ({ canceled: true, filePaths: [] }),
+    },
+  })
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { mediaDevices: { enumerateDevices: async() => [], addEventListener() {}, removeEventListener() {} } },
+  })
+  try {
+    return component.setup()
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'navigator', descriptor)
+    else delete globalThis.navigator
+  }
+}
+
+test('Play settings keeps showing a saved audio cache size that is no longer offered', () => {
+  const appSetting = vue.reactive({
+    'player.audioCache.maxSizeMb': 512,
+    'player.audioCache.dir': '',
+    'player.mediaDeviceId': 'default',
+    'player.isMaxOutputChannelCount': false,
+  })
+  const state = loadSettingPlaySetup(appSetting)
+  const sizes = () => vue.unref(state.audioCacheSizeOptions).map(option => [option.value, option.label])
+
+  // 512 MB is no longer offered, but a profile that saved it must still see what it prunes at.
+  assert.deepEqual(sizes()[0], [512, '512 MB'])
+  assert.equal(vue.unref(state.audioCacheSizeOptions)[0].id, 'setting_play_audio_cache_size_512')
+
+  appSetting['player.audioCache.maxSizeMb'] = 3000
+  assert.deepEqual(sizes().slice(0, 3), [[1024, '1 GB'], [2048, '2 GB'], [3000, '3000 MB']])
+
+  appSetting['player.audioCache.maxSizeMb'] = 2048
+  assert.deepEqual(sizes(), [
+    [1024, '1 GB'], [2048, '2 GB'], [5120, '5 GB'], [10240, '10 GB'], [20480, '20 GB'], [51200, '50 GB'],
+  ])
+})
+
 test('settings page padding reset leaves group cards alone and path style exists', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/renderer/views/Setting/index.vue'), 'utf8')
   assert.match(source, /&:not\(\.setting-group\) > div\s*\{\s*padding:\s*0;?\s*\}/)

@@ -72,8 +72,11 @@ export const createKugouApiClient = (
   api?: UpstreamApi,
   { request = createKugouRequest() }: { request?: KugouRequest } = {},
 ): KugouApi => {
-  const upstream = api ?? loadPinnedApi()
+  // Building the client (e.g. to answer account status from the local repository at startup)
+  // must not load the 12 endpoint files and their axios/crypto dependencies; the first call does.
+  let upstream = api
   const call = (name: string) => async(params: Record<string, any> = {}) => {
+    upstream ??= loadPinnedApi()
     const fn = upstream[name]
     if (typeof fn != 'function') throw new Error(`KuGou API method unavailable: ${name}`)
     return fn({ ...params, cookie: { ...parseCookie(params.cookie), ...deviceCookie } }, request)

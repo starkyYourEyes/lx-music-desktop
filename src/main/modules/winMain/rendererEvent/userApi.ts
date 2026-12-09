@@ -107,11 +107,11 @@ export default () => {
     return importApi(script)
   })
 
-  mainHandle<LX.UserApi.GitHubImportItem[], LX.UserApi.GitHubReplaceResult>(
+  mainHandle<LX.UserApi.GitHubReplaceParams, LX.UserApi.GitHubReplaceResult>(
     WIN_MAIN_RENDERER_EVENT_NAME.replace_user_api_from_github,
-    async({ params: items }) => {
+    async({ params: { repository, items } }) => {
       try {
-        return { success: true, ...await replaceApisFromGitHub(items) }
+        return { success: true, ...await replaceApisFromGitHub(repository, items) }
       } catch (err) {
         const apiList = takeReplacementFailureApiList(err)
         return {
@@ -203,5 +203,9 @@ export const sendStatusChange = (status: LX.UserApi.UserApiStatus) => {
 }
 export const sendShowUpdateAlert = (info: LX.UserApi.UserApiUpdateInfo) => {
   sendEvent(WIN_MAIN_RENDERER_EVENT_NAME.user_api_show_update_alert, info)
+}
+/** For changes the window did not make itself, such as a remote device overwriting the list. */
+export const sendUserApiListChange = (list: LX.UserApi.UserApiInfo[]) => {
+  sendEvent(WIN_MAIN_RENDERER_EVENT_NAME.user_api_list_change, list)
 }
 

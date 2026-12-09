@@ -45,8 +45,12 @@ defineProps<{
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   overflow: hidden;
+
+  :global(.badge + .badge) {
+    margin-left: -1px;
+  }
 }
 
 .title {

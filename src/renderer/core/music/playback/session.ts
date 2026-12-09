@@ -7,6 +7,7 @@ import {
   type PlaybackUrlCache,
 } from './cache'
 import {
+  selectOriginalPlaybackQuality,
   selectPlaybackQuality,
   type LocalCandidateProvider,
   type OnlineCandidateProvider,
@@ -54,6 +55,9 @@ export type CreatePlaybackResolveSession = (
 ) => PlaybackResolveSession
 
 const SOURCE_TIMEOUT = 10_000
+// Media validation gets its own window from the moment a URL is handed out, so a source that
+// answers late in its budget is not judged by what is left of it.
+const MEDIA_VALIDATION_TIMEOUT = 10_000
 
 class SourceAttempt {
   readonly startedAt: number
@@ -414,7 +418,7 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
         ...(hit.reportedQuality == null ? {} : { reportedQuality: hit.reportedQuality }),
         expiresAtMs: hit.expiresAtMs,
         cacheKey: hit.key,
-        deadlineAt: options.clock.now() + SOURCE_TIMEOUT,
+        deadlineAt: options.clock.now() + MEDIA_VALIDATION_TIMEOUT,
       })
       return wrapCandidateWithStreamCache(
         candidate,
@@ -532,7 +536,7 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
               ...(resolved.reportedQuality == null ? {} : { reportedQuality: resolved.reportedQuality }),
               url: resolved.url,
               ...(resolved.expiresAtMs == null ? {} : { expiresAtMs: resolved.expiresAtMs }),
-              deadlineAt: attempt.deadlineAt,
+              deadlineAt: options.clock.now() + MEDIA_VALIDATION_TIMEOUT,
             })
           } catch (error) {
             const failure = normalizeFailure(error, attempt.apiId)
@@ -550,7 +554,11 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
         if (!musicInfo) break
         const capability = attempt.capabilities.sources[musicInfo.source]
         if (!capability?.actions.includes('musicUrl')) continue
-        const quality = selectPlaybackQuality(
+        // Matched search results must advertise a quality; the original song is always requested.
+        const selectQuality = isOnlineProvider(provider) && musicInfo === provider.getOriginal()
+          ? selectOriginalPlaybackQuality
+          : selectPlaybackQuality
+        const quality = selectQuality(
           options.requestedQuality,
           musicInfo,
           capability.qualitys,
@@ -594,7 +602,7 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
             ...(authorizedKey == null
               ? {}
               : { cacheKey: { ...authorizedKey, quality: resolved.resolvedQuality } satisfies AuthorizedMusicUrlKeyV1 }),
-            deadlineAt: attempt.deadlineAt,
+            deadlineAt: options.clock.now() + MEDIA_VALIDATION_TIMEOUT,
           })
           return wrapCandidateWithStreamCache(
             candidate,
@@ -665,7 +673,7 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
           quality: fallback.quality,
           reportedQuality: fallback.quality,
           url: fallback.url,
-          deadlineAt: options.clock.now() + SOURCE_TIMEOUT,
+          deadlineAt: options.clock.now() + MEDIA_VALIDATION_TIMEOUT,
         })
         activeCandidate = candidate
         return candidate

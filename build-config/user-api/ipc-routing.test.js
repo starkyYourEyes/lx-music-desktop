@@ -174,7 +174,7 @@ const createMainReplaceHarness = replaceImplementation => {
   runtime.default()
   const replaceHandler = registeredHandlers.get(replaceEventName)
   assert.equal(typeof replaceHandler, 'function')
-  return items => replaceHandler({ params: items })
+  return params => replaceHandler({ params })
 }
 
 const createMainEnsureHarness = ensureImplementation => {
@@ -458,23 +458,28 @@ test('direct delete renderer helper preserves an ordinary invoke rejection witho
 })
 
 test('GitHub replacement main handler preserves skipped paths in its success result', async() => {
-  const invoke = createMainReplaceHarness(async() => replaceSuccess)
+  const calls = []
+  const invoke = createMainReplaceHarness(async(...args) => {
+    calls.push(args)
+    return replaceSuccess
+  })
 
-  assert.deepEqual(await invoke([]), {
+  assert.deepEqual(await invoke({ repository: 'pdone/lx-music-source', items: [] }), {
     success: true,
     ...replaceSuccess,
   })
+  assert.deepEqual(calls, [['pdone/lx-music-source', []]])
 })
 
 test('GitHub replacement renderer helper returns the full success result', async() => {
-  const runtime = createRendererRemoveHarness(async(channel, items) => {
+  const runtime = createRendererRemoveHarness(async(channel, params) => {
     assert.equal(channel, replaceEventName)
-    assert.deepEqual(items, [])
+    assert.deepEqual(params, { repository: 'pdone/lx-music-source', items: [] })
     return { success: true, ...replaceSuccess }
   })
 
   assert.deepEqual(
-    await runtime.replaceUserApisFromGitHub([]),
+    await runtime.replaceUserApisFromGitHub('pdone/lx-music-source', []),
     replaceSuccess,
   )
 })

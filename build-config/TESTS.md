@@ -188,7 +188,7 @@ Node = selected by the default commands; Electron and Build/package remain separ
 | build-config/user-api/state-serialization.test.js | Node | PASS |
 | build-config/virtualized-list-scroll-header.test.js | Node | PASS |
 | scripts/test-backup-formats.js | Node | PASS |
-| scripts/test-desktop-lyric-bottom-anchor.js | Node | PASS |
+| scripts/test-desktop-lyric-center-anchor.js | Node | PASS |
 | scripts/test-electron-security-boundaries.js | Node | FAIL: Missing ./runtimeWindow fixture dependency |
 | scripts/test-github-user-api.js | Node | PASS |
 | scripts/test-legacy-user-data-migration.js | Node | PASS |

@@ -198,3 +198,59 @@ test('scoped SDK loader preserves request arguments, dependency resolution and f
     fixture.cleanup()
   }
 })
+
+test('the PAC proxy agent module loads only when request.js constructs one', async() => {
+  const fs = require('node:fs')
+  const { createTestStorageRoot } = require('../storage/helpers/test-storage-root')
+  const fixture = createTestStorageRoot('netease-sdk-pac')
+  const previousRequire = global.__non_webpack_require__
+  try {
+    const pacDir = path.join(fixture.path, 'node_modules', 'pac-proxy-agent')
+    fs.mkdirSync(path.join(fixture.path, 'util'))
+    fs.mkdirSync(pacDir, { recursive: true })
+    fs.writeFileSync(path.join(pacDir, 'index.js'), [
+      'globalThis.__pacLoads = (globalThis.__pacLoads ?? 0) + 1',
+      'class PacProxyAgent { constructor(uri) { this.uri = uri } }',
+      'module.exports = { PacProxyAgent }',
+    ].join('\n'))
+    fs.writeFileSync(path.join(fixture.path, 'util', 'request.js'), [
+      "const { PacProxyAgent } = require('pac-proxy-agent')",
+      "module.exports = async (method, data, cookie, proxy) => {",
+      "  const agent = proxy && proxy.indexOf('pac') > -1 ? new PacProxyAgent(proxy) : null",
+      "  return { agentUri: agent?.uri ?? null, agentClass: agent?.constructor.name ?? null }",
+      '}',
+    ].join('\n'))
+    global.__non_webpack_require__ = Object.assign(() => assert.fail('endpoint must be injected'), { resolve: () => path.join(fixture.path, 'index.js') })
+    delete globalThis.__pacLoads
+    const { createNeteaseApiClient } = load('src/main/modules/netease/api.ts')
+    const client = createNeteaseApiClient({ loadEndpoint: () => async(query, send) => send(query.method, query.data, query.cookie, query.proxy) })
+    assert.deepEqual(await client.recommend_songs({ method: 'POST', data: {}, cookie: {} }), { agentUri: null, agentClass: null })
+    assert.equal(globalThis.__pacLoads, undefined, 'loading request.js must not load pac-proxy-agent')
+    const pac = 'pac+http://127.0.0.1/proxy.pac'
+    assert.deepEqual(await client.recommend_songs({ method: 'POST', data: {}, cookie: {}, proxy: pac }), { agentUri: pac, agentClass: 'PacProxyAgent' })
+    await client.recommend_songs({ method: 'POST', data: {}, cookie: {}, proxy: pac })
+    assert.equal(globalThis.__pacLoads, 1)
+  } finally {
+    delete globalThis.__pacLoads
+    if (previousRequire === undefined) delete global.__non_webpack_require__
+    else global.__non_webpack_require__ = previousRequire
+    fixture.cleanup()
+  }
+})
+
+test('preparing the real SDK request stack leaves pac-proxy-agent unloaded', () => {
+  const previous = global.__non_webpack_require__
+  global.__non_webpack_require__ = Module.createRequire(path.resolve('package.json'))
+  try {
+    const sdkRequire = Module.createRequire(require.resolve('@neteasecloudmusicapienhanced/api/util/request.js'))
+    const pacDir = path.dirname(sdkRequire.resolve('pac-proxy-agent'))
+    const { createNeteaseApiClient } = load('src/main/modules/netease/api.ts')
+    createNeteaseApiClient().prepare(['recommend_songs'])
+    const loaded = Object.keys(require.cache)
+    assert.ok(loaded.some(file => file.includes(`${path.sep}axios${path.sep}`)), 'request.js and its other dependencies loaded')
+    assert.equal(loaded.some(file => file.startsWith(pacDir)), false, 'pac-proxy-agent must stay unloaded')
+  } finally {
+    if (previous === undefined) delete global.__non_webpack_require__
+    else global.__non_webpack_require__ = previous
+  }
+})

@@ -28,7 +28,15 @@ export interface StoragePathResolutionInput {
   applicationRuntimeRoot: string
   tempBase: string
   portableRoot: string | null
+  /**
+   * Owner of the installed temp root. The OS temp base (e.g. /tmp on Linux) can be shared by
+   * every system user, and the root is created 0700, so each user needs a root of their own.
+   * Defaults to the POSIX uid of this process; null keeps the bare app id (per-user temp bases).
+   */
+  tempOwnerId?: number | null
 }
+
+const defaultTempOwnerId = (): number | null => typeof process.getuid == 'function' ? process.getuid() : null
 
 export interface ElectronBootstrapPathInput {
   applicationRuntimeRoot: string
@@ -150,6 +158,7 @@ export const resolveStoragePaths = (input: StoragePathResolutionInput): Resolved
   }
 
   if (input.applicationRuntimeRoot == null) throw new Error('application_runtime_root_required')
+  const tempOwnerId = input.tempOwnerId === undefined ? defaultTempOwnerId() : input.tempOwnerId
   const profileRoot = path.resolve(input.profileRoot)
   const applicationCacheRoot = path.resolve(input.applicationCacheRoot)
   const electronPaths = resolveElectronBootstrapPaths({
@@ -161,7 +170,7 @@ export const resolveStoragePaths = (input: StoragePathResolutionInput): Resolved
     profileRoot,
     cacheRoot: path.join(applicationCacheRoot, 'cache'),
     ...electronPaths,
-    tempRoot: path.join(path.resolve(input.tempBase), PROJECT_IDENTITY.appId),
+    tempRoot: path.join(path.resolve(input.tempBase), tempOwnerId == null ? PROJECT_IDENTITY.appId : `${PROJECT_IDENTITY.appId}-${tempOwnerId}`),
     backupsRoot: path.join(profileRoot, 'backups'),
   })
 }

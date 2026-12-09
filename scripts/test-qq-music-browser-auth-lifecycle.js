@@ -422,7 +422,7 @@ const testDestroyReusesCleanupPromise = async() => {
     await cleanupGate.promise
   }
   harness.loginSession.clearStorageData = async options => {
-    assert.deepEqual(options, { storages: ['cachestorage'] })
+    assert.equal(options, undefined)
     cleanupCalls.storage++
     await cleanupGate.promise
   }
@@ -720,6 +720,30 @@ const testCleanupSyncThrowIsContained = async() => {
   assert.equal(harness.destroyCount, 1)
 }
 
+// Electron keeps every partition until the process exits, so each refreshed QR code would otherwise
+// leave its QQ login cookies behind in memory.
+const testDestroyClearsLoginPartitionCookies = async() => {
+  harness = createHarness()
+  harness.proxyGate.resolve()
+  const cookieJar = [
+    { name: 'uin', value: 'o123', domain: '.qq.com' },
+    { name: 'qqmusic_key', value: 'login-secret', domain: '.qq.com' },
+  ]
+  harness.loginSession.cookies.get = async() => [...cookieJar]
+  harness.loginSession.clearStorageData = async(options = {}) => {
+    if (options.storages == null || options.storages.includes('cookies')) cookieJar.length = 0
+  }
+  const authSession = await createSession(new AbortController())
+
+  const result = await authSession.check()
+  assert.equal(result.state, 'success')
+  assert.match(result.cookie, /qqmusic_key=login-secret/)
+
+  await withWatchdog(authSession.destroy(), 250, 'partition cleanup did not settle')
+  assert.deepEqual(cookieJar, [])
+  assert.match(result.cookie, /qqmusic_key=login-secret/)
+}
+
 const testCancellationThenLoadRejectionStaysNonterminal = async() => {
   harness = createHarness()
   harness.proxyGate.resolve()
@@ -768,6 +792,7 @@ const main = async() => {
   await testTerminalDuringCookieRejectionIsExpired()
   await testTerminalDuringFrameStateRejectionIsExpired()
   await testCleanupSyncThrowIsContained()
+  await testDestroyClearsLoginPartitionCookies()
   await testCancellationThenLoadRejectionStaysNonterminal()
   console.log('QQ Music browser auth lifecycle tests passed')
 }

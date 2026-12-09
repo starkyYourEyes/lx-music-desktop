@@ -185,12 +185,13 @@ test('play bar compiles flex title and passive quality label styling', async() =
   const { modules, stylesheet } = await compilePlayBarStyle()
   assertDeclarations(stylesheet, `.${modules.titleRow}`, {
     display: 'flex',
-    'align-items': 'baseline',
+    'align-items': 'center',
+    gap: '6px',
     width: '100%',
     'min-width': '0',
   })
   assertDeclarations(stylesheet, `.${modules.title}`, {
-    flex: '1 1 auto',
+    flex: '0 1 auto',
     'min-width': '0',
     overflow: 'hidden',
     'text-overflow': 'ellipsis',
@@ -221,4 +222,23 @@ test('play bar compiles flex title and passive quality label styling', async() =
   })
   const player = assertDeclarations(stylesheet, `.${modules.player}`, { height: 'var(--play-bar-height)' })
   assert.equal(player.height, 'var(--play-bar-height)', 'quality styling must preserve configurable player height')
+})
+
+test('the favourite heart sits right after the quality label at the song title size', async() => {
+  // The heart paths span 0 0 444.85 391.2; a larger viewBox shrinks the heart into its top-left.
+  const controlBtns = fs.readFileSync(path.join(root, 'src/renderer/components/layout/PlayBar/ControlBtns.vue'), 'utf8')
+  const favoriteSvg = controlBtns.match(/<button\s+v-if="showFavorite"[\s\S]*?<svg([^>]*)>/)
+  assert.ok(favoriteSvg, 'missing favourite heart svg')
+  assert.match(favoriteSvg[1], /viewBox="0 0 444\.85 391\.2"/)
+
+  const source = fs.readFileSync(modernBarPath, 'utf8')
+  const titleRow = source.match(/<div :class="\$style\.titleRow">([\s\S]*?)\n {8}<\/div>/)
+  assert.ok(titleRow, 'missing title row')
+  const order = ['$style.title"', '$style.quality"', '$style.favoriteControls"'].map(marker => titleRow[1].indexOf(marker))
+  assert.ok(order.every(index => index >= 0) && order[0] < order[1] && order[1] < order[2], 'title, quality, then heart in one row')
+
+  const { modules, stylesheet } = await compilePlayBarStyle()
+  const title = assertDeclarations(stylesheet, `.${modules.title}`, {})
+  assertDeclarations(stylesheet, `.${modules.favoriteControls} button svg`, { height: title['font-size'], width: 'auto' })
+  assertDeclarations(stylesheet, `.${modules.favoriteControls}`, { 'align-self': 'center' })
 })

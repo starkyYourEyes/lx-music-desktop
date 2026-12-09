@@ -214,7 +214,8 @@ export const userListsUpdatePosition = (position: number, ids: string[]) => {
 
 export const listMusicOverwrite = (listId: string, musicInfos: LX.Music.MusicInfo[]): string[] => {
   invalidateMusicListReads()
-  if (allMusicList.has(listId) || listId == loveList.id) overwriteMusicList(listId, musicInfos)
+  // Uncached lists reload from the DB on demand; the WebDAV list lives only here, so dropping it would lose the scan.
+  if (allMusicList.has(listId) || listId == loveList.id || listId == LIST_IDS.WEBDAV) overwriteMusicList(listId, musicInfos)
   return [listId]
 }
 

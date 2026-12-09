@@ -117,6 +117,8 @@ const messageFailure = (
 ) => normalizeRuntimeFailure({ message }, { apiId, kind })
 
 const USER_API_INITIALIZATION_TIMEOUT = 10_000
+/** Idle (unleased, no pending request) non-primary runtimes allowed to wait for their idle timer. */
+export const MAX_IDLE_FALLBACK_RUNTIMES = 2
 
 export const createUserApiRuntimePool: CreateUserApiRuntimePool = deps => {
   const recordsByApiId = new Map<string, RuntimeRecord>()
@@ -645,6 +647,14 @@ export const createUserApiRuntimePool: CreateUserApiRuntimePool = deps => {
     }
   }
 
+  const releaseIdleRuntime = (apiId: string, generation: number) => {
+    const record = recordsByApiId.get(apiId)
+    if (record?.generation != generation || record.disposing || apiId == primaryApiId ||
+      hasLeases(apiId) || (pendingByApiId.get(apiId)?.size ?? 0) > 0) return
+    deps.publishStatus({ apiId, status: false, message: 'User API runtime released after idle timeout' })
+    observeLifecycle(`dispose idle user API runtime ${apiId} failed`, dispose(apiId, { clearSession: false }))
+  }
+
   disposeIfIdle = async(apiId: string) => {
     if ((pendingByApiId.get(apiId)?.size ?? 0) > 0 || hasLeases(apiId) || apiId == primaryApiId) {
       cancelIdleTimer(apiId)
@@ -657,13 +667,19 @@ export const createUserApiRuntimePool: CreateUserApiRuntimePool = deps => {
       const generation = record.generation
       const timer = deps.setTimeout(() => {
         idleTimers.delete(apiId)
-        if (recordsByApiId.get(apiId)?.generation != generation || apiId == primaryApiId ||
-          hasLeases(apiId) || (pendingByApiId.get(apiId)?.size ?? 0) > 0) return
-        deps.publishStatus({ apiId, status: false, message: 'User API runtime released after idle timeout' })
-        observeLifecycle(`dispose idle user API runtime ${apiId} failed`, dispose(apiId, { clearSession: false }))
+        releaseIdleRuntime(apiId, generation)
       }, idleMinutes * 60_000)
       idleTimers.set(apiId, timer)
       ;(timer as { unref?: () => void }).unref?.()
+      // Each idle runtime is a whole hidden renderer process. A serial fallback chain can leave
+      // several of them waiting for their timers at once, so only the most recently idle ones wait;
+      // older ones are released now, exactly as their timers would have released them.
+      while (idleTimers.size > MAX_IDLE_FALLBACK_RUNTIMES) {
+        const oldest = idleTimers.keys().next().value!
+        cancelIdleTimer(oldest)
+        const oldestRecord = recordsByApiId.get(oldest)
+        if (oldestRecord) releaseIdleRuntime(oldest, oldestRecord.generation)
+      }
       return
     }
     if (record?.disposeWhenIdle) {

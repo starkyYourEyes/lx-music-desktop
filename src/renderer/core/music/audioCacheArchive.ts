@@ -32,7 +32,9 @@ export interface AudioCacheArchiverDependencies {
 
 const normalizeDownloadExt = (ext: string, quality: LX.Quality): LX.Download.FileExt => {
   const lower = ext.toLowerCase()
-  if (lower == 'flac' || lower == 'wav' || lower == 'ape' || lower == 'mp3') return lower
+  // Keep the container's real extension: the tag writer picks its format from it, and an
+  // AAC or Ogg file named .mp3 would get an ID3 tag written into it.
+  if (lower == 'flac' || lower == 'wav' || lower == 'ape' || lower == 'mp3' || lower == 'm4a' || lower == 'ogg') return lower
   if (quality == 'flac' || quality == 'flac24bit') return 'flac'
   if (quality == 'wav') return 'wav'
   if (quality == 'ape') return 'ape'

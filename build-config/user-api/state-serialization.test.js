@@ -85,6 +85,7 @@ const createHarness = () => {
     },
     './utils': {
       ...utils,
+      mergeGitHubUserApiState: (_previous, _repository, imported) => imported,
       prepareApisFromGitHub: async() => ({ state: nextState, skipped: [] }),
     },
   })
@@ -104,7 +105,7 @@ test('sync export cannot mix old metadata with replacement scripts', async() => 
   try {
     const reading = harness.module.getUserApiSyncData()
     await harness.firstInflateStarted
-    const replacing = harness.module.replaceApisFromGitHub([])
+    const replacing = harness.module.replaceApisFromGitHub('pdone/lx-music-source', [])
     await new Promise(resolve => setImmediate(resolve))
     harness.releaseFirstInflate()
 

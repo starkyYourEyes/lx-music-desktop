@@ -8,6 +8,8 @@ export type PortableJournalStateV2 =
   | 'retirement-isolated'
   | 'retired'
   | 'retired-retained'
+  /** Terminal: recorded identities or manifests stopped matching, so the old copy is never deleted. */
+  | 'cleanup-abandoned'
 
 export interface PortableRetirementEvidenceV2 {
   isolationBasename: string
@@ -44,6 +46,8 @@ export type PortableProfilePreparationState =
   | 'promoted'
   | 'already-promoted'
   | 'already-acknowledged'
+  /** Startup continues with `destinationPath`; the old copy is kept and no token is issued. */
+  | 'cleanup-abandoned'
   | 'failed'
 
 export interface PortableProfilePreparationResult {
@@ -59,6 +63,8 @@ export interface PortableProfilePreparationResult {
   stagePath?: string
   token?: PortableProfileStartupToken
   error?: unknown
+  /** With `cleanup-abandoned`: previous data left in place for the user to delete manually. */
+  retainedPaths?: string[]
 }
 
 export interface PortableProfileOptions {
@@ -88,7 +94,7 @@ export const acknowledgePortableProfileStartup: (
 ) => Promise<{ state: 'typed-only-acknowledged' }>
 
 export interface PortableProfileRetirementResult extends Omit<PortableProfilePreparationResult, 'state' | 'token'> {
-  state: 'not-acknowledged' | 'same-startup' | 'already-retired' | 'retired' | 'failed'
+  state: 'not-acknowledged' | 'same-startup' | 'already-retired' | 'retired' | 'cleanup-abandoned' | 'failed'
 }
 
 export const retireAcknowledgedPortableSource: (

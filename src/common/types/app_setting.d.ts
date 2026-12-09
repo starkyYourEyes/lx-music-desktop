@@ -778,6 +778,8 @@ declare global {
       'sync.server.port': '23332' | string
       /** Allow remote devices to push executable custom source scripts. */
       'sync.server.allowUserApiPush': boolean
+      /** Allow paired devices to pull this computer's custom source scripts. */
+      'sync.server.allowUserApiPull': boolean
 
       /**
        * 最大备份快照数

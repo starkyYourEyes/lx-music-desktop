@@ -7,8 +7,10 @@ const loadListCovers = () => load('src/renderer/views/List/MyList/useListCovers.
   '@renderer/store/list/action': {},
 }).useListCovers
 
+const coversFrom = disk => async ids => Object.fromEntries(ids.map(id => [id, disk.get(id)?.[0]?.meta?.picUrl ?? '']))
+
 for (const operation of ['add', 'clear', 'overwrite', 'remove', 'update', 'update_position']) {
-  test(`IPC ${operation} refreshes the cover of an evicted list`, async() => {
+  test(`IPC ${operation} refreshes a list cover without loading the list`, async() => {
     const constants = { LIST_IDS: { DEFAULT: 'default', LOVE: 'love', TEMP: 'temp' } }
     const mocks = { '@common/constants': constants, '@common/utils/vueTools': { markRaw: value => value, markRawList: value => value, toRaw: value => value, reactive: value => value } }
     const state = load('src/renderer/store/list/listManage/state.ts', mocks)
@@ -18,9 +20,10 @@ for (const operation of ['add', 'clear', 'overwrite', 'remove', 'update', 'updat
     const events = new Proxy({}, { get: (_, key) => key })
     const api = load('src/renderer/store/list/listManage/rendererListManage.ts', { ...mocks, './state': state, './action': action, '@common/ipcNames': { PLAYER_EVENT_NAME: events }, '@common/rendererIpc': { rendererOn: (name, fn) => { handlers[name] = fn }, rendererOff() {} } })
     const disk = new Map('abcdef'.split('').map(id => [id, [{ id: 'first', meta: { picUrl: `old:${id}` } }]]))
-    const covers = loadListCovers()({ getListMusics: async id => { const list = disk.get(id); state.allMusicList.set(id, list); return list } })
+    const covers = loadListCovers()({ getListCovers: coversFrom(disk) })
     await covers.preload([...disk.keys()])
-    assert.equal(state.allMusicList.has('a'), false)
+    assert.equal(covers.get('a'), 'old:a')
+    assert.equal(state.allMusicList.size, 0, 'sidebar covers must not pull whole lists into the renderer cache')
     let refresh
     api.registerListAction({}, ids => { refresh = covers.refresh(ids) })
     const musicInfo = { id: 'new', meta: { picUrl: 'new:a' } }
@@ -33,52 +36,42 @@ for (const operation of ['add', 'clear', 'overwrite', 'remove', 'update', 'updat
   })
 }
 
-test('list covers survive compact music cache eviction and retain only cover strings', async() => {
-  const state = load('src/renderer/store/list/listManage/state.ts', {
-    '@common/constants': { LIST_IDS: {} }, '@common/utils/vueTools': { markRaw: value => value, reactive: value => value },
-  })
-  state.allMusicList.configure({ maxEntries: 3 })
+test('list covers are read in one batch, publish once and skip already known lists', async() => {
+  const calls = []
   const ids = Array.from({ length: 6 }, (_, i) => String(i))
-  const covers = loadListCovers()({ getListMusics: async id => {
-    const list = [{ meta: { picUrl: `cover:${id}` } }, { meta: {} }]
-    state.allMusicList.set(id, list)
-    return list
+  const covers = loadListCovers()({ getListCovers: async batch => {
+    calls.push([...batch])
+    return Object.fromEntries(batch.map(id => [id, `cover:${id}`]))
   } })
   await covers.preload(ids)
-  assert.equal(state.allMusicList.size, 3)
+  assert.deepEqual(calls, [ids])
   for (const id of ids) assert.equal(covers.get(id), `cover:${id}`)
-  state.allMusicList.get('5')[0].meta.picUrl = 'changed'
-  assert.equal(covers.get('5'), 'cover:5')
-  assert.equal(covers.version.value, 6)
+  assert.equal(covers.version.value, 1)
+  await covers.preload([...ids, '6'])
+  assert.deepEqual(calls[1], ['6'], 'preload only asks for lists without a known cover')
+  await covers.refresh(['0'])
+  assert.deepEqual(calls[2], ['0'], 'refresh re-reads lists whose content changed')
 })
 
-test('list cover reads publish immediately, isolate failures, refresh and remove safely', async() => {
+test('list cover reads isolate failures, ignore stale batches and removals', async() => {
   const pending = []
-  const covers = loadListCovers()({ getListMusics: id => new Promise((resolve, reject) => { pending.push({ id, resolve, reject }) }) })
+  const covers = loadListCovers()({ getListCovers: ids => new Promise((resolve, reject) => { pending.push({ ids, resolve, reject }) }) })
   const initial = covers.preload(['a', 'b', 'c'])
-  pending[0].resolve([{ meta: { picUrl: 'old' } }])
-  await Promise.resolve()
-  assert.equal(covers.get('a'), 'old')
   const refresh = covers.refresh(['a', 'b'])
-  pending[3].resolve([])
-  pending[4].resolve([{ meta: { picUrl: 'fresh' } }])
+  pending[1].resolve({ a: '', b: 'fresh' })
   await refresh
-  pending[1].reject(new Error('stale failure'))
-  covers.remove(['c'])
-  pending[2].resolve([{ meta: { picUrl: 'removed' } }])
+  pending[0].resolve({ a: 'old', b: 'stale', c: 'initial' })
   await initial
   assert.equal(covers.get('a'), '')
   assert.equal(covers.get('b'), 'fresh')
-  assert.equal(covers.get('c'), '')
-  const failed = covers.refresh(['b', 'c'])
-  pending[5].reject(new Error('read failed'))
-  pending[6].resolve([{ meta: { picUrl: 'restored' } }])
+  assert.equal(covers.get('c'), 'initial')
+  const failed = covers.refresh(['b'])
+  pending[2].reject(new Error('read failed'))
   await failed
   assert.equal(covers.get('b'), '')
-  assert.equal(covers.get('c'), 'restored')
   const removed = covers.refresh(['c'])
   covers.remove(['c'])
-  pending[7].resolve([{ meta: { picUrl: 'stale' } }])
+  pending[3].resolve({ c: 'stale' })
   await removed
   assert.equal(covers.get('c'), '')
 })

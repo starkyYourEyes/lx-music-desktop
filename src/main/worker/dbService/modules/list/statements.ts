@@ -71,6 +71,42 @@ export const createMusicInfoQueryStatement = () => {
 }
 
 /**
+ * 创建列表首曲 meta 查询语句：从排序表的 listId 索引出发，只读该列表的排序行和一行歌曲
+ * （my_list_music_info 没有以 listId 开头的索引，直接按 listId 过滤会扫全表）
+ * @returns 查询语句
+ */
+export const createFirstOrderedMusicMetaQueryStatement = () => {
+  const db = getAppDB()
+  return db.prepare<[{ listId: string }]>(`
+    SELECT mInfo."meta"
+    FROM my_list_music_info_order O
+    JOIN my_list_music_info mInfo
+    ON mInfo.id=O.musicInfoId AND mInfo.listId=O.listId
+    WHERE O.listId=@listId
+    ORDER BY O."order" ASC
+    LIMIT 1
+    `)
+}
+
+/**
+ * 创建列表首曲 meta 查询语句（与 createMusicInfoQueryStatement 排序一致，只取一行），
+ * 用于排序表缺行时的兜底
+ * @returns 查询语句
+ */
+export const createFirstMusicMetaQueryStatement = () => {
+  const db = getAppDB()
+  return db.prepare<[{ listId: string }]>(`
+    SELECT mInfo."meta"
+    FROM my_list_music_info mInfo
+    LEFT JOIN my_list_music_info_order O
+    ON mInfo.id=O.musicInfoId AND O.listId=@listId
+    WHERE mInfo.listId=@listId
+    ORDER BY O."order" ASC
+    LIMIT 1
+    `)
+}
+
+/**
  * 创建音乐信息插入语句
  * @returns 插入语句
  */

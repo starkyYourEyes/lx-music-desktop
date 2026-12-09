@@ -84,7 +84,29 @@ const handleSubscribePlayerStatus = (req: http.IncomingMessage, res: http.Server
 
 const writeRoutes = new Set(['/play', '/pause', '/skip-next', '/skip-prev', '/seek', '/collect', '/uncollect', '/volume', '/mute'])
 
-const isAllowedWriteRequest = (req: http.IncomingMessage) => {
+/**
+ * Write routes need this request header, with any non-empty value (e.g. `X-LX-Open-API: 1`),
+ * when the server listens on a non-loopback address. Browsers send no `Sec-Fetch-Site` to
+ * plain-HTTP LAN addresses, so a page could otherwise fire writes with `<img src>`. A page
+ * cannot add a custom header cross-site without a CORS preflight, and the server approves
+ * none: it never sends `Access-Control-Allow-Headers`, and the preflight itself lacks the header.
+ */
+const WRITE_REQUEST_HEADER = 'x-lx-open-api'
+
+const isLoopbackAddress = (address: unknown) => {
+  if (typeof address != 'string') return false
+  const host = address.toLowerCase()
+  if (host == '::1' || host == 'localhost') return true
+  return /^127(\.[0-9]{1,3}){3}$/.test(host.startsWith('::ffff:') ? host.slice(7) : host)
+}
+
+const hasWriteRequestHeader = (req: http.IncomingMessage) => {
+  const value = req.headers[WRITE_REQUEST_HEADER]
+  return typeof value == 'string' && value.trim() != ''
+}
+
+const isAllowedWriteRequest = (req: http.IncomingMessage, requireWriteHeader: boolean) => {
+  if (requireWriteHeader && !hasWriteRequestHeader(req)) return false
   const fetchSite = req.headers['sec-fetch-site']
   if (fetchSite !== undefined && fetchSite !== 'same-origin' && fetchSite !== 'none') return false
   const host = req.headers.host
@@ -98,10 +120,12 @@ const isAllowedWriteRequest = (req: http.IncomingMessage) => {
 
 const handleStartServer = async(port: number, ip: string) => new Promise<void>((resolve, reject) => {
   playerStatusKeys = Object.keys(global.lx.player_status) as SubscribeKeys[]
+  // Fail closed until 'listening' reports the address actually bound.
+  let requireWriteHeader = !isLoopbackAddress(ip)
   httpServer = http.createServer((req, res): void => {
     const [endUrl, query] = `/${req.url?.split('/').at(-1) ?? ''}`.split('?')
     const isWrite = writeRoutes.has(endUrl)
-    if (isWrite && !isAllowedWriteRequest(req)) {
+    if (isWrite && !isAllowedWriteRequest(req, requireWriteHeader)) {
       sendResponse(res, 403, 'Forbidden', undefined, false)
       return
     }
@@ -247,6 +271,7 @@ const handleStartServer = async(port: number, ip: string) => new Promise<void>((
       reject(new Error('address is null'))
       return
     }
+    requireWriteHeader = !isLoopbackAddress(typeof addr == 'string' ? ip : addr.address)
     resolve()
   })
   httpServer.listen(port, ip)

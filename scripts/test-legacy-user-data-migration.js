@@ -74,6 +74,7 @@ const runMainStartup = async({ appDataPath, materializeApplicationData, mutateLe
   let exitCode
   let applicationLoaded = false
   let singleInstanceLockRequestCount = 0
+  const migrationFailures = []
   const paths = {
     appData: appDataPath,
     exe: path.join(appDataPath, 'LX Music.exe'),
@@ -137,6 +138,7 @@ const runMainStartup = async({ appDataPath, materializeApplicationData, mutateLe
     }, {
       platform: process.platform,
       env: { LOCALAPPDATA: localAppData, XDG_CACHE_HOME: localAppData },
+      showStartupFailure: async failure => { migrationFailures.push(failure) },
     })
   } finally {
     fs.open = originalOpen
@@ -149,7 +151,7 @@ const runMainStartup = async({ appDataPath, materializeApplicationData, mutateLe
     delete global.portableProfileStartup
   }
 
-  return { applicationLoaded, currentPath, exitCode, paths, singleInstanceLockRequestCount }
+  return { applicationLoaded, currentPath, exitCode, migrationFailures, paths, singleInstanceLockRequestCount }
 }
 
 const makeLockMetadata = (pid, createdAt = new Date().toISOString()) => JSON.stringify({
@@ -255,9 +257,50 @@ test('cleans only its temporary directory after a copy failure', async t => {
 
   const result = await migrateLegacyUserData({ appDataPath, fsApi, logger: silentLogger })
   assert.equal(result.status, 'failed')
+  assert.equal(result.userDataPathReady, false)
   assert.equal(fs.readFileSync(path.join(legacyPath, 'value'), 'utf8'), 'old')
   assert.equal(fs.existsSync(result.tempPath), false)
-  assert.equal(fs.existsSync(result.userDataPath), true)
+  assert.equal(fs.existsSync(result.userDataPath), false, 'a failed copy must stay retryable on the next launch')
+})
+
+test('retries a failed copy on the next launch', async t => {
+  const appDataPath = makeRoot()
+  t.after(() => cleanupRoot(appDataPath))
+  const legacyPath = path.join(appDataPath, 'lx-music-desktop')
+  fs.mkdirSync(path.join(legacyPath, 'LxDatas'), { recursive: true })
+  fs.writeFileSync(path.join(legacyPath, 'LxDatas', 'config.json'), 'legacy')
+
+  const failed = await migrateLegacyUserData({
+    appDataPath,
+    fsApi: createAsyncCopyFs({ writeError: new Error('copy failed') }),
+    logger: silentLogger,
+  })
+  const retried = await migrateLegacyUserData({ appDataPath, logger: silentLogger })
+
+  assert.equal(failed.status, 'failed')
+  assert.equal(retried.status, 'migrated')
+  assert.equal(fs.readFileSync(path.join(retried.userDataPath, 'LxDatas', 'config.json'), 'utf8'), 'legacy')
+})
+
+test('skips the Chromium singleton links an upstream instance leaves in its user data', async t => {
+  if (process.platform == 'win32') return t.skip('Chromium uses singleton links only on POSIX systems')
+  const appDataPath = makeRoot()
+  t.after(() => cleanupRoot(appDataPath))
+  const legacyPath = path.join(appDataPath, 'lx-music-desktop')
+  fs.mkdirSync(path.join(legacyPath, 'LxDatas'), { recursive: true })
+  fs.writeFileSync(path.join(legacyPath, 'LxDatas', 'config.json'), 'legacy')
+  fs.symlinkSync('myhost-12345', path.join(legacyPath, 'SingletonLock'))
+  fs.symlinkSync(path.join(appDataPath, 'missing', 'SingletonSocket'), path.join(legacyPath, 'SingletonSocket'))
+  fs.symlinkSync('987654321', path.join(legacyPath, 'SingletonCookie'))
+
+  const result = await migrateLegacyUserData({ appDataPath, logger: silentLogger })
+
+  assert.equal(result.status, 'migrated')
+  assert.equal(fs.readFileSync(path.join(result.userDataPath, 'LxDatas', 'config.json'), 'utf8'), 'legacy')
+  for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
+    assert.throws(() => fs.lstatSync(path.join(result.userDataPath, name)), { code: 'ENOENT' })
+    assert.equal(fs.lstatSync(path.join(legacyPath, name)).isSymbolicLink(), true)
+  }
 })
 
 test('does not delete a pre-existing deterministic temporary-path occupant', async t => {
@@ -288,10 +331,10 @@ test('rejects a linked legacy root without writing through it', async t => {
 
   const result = await migrateLegacyUserData({ appDataPath, logger: silentLogger })
   assert.equal(result.status, 'failed')
-  assert.equal(result.userDataPathReady, true)
+  assert.equal(result.userDataPathReady, false)
   assert.equal(fs.readFileSync(path.join(externalPath, 'value'), 'utf8'), 'external')
   assert.equal(fs.existsSync(path.join(externalPath, MIGRATION_MARKER_FILE)), false)
-  assert.deepEqual(fs.readdirSync(result.userDataPath), [])
+  assert.equal(fs.existsSync(result.userDataPath), false)
 })
 
 test('rejects linked entries inside the legacy tree', async t => {
@@ -306,8 +349,9 @@ test('rejects linked entries inside the legacy tree', async t => {
 
   const result = await migrateLegacyUserData({ appDataPath, logger: silentLogger })
   assert.equal(result.status, 'failed')
+  assert.equal(result.userDataPathReady, false)
   assert.equal(fs.readFileSync(path.join(externalPath, 'value'), 'utf8'), 'external')
-  assert.deepEqual(fs.readdirSync(result.userDataPath), [])
+  assert.equal(fs.existsSync(result.userDataPath), false)
 })
 
 test('rejects an incomplete nested copy instead of promoting it', async t => {
@@ -326,7 +370,7 @@ test('rejects an incomplete nested copy instead of promoting it', async t => {
   const result = await migrateLegacyUserData({ appDataPath, fsApi, logger: silentLogger })
   assert.equal(result.status, 'failed')
   assert.equal(fs.readFileSync(path.join(legacyPath, 'nested', 'omitted'), 'utf8'), 'omitted')
-  assert.deepEqual(fs.readdirSync(result.userDataPath), [])
+  assert.equal(fs.existsSync(result.userDataPath), false)
 })
 
 test('rejects a same-size torn copy using content hashes', async t => {
@@ -344,7 +388,7 @@ test('rejects a same-size torn copy using content hashes', async t => {
   const result = await migrateLegacyUserData({ appDataPath, fsApi, logger: silentLogger })
   assert.equal(result.status, 'failed')
   assert.equal(fs.readFileSync(path.join(legacyPath, 'LxDatas', 'lx_data.db-wal'), 'utf8'), 'before')
-  assert.deepEqual(fs.readdirSync(result.userDataPath), [])
+  assert.equal(fs.existsSync(result.userDataPath), false)
 })
 
 test('leaves no destination when live legacy data changes during migration', async t => {
@@ -413,11 +457,11 @@ test('does not promote data when writing the marker fails', async t => {
 
   const result = await migrateLegacyUserData({ appDataPath, fsApi, logger: silentLogger })
   assert.equal(result.status, 'failed')
-  assert.deepEqual(fs.readdirSync(result.userDataPath), [])
+  assert.equal(fs.existsSync(result.userDataPath), false)
   assert.equal(fs.readFileSync(path.join(legacyPath, 'value'), 'utf8'), 'legacy')
 })
 
-test('cleanup failure does not prevent the empty-directory fallback', async t => {
+test('cleanup failure still leaves a failed copy retryable', async t => {
   const appDataPath = makeRoot()
   t.after(() => cleanupRoot(appDataPath))
   const legacyPath = path.join(appDataPath, 'lx-music-desktop')
@@ -439,8 +483,8 @@ test('cleanup failure does not prevent the empty-directory fallback', async t =>
     fs.rmSync = originalRm
   }
   assert.equal(result.status, 'failed')
-  assert.equal(result.userDataPathReady, true)
-  assert.equal(fs.existsSync(result.userDataPath), true)
+  assert.equal(result.userDataPathReady, false)
+  assert.equal(fs.existsSync(result.userDataPath), false)
   assert.equal(fs.readFileSync(path.join(legacyPath, 'value'), 'utf8'), 'legacy')
 })
 
@@ -761,7 +805,7 @@ test('startup migration failure cannot materialize the new user-data directory t
   fs.mkdirSync(path.dirname(legacyConfigPath), { recursive: true })
   fs.writeFileSync(legacyConfigPath, 'legacy')
 
-  const { applicationLoaded, currentPath, exitCode } = await runMainStartup({
+  const { applicationLoaded, currentPath, exitCode, migrationFailures } = await runMainStartup({
     appDataPath,
     mutateLegacyDuringCopy: true,
     materializeApplicationData() {
@@ -772,4 +816,31 @@ test('startup migration failure cannot materialize the new user-data directory t
   assert.equal(exitCode, 1)
   assert.equal(applicationLoaded, false)
   assert.equal(fs.existsSync(currentPath), false, 'a failed migration must remain retryable on the next launch')
+  assert.equal(migrationFailures.length, 1)
+  assert.equal(migrationFailures[0].kind, 'legacy-migration')
+  assert.equal(migrationFailures[0].dataPath, path.join(appDataPath, 'lx-music-desktop'))
+  assert.equal(migrationFailures[0].error instanceof Error, true)
+})
+
+test('startup reports a failed copy and stops instead of opening an empty profile', async t => {
+  const appDataPath = makeRoot()
+  t.after(() => cleanupRoot(appDataPath))
+  const legacyPath = path.join(appDataPath, 'lx-music-desktop')
+  const externalPath = path.join(appDataPath, 'external')
+  fs.mkdirSync(path.join(legacyPath, 'LxDatas'), { recursive: true })
+  fs.writeFileSync(path.join(legacyPath, 'LxDatas', 'config.json'), 'legacy')
+  fs.mkdirSync(externalPath)
+  if (!createDirectoryLink(t, externalPath, path.join(legacyPath, 'linked'))) return
+
+  const { applicationLoaded, currentPath, exitCode, migrationFailures } = await runMainStartup({
+    appDataPath,
+    materializeApplicationData() {
+      throw new Error('application loader must not run after migration failure')
+    },
+  })
+
+  assert.equal(exitCode, 1)
+  assert.equal(applicationLoaded, false)
+  assert.equal(fs.existsSync(currentPath), false)
+  assert.deepEqual(migrationFailures.map(failure => [failure.kind, failure.dataPath]), [['legacy-migration', legacyPath]])
 })

@@ -1,4 +1,5 @@
 import { LIST_IDS } from '@common/constants'
+import { BoundedCache } from '@common/performance/boundedCache'
 import { arrPush, arrPushByPosition, arrUnshift } from '@common/utils/common'
 import {
   deleteUserLists,
@@ -10,6 +11,7 @@ import {
   overwriteListData,
   overwriteMusicInfo,
   queryAllUserList,
+  queryFirstMusicMetaByListId,
   queryMusicInfoByListId,
   queryMusicInfoByListIdAndMusicInfoId,
   queryMusicInfoByMusicInfoId,
@@ -21,7 +23,18 @@ import {
 } from './dbHelper'
 
 let userLists: LX.DBService.UserListInfo[]
-let musicLists = new Map<string, LX.Music.MusicInfo[]>()
+// Parsed copies of list rows. SQLite stays the source of truth (every mutation below writes it
+// first), so evicting an entry only costs a re-read. Default, love and the temp (play queue) list
+// stay pinned; other lists are LRU-bounded so reading every list once (sync, imports) doesn't keep
+// the whole library parsed in this worker for the rest of the session.
+const PINNED_LIST_IDS = new Set<string>([LIST_IDS.DEFAULT, LIST_IDS.LOVE, LIST_IDS.TEMP])
+const MUSIC_LIST_CACHE_LIMITS = { maxEntries: 8, maxSongs: 8000 } as const
+const musicLists = new BoundedCache<string, LX.Music.MusicInfo[]>({
+  maxEntries: MUSIC_LIST_CACHE_LIMITS.maxEntries,
+  maxWeight: MUSIC_LIST_CACHE_LIMITS.maxSongs,
+  weight: list => list.length,
+  isPinned: id => PINNED_LIST_IDS.has(id),
+})
 
 const toDBMusicInfo = (musicInfos: LX.Music.MusicInfo[], listId: string, offset: number = 0): LX.DBService.MusicInfo[] => {
   return musicInfos.map((info, index) => {
@@ -97,6 +110,7 @@ export const createUserLists = (position: number, lists: LX.List.UserListInfo[])
 export const removeUserLists = (ids: string[]) => {
   deleteUserLists(ids)
   userLists &&= queryAllUserList()
+  for (const id of ids) musicLists.delete(id)
 }
 
 /**
@@ -171,6 +185,34 @@ export const getListMusics = (listId: string): LX.Music.MusicInfo[] => {
   }
 
   return targetList
+}
+
+const getPicUrl = (meta: unknown): string => {
+  const picUrl = (meta as { picUrl?: unknown } | null | undefined)?.picUrl
+  return typeof picUrl == 'string' ? picUrl : ''
+}
+
+/**
+ * 获取各列表首曲的封面地址，只读取每个列表的第一行，不加载整个列表
+ * @param listIds 列表id
+ * @returns 列表id -> 封面地址（无歌曲或无封面时为空字符串）
+ */
+export const getListsFirstCover = (listIds: string[]): Record<string, string> => {
+  const covers: Record<string, string> = {}
+  for (const listId of listIds) {
+    const cached = musicLists.has(listId) ? musicLists.get(listId) : undefined
+    if (cached) {
+      covers[listId] = getPicUrl(cached[0]?.meta)
+      continue
+    }
+    const meta = queryFirstMusicMetaByListId(listId)
+    let parsed: unknown = null
+    if (meta) {
+      try { parsed = JSON.parse(meta) } catch {}
+    }
+    covers[listId] = getPicUrl(parsed)
+  }
+  return covers
 }
 
 /**

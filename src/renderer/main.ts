@@ -25,12 +25,15 @@ import { initSetting } from './store/setting'
 import { prepareDownloadRuntime, pauseDownloadsForShutdown } from './core/features/downloadRuntime'
 import { initRecommendationPolicies } from './core/features/recommendations'
 import { registerShutdownFlusher } from './utils/shutdown'
+import { installBlurredBackground } from './utils/blurredBackground'
 // import { bubbleCursor } from './utils/cursor-effects/bubbleCursor'
 
 import './worker'
 import { saveViewPrevState } from './utils/data'
 
 // sync(store, router)
+
+installBlurredBackground()
 
 router.afterEach((to, _from, failure) => {
   if (failure) return

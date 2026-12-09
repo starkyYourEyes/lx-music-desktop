@@ -41,6 +41,7 @@ const createHarness = () => {
     onUserApiStatus(listener) { statusListener = listener; return () => {} },
     getUserApiList: async() => [],
     onShowUserApiUpdateAlert: () => () => {},
+    onUserApiListChange: () => () => {},
     ensureUserApi: async apiId => {
       ensureCount++
       return ensureResult ?? {
@@ -76,6 +77,7 @@ const createHarness = () => {
     './playback/sourceSelectors': sourceSelectors,
   })
   const module = loadTsModule(path.join(__dirname, '../../src/renderer/core/useApp/useInitUserApi.ts'), {
+    '@renderer/core/music/playback/knownCapabilities': { forgetSourceCapabilities() {}, rememberSourceCapabilities() {} },
     '@common/utils/vueTools': {
       onBeforeUnmount() {},
       watch: (_source, callback, options) => {

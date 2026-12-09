@@ -1,10 +1,16 @@
 <template>
   <div :class="$style.menu">
     <div class="scroll" :class="[$style.mainMenus, { [$style.scrollbarHidden]: !appSetting['common.isShowSidebarScrollbar'] }]">
-      <ul :class="[$style.list, $style.providers]" role="toolbar">
+      <ul
+        v-if="providerMenus.length"
+        :class="[$style.list, $style.providers]"
+        :style="{ '--provider-cols': providerMenus.length }"
+        role="toolbar"
+      >
         <li v-for="item in providerMenus" :key="item.to" :class="$style.navItem" role="presentation">
           <router-link :class="[$style.link, $style.providerLink, { [$style.active]: isActive(item.name) }]" :to="item.to" :aria-label="item.tips" :aria-current="isActive(item.name) ? 'page' : undefined">
             <img :class="$style.providerLogo" :src="item.logo" alt="" draggable="false">
+            <span v-if="providerMenus.length <= 2" :class="$style.providerLabel">{{ item.label }}</span>
           </router-link>
         </li>
       </ul>
@@ -44,9 +50,9 @@ import qqMusicLogo from '@renderer/assets/images/providers/qq-music.svg'
 import kugouMusicLogo from '@renderer/assets/images/providers/kugou-music.svg'
 
 const providers = [
-  { to: '/recommend', tips: 'netease_recommend', logo: neteaseMusicLogo, name: 'Recommend' },
-  { to: '/qq-recommend', tips: 'qq_recommend', logo: qqMusicLogo, name: 'QQRecommend' },
-  { to: '/kg-recommend', tips: 'kugou_recommend', logo: kugouMusicLogo, name: 'KugouRecommend' },
+  { to: '/recommend', tips: 'netease_recommend', shortLabel: 'platform_playlist__provider_netease', logo: neteaseMusicLogo, name: 'Recommend' },
+  { to: '/qq-recommend', tips: 'qq_recommend', shortLabel: 'platform_playlist__provider_qq_music', logo: qqMusicLogo, name: 'QQRecommend' },
+  { to: '/kg-recommend', tips: 'kugou_recommend', shortLabel: 'platform_playlist__provider_kugou', logo: kugouMusicLogo, name: 'KugouRecommend' },
 ] as const
 
 const menuList = [
@@ -65,7 +71,7 @@ export default {
     const route = useRoute()
     const activeListId = computed(() => route.path == '/list' && typeof route.query.id == 'string' ? route.query.id : '')
     const isActive = (name: string) => route.meta.name == name
-    const providerMenus = computed(() => providers.filter(item => isFeatureEnabled(appSetting, getFeatureForPath(item.to)!)).map(item => ({ ...item, tips: t(item.tips) })))
+    const providerMenus = computed(() => providers.filter(item => isFeatureEnabled(appSetting, getFeatureForPath(item.to)!)).map(item => ({ ...item, tips: t(item.tips), label: t(item.shortLabel) })))
     const menus = computed(() => menuList.map(item => ({
       ...item,
       tips: t(item.tips),
@@ -108,9 +114,14 @@ export default {
 }
 .providers {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sidebar-gap);
-  padding-bottom: var(--sidebar-gap);
+  grid-template-columns: repeat(var(--provider-cols, 3), minmax(0, 1fr));
+  gap: calc(4px * var(--sidebar-scale));
+  padding: calc(3px * var(--sidebar-scale));
+  margin-bottom: var(--sidebar-gap);
+  box-sizing: border-box;
+  border-radius: 10px;
+  background-color: transparent;
+  border: 1px solid color-mix(in srgb, var(--color-font) 12%, transparent);
 }
 .pages {
   display: flex;
@@ -154,15 +165,40 @@ export default {
   &:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 }
 .providerLink {
-  height: calc(50px * var(--sidebar-scale));
+  min-height: calc(32px * var(--sidebar-scale));
+  height: calc(32px * var(--sidebar-scale));
+  padding: 0 calc(6px * var(--sidebar-scale));
+  gap: calc(6px * var(--sidebar-scale));
   justify-content: center;
-  background-color: var(--color-primary-background-hover);
+  border-radius: 7px;
+  background-color: transparent;
+
+  &:hover:not(.active) {
+    background-color: color-mix(in srgb, var(--color-font) 6%, transparent);
+  }
+
+  &:active:not(.active) {
+    background-color: color-mix(in srgb, var(--color-font) 10%, transparent);
+  }
+
+  &.active {
+    background-color: color-mix(in srgb, var(--color-font) 11%, transparent);
+    box-shadow: none;
+    &:hover { background-color: color-mix(in srgb, var(--color-font) 14%, transparent); }
+  }
 }
 .providerLogo {
+  flex: none;
   display: block;
-  width: calc(30px * var(--sidebar-scale));
-  height: calc(30px * var(--sidebar-scale));
+  width: calc(22px * var(--sidebar-scale));
+  height: calc(22px * var(--sidebar-scale));
   object-fit: contain;
+}
+.providerLabel {
+  min-width: 0;
+  font-size: calc(12px * var(--sidebar-scale));
+  line-height: 1.2;
+  .mixin-ellipsis-1();
 }
 .pageIcon {
   flex: none;

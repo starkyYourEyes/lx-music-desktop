@@ -208,7 +208,9 @@ export const createQQMusicHomeRecommendService = ({
         body: requestBody,
       })
       if (!response.ok) throw new Error(`${HOME_RECOMMEND_ERROR}: ${response.status}`)
-      return response.json()
+      // Await inside try so the timeout keeps covering (and can abort) the body read.
+      const payload = await response.json()
+      return payload
     } finally {
       clearTimeoutImpl(timer)
     }

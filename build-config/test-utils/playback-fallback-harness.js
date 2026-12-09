@@ -702,6 +702,7 @@ const createAdapterHarness = (options = {}) => {
       '@renderer/utils/ipc': {},
       '@renderer/utils/message': { requestMsg: {} },
       '@renderer/utils/musicSdk/api-source': {},
+      './knownCapabilities': loadTsModule(path.join(__dirname, '../../src/renderer/core/music/playback/knownCapabilities.ts')),
       '../utils': {
         getMusicUrlCacheKey: options.getMusicUrlCacheKey ?? (
           async(musicInfo, quality) => musicUrlKey(musicInfo, quality)
@@ -1046,6 +1047,7 @@ const loadPlaybackSourceAdapter = () => {
       '@renderer/utils/ipc': {},
       '@renderer/utils/message': { requestMsg: {} },
       '@renderer/utils/musicSdk/api-source': {},
+      './knownCapabilities': loadTsModule(path.join(__dirname, '../../src/renderer/core/music/playback/knownCapabilities.ts')),
       '../utils': { getMusicUrlCacheKey: async(musicInfo, quality) => musicUrlKey(musicInfo, quality) },
     },
   )
@@ -1346,9 +1348,11 @@ const createMusicFacadeHarness = (options = {}) => {
   const candidatesModule = loadCandidates()
   const coordinatorModule = loadPlaybackCoordinator()
   const sessionModule = loadPlaybackSession()
+  let cacheInvalidationCount = 0
   const invalidateQualityRange = options.throwCacheInvalidationSynchronously !== undefined
     ? () => { throw options.throwCacheInvalidationSynchronously }
     : async() => {
+        cacheInvalidationCount++
         if (options.rejectCacheInvalidation !== undefined) {
           throw options.rejectCacheInvalidation
         }
@@ -1655,6 +1659,7 @@ const createMusicFacadeHarness = (options = {}) => {
     getWebdavPic: info => webdavModule.getPicUrl({ musicInfo: info, isRefresh: true }),
     get sessionCreateCount() { return sessionCreateCount },
     get readSettingsCount() { return readSettingsCount },
+    get cacheInvalidationCount() { return cacheInvalidationCount },
     get localMusicUrlSaves() { return localMusicUrlSaves },
     get webdavCalls() { return webdavCalls },
     requestedApiIds,
@@ -2599,7 +2604,7 @@ const createPlayerHarness = (options = {}) => {
         cacheMode: input.cacheMode,
       })
       if (input.cacheMode == 'bypass') refreshedApiIds.push(input.sourceIds[0])
-      const session = makeSession(input)
+      const session = options.createResolveSession?.(input) ?? makeSession(input)
       const gate = sessionCreationGates.find(item => !item.used)
       if (!gate) return session
       gate.used = true
@@ -2762,6 +2767,8 @@ const createPlayerHarness = (options = {}) => {
     },
     forceRefresh: () => setMusicUrl(onlineMusic, { reason: 'forceRefresh' }),
     setMusicUrl,
+    setPlayedStop(value) { playedStop = value },
+    setCurrentMusicInfo(info) { currentMusicInfo = info },
     cancelPlayback(reason) { action.cancel(reason) },
     disposePlayback() { action.dispose() },
     emitCanplay(listener) { mainAudio.emitFor(listener, 'canplay') },

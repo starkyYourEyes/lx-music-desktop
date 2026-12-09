@@ -14,7 +14,8 @@ declare global {
       | 'error'
       | 'completed'
 
-      type FileExt = 'mp3' | 'flac' | 'wav' | 'ape'
+      /** m4a and ogg only come from archived audio cache files; downloads never produce them. */
+      type FileExt = 'mp3' | 'flac' | 'wav' | 'ape' | 'm4a' | 'ogg'
 
       interface ProgressInfo {
         progress: number

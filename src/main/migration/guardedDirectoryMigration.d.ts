@@ -29,6 +29,8 @@ export interface DirectoryPromotionOptions {
     sourceManifestHash: string
     destinationManifestHash: string
   }) => Promise<void> | void
+  /** Source entries to leave out of the copy, e.g. runtime artifacts of another application. */
+  excludeSourceEntry?: (entry: { relativePath: string, stats: fs.Stats }) => boolean
 }
 
 // The public migration contract intentionally mirrors the task-level result union shape.

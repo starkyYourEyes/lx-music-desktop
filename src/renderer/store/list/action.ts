@@ -19,13 +19,40 @@ import { cacheUserListGroup, requestUserListReveal, setUserListGroup } from './g
 
 const toCloneable = <T>(value: T): T => JSON.parse(JSON.stringify(toRaw(value)))
 
+// Adding hundreds of songs to favorites at once must not fire hundreds of like requests together:
+// the platforms rate-limit or flag bursts like that.
+const LIKE_SYNC_CONCURRENCY = 4
+
+const settleWithConcurrency = async<T>(
+  items: readonly T[],
+  run: (item: T) => Promise<void>,
+): Promise<Array<PromiseSettledResult<void>>> => {
+  const results = new Array<PromiseSettledResult<void>>(items.length)
+  let next = 0
+  const worker = async() => {
+    while (next < items.length) {
+      const index = next++
+      try {
+        await run(items[index])
+        results[index] = { status: 'fulfilled', value: undefined }
+      } catch (reason) {
+        results[index] = { status: 'rejected', reason }
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(LIKE_SYNC_CONCURRENCY, items.length) }, worker))
+  return results
+}
+
 export const syncNeteaseLikedMusics = async(musicInfos: LX.Music.MusicInfo[]) => {
   const neteaseMusics = toCloneable(musicInfos).filter(musicInfo => musicInfo.source == 'wy')
   if (!neteaseMusics.length) return
 
-  await Promise.all(neteaseMusics.map(async musicInfo => {
+  const results = await settleWithConcurrency(neteaseMusics, async musicInfo => {
     await likeNeteaseMusic(musicInfo)
-  }))
+  })
+  const failed = results.find((result): result is PromiseRejectedResult => result.status == 'rejected')
+  if (failed) throw failed.reason
 }
 
 export const syncQQMusicLikedMusics = async(musicInfos: LX.Music.MusicInfo[]) => {
@@ -33,9 +60,9 @@ export const syncQQMusicLikedMusics = async(musicInfos: LX.Music.MusicInfo[]) =>
     .filter((musicInfo): musicInfo is LX.Music.MusicInfo_tx => musicInfo.source == 'tx')
   if (!qqMusics.length) return
 
-  const results = await Promise.allSettled(qqMusics.map(async musicInfo => {
+  const results = await settleWithConcurrency(qqMusics, async musicInfo => {
     await likeQQMusic(musicInfo)
-  }))
+  })
   for (const result of results) {
     if (result.status == 'rejected') {
       console.warn('Sync QQ Music liked music failed')
@@ -107,7 +134,16 @@ const convertLocalMusicsToWebDAV = async(musicInfos: LX.Music.MusicInfo[]) => {
         convertedList.push(musicInfo)
         continue
       }
-      const webDAVMusicInfo = await uploadLocalMusicToWebDAV(musicInfo)
+      let webDAVMusicInfo: LX.Music.MusicInfoWebDAV
+      try {
+        webDAVMusicInfo = await uploadLocalMusicToWebDAV(musicInfo)
+      } catch (error) {
+        // WebDAV may be unconfigured, unreachable, or the file may sit outside the local music
+        // folders; the song still belongs in the list, so keep its local entry.
+        log.warn('Upload local music to WebDAV failed, keeping the local entry:', error)
+        convertedList.push(musicInfo)
+        continue
+      }
       uploadedWebDAVMusics.push(webDAVMusicInfo)
       convertedList.push(webDAVMusicInfo)
     }
@@ -222,6 +258,7 @@ export {
   updateUserList,
   updateUserListPosition,
   getListMusics,
+  getListCovers,
   removeListMusics,
   updateListMusics,
   updateListMusicsPosition,

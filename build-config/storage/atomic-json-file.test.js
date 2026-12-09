@@ -162,6 +162,44 @@ describe('atomic JSON file', () => {
     assert.deepEqual(observed, [3, 3, 3])
   })
 
+  it('persists a replacement requested in any microtask while the queue is draining', async() => {
+    // The last I/O of a write closes the directory handle. From there a replacement is requested a fixed
+    // number of microtasks later, sweeping every point up to and past the moment the queue settles.
+    const persisted = []
+    for (let delay = 0; delay <= 64; delay++) {
+      const { dir, target } = await createFixture(`drain-${delay}`)
+      let armed = true
+      let requestSecond
+      const secondRequested = new Promise(resolve => { requestSecond = resolve })
+      let file = null
+      const triggeringFs = {
+        ...fsp,
+        async open(filePath, flags, mode) {
+          const handle = await fsp.open(filePath, flags, mode)
+          if (filePath != dir || !armed) return handle
+          armed = false
+          return {
+            sync: handle.sync.bind(handle),
+            async close() {
+              await handle.close()
+              let chain = Promise.resolve()
+              for (let index = 0; index < delay; index++) chain = chain.then(() => {})
+              requestSecond({ write: chain.then(async() => file.replace({ n: 2 })) })
+            },
+          }
+        },
+      }
+      file = createAtomicJsonFile({ filePath: target, validate: isCounter, fs: triggeringFs })
+
+      await file.replace({ n: 1 })
+      await (await secondRequested).write
+      await file.flush()
+      persisted.push(JSON.parse(await fsp.readFile(target, 'utf8')).n)
+    }
+
+    assert.deepEqual(persisted.flatMap((n, delay) => n == 2 ? [] : [delay]), [])
+  })
+
   it('retains the last parsed valid document and removes only exact owned stale temps', async() => {
     const { dir, target } = await createFixture('cleanup')
     await fsp.writeFile(target, '{"n":1}')

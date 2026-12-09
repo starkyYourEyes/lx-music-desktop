@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef } from '@common/utils/vueTools'
 import { isKugouAuthError } from '@common/kugouMusic'
 import { initKugouMusicAccount } from '@renderer/store/kugouMusic'
-import { useRecommendationPage } from '@renderer/core/features/recommendationAccess'
+import { registerRecommendationCleanup, useRecommendationPage } from '@renderer/core/features/recommendationAccess'
 import {
   getKugouDailyRecommendSongs,
   getKugouPrivateFmSongs,
@@ -23,6 +23,14 @@ interface PrivateRecommendationCache {
 
 const publicCache: PublicRecommendationCache = { recommendation: null, rankRecommendation: null }
 const privateCache = new Map<string, PrivateRecommendationCache>()
+
+// The caches outlive the page so that re-entering it does not refetch everything.
+// They are only dropped when Kugou recommendations are turned off (or on account change).
+registerRecommendationCleanup('kugouRecommend', () => {
+  publicCache.recommendation = null
+  publicCache.rankRecommendation = null
+  privateCache.clear()
+})
 let accountStatusSyncPromise: Promise<unknown> | null = null
 
 const syncAccountAfterAuthFailure = async(error: unknown): Promise<boolean> => {
@@ -263,9 +271,6 @@ export const useKugouRecommendData = ({ accountKey }: { accountKey: { value: str
   const clearAll = () => {
     publicRecommendationRevision++
     rankRevision++
-    publicCache.recommendation = null
-    publicCache.rankRecommendation = null
-    privateCache.clear()
     publicRecommendation.value = null
     rankRecommendation.value = null
     publicRecommendationLoadError.value = ''
@@ -284,7 +289,8 @@ export const useKugouRecommendData = ({ accountKey }: { accountKey: { value: str
     clearPrivateState()
   })
 
-  const isEnabled = useRecommendationPage('kugouRecommend', clearAll)
+  // Unmounting keeps the shared caches: onBeforeUnmount above already drops in-flight requests.
+  const isEnabled = useRecommendationPage('kugouRecommend', clearAll, () => {})
 
   return {
     publicRecommendation,

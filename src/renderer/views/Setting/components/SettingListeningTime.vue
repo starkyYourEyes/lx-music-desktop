@@ -52,7 +52,7 @@ dd
 </template>
 
 <script>
-import { computed } from '@common/utils/vueTools'
+import { computed, onBeforeUnmount, ref, watch } from '@common/utils/vueTools'
 import {
   buildListeningWeekRows,
   formatListeningTime,
@@ -66,9 +66,26 @@ const DAY_GOAL_SECONDS = 2 * 60 * 60
 export default {
   name: 'SettingListeningTime',
   setup() {
-    const todayKey = computed(() => getLocalDateKey())
+    // Re-read the clock at each local midnight and whenever stats refresh, so "today"
+    // follows the calendar while the page stays open.
+    const now = ref(new Date())
+    let dayTimer = null
+    const refreshDay = () => {
+      clearTimeout(dayTimer)
+      const current = new Date()
+      now.value = current
+      const nextDay = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1)
+      dayTimer = setTimeout(refreshDay, nextDay.getTime() - current.getTime())
+    }
+    refreshDay()
+    watch(() => listeningTimeStats.daily, refreshDay)
+    onBeforeUnmount(() => {
+      clearTimeout(dayTimer)
+    })
+
+    const todayKey = computed(() => getLocalDateKey(now.value))
     const todaySeconds = computed(() => (listeningTimeStats.daily.find(item => item.localDay == todayKey.value)?.playedMs ?? 0) / 1000)
-    const weekItems = computed(() => buildListeningWeekRows(listeningTimeStats.daily))
+    const weekItems = computed(() => buildListeningWeekRows(listeningTimeStats.daily, now.value))
     const weekSeconds = computed(() => {
       const weekKeys = new Set(weekItems.value.map(item => item.key))
       return listeningTimeStats.daily.reduce((sum, item) =>

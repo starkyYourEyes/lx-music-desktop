@@ -71,7 +71,15 @@ const initClientInfo = async(): Promise<void> => {
     let nextProfiles = document?.servers ?? {}
     if (document == null) await getMetadataFile().replace({ version: 1, servers: nextProfiles })
     for (const intent of await getOperationJournal().list()) {
-      await getCredentialVault().remove({ kind: 'sync-client', serverId: intent.key })
+      const ref = { kind: 'sync-client' as const, serverId: intent.key }
+      // A routine re-save (e.g. after authenticating) of a server that is still fully stored must not
+      // unpair it; only roll back a removal or a save that never produced a usable pairing.
+      if (intent.operation == 'save' && Object.hasOwn(nextProfiles, intent.key) &&
+        getCredentialVault().read(ref).status == 'available') {
+        await getOperationJournal().complete(intent.key, intent.revision)
+        continue
+      }
+      await getCredentialVault().remove(ref)
       if (Object.hasOwn(nextProfiles, intent.key)) {
         nextProfiles = { ...nextProfiles }
         Reflect.deleteProperty(nextProfiles, intent.key)

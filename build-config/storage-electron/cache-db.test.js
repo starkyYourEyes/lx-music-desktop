@@ -426,6 +426,18 @@ describe('guarded cache database', () => {
     }
   })
 
+  it('keeps the SQLite page cache of both long-lived connections at 2 MiB', async() => {
+    const { db } = await createAppFixture()
+    // better-sqlite3 builds with SQLITE_DEFAULT_CACHE_SIZE=-16000 (~16 MB per connection).
+    assert.equal(db.pragma('cache_size', { simple: true }), -2048)
+    const service = createCacheService({ now: () => 1234 })
+    assert.equal((await service.openCacheDatabase()).status, 'created')
+    assert.equal((await service.openCacheDatabase()).status, 'ready')
+    assert.deepEqual(await service.runCacheRead(cacheDb => cacheDb.pragma('cache_size', { simple: true })), {
+      status: 'hit', value: -2048,
+    })
+  })
+
   it('atomically migrates exact schema v1 rows to v3 with audio_cache_entries', async() => {
     const { cacheRoot } = await createAppFixture()
     createExactV1Cache(path.join(cacheRoot, 'cache.db'), { withRows: true })

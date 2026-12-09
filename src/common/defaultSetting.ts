@@ -188,6 +188,7 @@ const defaultSetting: LX.AppSetting = {
   'sync.enable': false,
   'sync.server.port': '23332',
   'sync.server.allowUserApiPush': false,
+  'sync.server.allowUserApiPull': true,
   'sync.server.maxSsnapshotNum': 5,
   'sync.client.host': '',
 

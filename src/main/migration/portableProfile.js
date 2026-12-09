@@ -34,6 +34,24 @@ const RETIREMENT_EVIDENCE_V2_KEYS = 'destinationManifestHash,isolationBasename,i
 const LEGACY_RECEIPT_KEYS = 'destinationIdentity,destinationManifestHash,nonce,preparationRunId,promotionRunId,sourceManifestHash,version'
 const IDENTITY_BOUND_RECEIPT_KEYS = 'destinationIdentity,destinationManifestHash,nonce,preparationRunId,promotionRunId,sourceIdentity,sourceManifestHash,userDataIdentity,version'
 const RETIREMENT_STATES = ['retirement-intent', 'retirement-isolated', 'retired', 'retired-retained']
+// Terminal: recorded evidence stopped matching, so the old copy is kept for good and never deleted.
+const CLEANUP_ABANDONED_STATE = 'cleanup-abandoned'
+const EMPTY_DIRECTORY_MANIFEST_HASH = hashManifest([{ path: '.', type: 'directory' }])
+
+// A recorded dev+ino or manifest hash no longer matches a structurally valid tree. Found by the
+// first comparison of a run, it means the trees moved (another drive, a copy) or changed between
+// launches. Found by a later comparison, it is a race and stays an ordinary failure.
+class EvidenceMismatchError extends Error {}
+
+const findEvidenceMismatch = async verify => {
+  try {
+    await verify()
+    return null
+  } catch (error) {
+    if (error instanceof EvidenceMismatchError) return error
+    throw error
+  }
+}
 
 const assertRunId = (runId, name) => {
   if (typeof runId != 'string' || !RUN_ID_PATTERN.test(runId)) throw new Error(`${name} is invalid`)
@@ -142,6 +160,15 @@ const isRetirementEvidenceV2 = (retirement, journal) => {
   return true
 }
 
+const isRunId = value => typeof value == 'string' && RUN_ID_PATTERN.test(value)
+
+// Cleanup can be abandoned from any bound state, so acknowledgement and retirement evidence are
+// both optional, but retirement evidence only ever exists after an acknowledgement.
+const isAbandonedCleanupRecord = journal =>
+  (journal.acknowledgementRunId === null && journal.retirement === null) ||
+  (isRunId(journal.acknowledgementRunId) &&
+    (journal.retirement === null || isRetirementEvidenceV2(journal.retirement, journal)))
+
 const parseJournal = raw => {
   const journal = parseJsonObject(raw, 'Portable profile migration journal is invalid')
   const keys = Object.keys(journal ?? {}).sort().join(',')
@@ -167,7 +194,8 @@ const parseJournal = raw => {
   }
 
   if (journal.version != JOURNAL_VERSION || keys != JOURNAL_V2_KEYS || !hasSourceIdentityBinding(journal) ||
-    !['promoted', 'typed-only-acknowledged', ...RETIREMENT_STATES].includes(journal.state) ||
+    !['promoted', 'typed-only-acknowledged', ...RETIREMENT_STATES, CLEANUP_ABANDONED_STATE].includes(journal.state) ||
+    (journal.state == CLEANUP_ABANDONED_STATE && !isAbandonedCleanupRecord(journal)) ||
     (journal.state == 'promoted' && (journal.acknowledgementRunId !== null || journal.retirement !== null)) ||
     (journal.state == 'typed-only-acknowledged' &&
       (!RUN_ID_PATTERN.test(journal.acknowledgementRunId) || journal.retirement !== null)) ||
@@ -335,11 +363,11 @@ const assertRecordedTrees = async(fsApi, paths, journal, {
     throw new Error('Portable profile destination must be a non-link directory')
   }
   if (!recordedIdentityMatches(journal.destinationIdentity, destinationIdentity)) {
-    throw new Error('Portable profile destination identity does not match the migration record')
+    throw new EvidenceMismatchError('Portable profile destination identity does not match the migration record')
   }
   const destinationManifestHash = await hashDirectory(fsApi, paths.destinationPath)
   if (destinationHashRequired && destinationManifestHash != journal.destinationManifestHash) {
-    throw new Error('Portable profile destination manifest does not match the journal')
+    throw new EvidenceMismatchError('Portable profile destination manifest does not match the journal')
   }
   const destinationAfter = fsApi.lstatSync(paths.destinationPath, { bigint: true })
   if (destinationAfter.isSymbolicLink() || !destinationAfter.isDirectory() ||
@@ -352,7 +380,7 @@ const assertRecordedTrees = async(fsApi, paths, journal, {
     if (!sourceIdentityRequired) return { destinationIdentity: destinationAfter, destinationManifestHash }
     const userDataIdentity = assertUserDataAncestry(fsApi, paths)
     if (!recordedIdentityMatches(journal.userDataIdentity, userDataIdentity)) {
-      throw new Error('Portable profile userData identity does not match the migration record')
+      throw new EvidenceMismatchError('Portable profile userData identity does not match the migration record')
     }
     const userDataAfter = assertUserDataAncestry(fsApi, paths)
     if (!isSameNode(userDataIdentity, userDataAfter)) {
@@ -362,13 +390,13 @@ const assertRecordedTrees = async(fsApi, paths, journal, {
   }
   const sourceIdentities = assertSourceAncestry(fsApi, paths)
   if (sourceIdentityRequired && !recordedIdentityMatches(journal.userDataIdentity, sourceIdentities.userDataIdentity)) {
-    throw new Error('Portable profile userData identity does not match the migration record')
+    throw new EvidenceMismatchError('Portable profile userData identity does not match the migration record')
   }
   if (sourceIdentityRequired && !recordedIdentityMatches(journal.sourceIdentity, sourceIdentities.sourceIdentity)) {
-    throw new Error('Portable profile source identity does not match the migration record')
+    throw new EvidenceMismatchError('Portable profile source identity does not match the migration record')
   }
   if (await hashDirectory(fsApi, paths.sourcePath) != journal.sourceManifestHash) {
-    throw new Error('Portable profile source manifest does not match the journal')
+    throw new EvidenceMismatchError('Portable profile source manifest does not match the journal')
   }
   const sourceAfter = assertSourceAncestry(fsApi, paths)
   if (!isSameNode(sourceIdentities.userDataIdentity, sourceAfter.userDataIdentity) ||
@@ -558,6 +586,20 @@ const preparePortableProfile = async({
       receiptSnapshot = undefined
     }
 
+    // Cleanup was given up for good: start from the profile and never promote or delete again.
+    // A missing, linked or emptied profile is not trusted and stays fail-closed.
+    if (journalSnapshot?.journal.version == JOURNAL_VERSION &&
+      journalSnapshot.journal.state == CLEANUP_ABANDONED_STATE) {
+      try {
+        assertStartableProfile(fsApi, paths, journalSnapshot.journal)
+      } catch (error) {
+        return createResult('failed', { error })
+      }
+      return createResult(CLEANUP_ABANDONED_STATE, {
+        retainedPaths: retainedCleanupPaths(fsApi, paths, journalSnapshot.journal),
+      })
+    }
+
     if (hasDestination) {
       if (journalSnapshot == null) {
         const destinationIdentity = fsApi.lstatSync(paths.destinationPath, { bigint: true })
@@ -583,12 +625,23 @@ const preparePortableProfile = async({
         let verifiedTrees
         try {
           const journalIsBound = hasSourceIdentityBinding(journalSnapshot.journal)
-          verifiedTrees = await assertRecordedTrees(fsApi, paths, journalSnapshot.journal, {
-            sourceRequired: journalSnapshot.journal.state == 'promoted',
-            destinationHashRequired: journalSnapshot.journal.version == 1 ||
-              journalSnapshot.journal.state == 'typed-only-acknowledged',
-            sourceIdentityRequired: journalIsBound,
+          const mismatch = await findEvidenceMismatch(async() => {
+            verifiedTrees = await assertRecordedTrees(fsApi, paths, journalSnapshot.journal, {
+              sourceRequired: journalSnapshot.journal.state == 'promoted',
+              destinationHashRequired: journalSnapshot.journal.version == 1 ||
+                journalSnapshot.journal.state == 'typed-only-acknowledged',
+              sourceIdentityRequired: journalIsBound,
+            })
           })
+          // An unacknowledged promotion can wait indefinitely for its acknowledgement (it needs the
+          // cache), so a folder moved or changed in that window must not block every later launch.
+          if (mismatch != null) {
+            return createResult(CLEANUP_ABANDONED_STATE, {
+              retainedPaths: await abandonPortableCleanup({
+                fsApi, paths, journal: journalSnapshot.journal, lease, logger, reason: mismatch,
+              }),
+            })
+          }
         } catch (error) {
           return createResult('failed', { error })
         }
@@ -742,15 +795,21 @@ const assertRetirementContext = async(fsApi, paths, journal) => {
     throw new Error('Portable root identity changed during retirement')
   }
   const userDataIdentity = fsApi.lstatSync(paths.userDataPath, { bigint: true })
-  if (userDataIdentity.isSymbolicLink() || !userDataIdentity.isDirectory() ||
-    !recordedIdentityMatches(journal.userDataIdentity, userDataIdentity)) {
-    throw new Error('Portable profile userData identity does not match the retirement journal')
+  if (userDataIdentity.isSymbolicLink() || !userDataIdentity.isDirectory()) {
+    throw new Error('Portable profile userData must be a non-link directory')
+  }
+  if (!recordedIdentityMatches(journal.userDataIdentity, userDataIdentity)) {
+    throw new EvidenceMismatchError('Portable profile userData identity does not match the retirement journal')
   }
   const destinationIdentity = fsApi.lstatSync(paths.destinationPath, { bigint: true })
-  if (destinationIdentity.isSymbolicLink() || !destinationIdentity.isDirectory() ||
-    !recordedIdentityMatches(journal.destinationIdentity, destinationIdentity) ||
-    await hashDirectory(fsApi, paths.destinationPath) != journal.destinationManifestHash) {
-    throw new Error('Portable profile destination does not match the retirement journal')
+  if (destinationIdentity.isSymbolicLink() || !destinationIdentity.isDirectory()) {
+    throw new Error('Portable profile destination must be a non-link directory')
+  }
+  if (!recordedIdentityMatches(journal.destinationIdentity, destinationIdentity)) {
+    throw new EvidenceMismatchError('Portable profile destination identity does not match the retirement journal')
+  }
+  if (await hashDirectory(fsApi, paths.destinationPath) != journal.destinationManifestHash) {
+    throw new EvidenceMismatchError('Portable profile destination manifest does not match the retirement journal')
   }
   const portableAfter = fsApi.lstatSync(paths.portableRoot, { bigint: true })
   const destinationAfter = fsApi.lstatSync(paths.destinationPath, { bigint: true })
@@ -765,10 +824,14 @@ const assertRetirementContext = async(fsApi, paths, journal) => {
 const assertRetirementPayload = async(fsApi, paths, journal, payloadPath) => {
   const context = await assertRetirementContext(fsApi, paths, journal)
   const payloadIdentity = fsApi.lstatSync(payloadPath, { bigint: true })
-  if (payloadIdentity.isSymbolicLink() || !payloadIdentity.isDirectory() ||
-    !recordedIdentityMatches(journal.retirement.sourceIdentity, payloadIdentity) ||
-    await hashDirectory(fsApi, payloadPath) != journal.retirement.sourceManifestHash) {
-    throw new Error('Portable profile retirement payload does not match the journal')
+  if (payloadIdentity.isSymbolicLink() || !payloadIdentity.isDirectory()) {
+    throw new Error('Portable profile retirement payload must be a non-link directory')
+  }
+  if (!recordedIdentityMatches(journal.retirement.sourceIdentity, payloadIdentity)) {
+    throw new EvidenceMismatchError('Portable profile retirement payload identity does not match the journal')
+  }
+  if (await hashDirectory(fsApi, payloadPath) != journal.retirement.sourceManifestHash) {
+    throw new EvidenceMismatchError('Portable profile retirement payload manifest does not match the journal')
   }
   const payloadAfter = fsApi.lstatSync(payloadPath, { bigint: true })
   const destinationAfter = fsApi.lstatSync(paths.destinationPath, { bigint: true })
@@ -780,6 +843,92 @@ const assertRetirementPayload = async(fsApi, paths, journal, payloadPath) => {
     !isSameNode(context.userDataIdentity, userDataAfter)) {
     throw new Error('Portable profile retirement ownership changed while verified')
   }
+}
+
+// Checked before the isolation is reopened, because reopening cannot tell a moved directory from
+// a missing or linked one. Only a real directory under a different dev+ino is a mismatch.
+const assertRecordedIsolation = (fsApi, paths, retirement) => {
+  const isolationPath = assertDirectChild(paths.userDataPath, path.join(paths.userDataPath, retirement.isolationBasename))
+  let isolationIdentity
+  try {
+    isolationIdentity = fsApi.lstatSync(isolationPath, { bigint: true })
+  } catch (error) {
+    if (error?.code == 'ENOENT') throw new Error('Portable profile retirement isolation is missing')
+    throw error
+  }
+  if (isolationIdentity.isSymbolicLink() || !isolationIdentity.isDirectory()) {
+    throw new Error('Portable profile retirement isolation must be a non-link directory')
+  }
+  if (!recordedIdentityMatches(retirement.isolationIdentity, isolationIdentity)) {
+    throw new EvidenceMismatchError('Portable profile retirement isolation identity does not match the journal')
+  }
+}
+
+// Where an abandoned cleanup left previous data. Only paths inside the portable root are named.
+const retainedCleanupPaths = (fsApi, paths, journal) => [
+  paths.sourcePath,
+  ...(journal.retirement == null ? [] : [path.join(paths.userDataPath, journal.retirement.isolationBasename)]),
+].filter(candidate => {
+  try {
+    fsApi.lstatSync(candidate)
+    return true
+  } catch (error) {
+    return error?.code != 'ENOENT'
+  }
+})
+
+const describeRetainedPaths = retainedPaths => retainedPaths.length == 0
+  ? 'No previous data copy remains.'
+  : `The previous data was left untouched and can be deleted manually: ${retainedPaths.join(', ')}`
+
+// Abandoning trusts the profile to start from, so it must be a real directory directly inside the
+// unchanged portable root. An empty profile cannot be the promoted copy when the journal recorded
+// data, so that stays fail-closed instead of starting from nothing beside the old copy.
+const assertStartableProfile = (fsApi, paths, journal) => {
+  const portableIdentity = fsApi.lstatSync(paths.portableRoot, { bigint: true })
+  if (portableIdentity.isSymbolicLink() || !portableIdentity.isDirectory() ||
+    !isSameNode(paths.portableIdentity, portableIdentity)) {
+    throw new Error('Portable root identity changed')
+  }
+  let destinationIdentity
+  try {
+    destinationIdentity = fsApi.lstatSync(paths.destinationPath, { bigint: true })
+  } catch (error) {
+    if (error?.code == 'ENOENT') throw new Error('Portable profile destination is missing')
+    throw error
+  }
+  if (destinationIdentity.isSymbolicLink() || !destinationIdentity.isDirectory()) {
+    throw new Error('Portable profile destination must be a non-link directory')
+  }
+  if (journal.destinationManifestHash != EMPTY_DIRECTORY_MANIFEST_HASH &&
+    fsApi.readdirSync(paths.destinationPath).length == 0) {
+    throw new Error('Portable profile destination is empty although the migration recorded data')
+  }
+  const destinationAfter = fsApi.lstatSync(paths.destinationPath, { bigint: true })
+  if (destinationAfter.isSymbolicLink() || !destinationAfter.isDirectory() ||
+    !isSameNode(destinationIdentity, destinationAfter)) {
+    throw new Error('Portable profile destination changed while it was verified')
+  }
+}
+
+// Deleting is never safe once the recorded evidence stops matching, so cleanup is given up for
+// good: nothing is removed, only the journal (inside the portable root) is rewritten, and startup
+// continues with the profile. Legacy records never carry deletion authority and cannot hold the
+// state, so for them the same check simply repeats on each launch.
+const abandonPortableCleanup = async({ fsApi, paths, journal, lease, logger, reason, afterJournalWrite }) => {
+  assertStartableProfile(fsApi, paths, journal)
+  let recordedJournal = journal
+  if (hasSourceIdentityBinding(journal)) {
+    recordedJournal = {
+      ...(journal.version == 1 ? upgradeIdentityBoundJournalV1(journal) : journal),
+      state: CLEANUP_ABANDONED_STATE,
+    }
+    await writeJournal(fsApi, paths, recordedJournal, lease, afterJournalWrite)
+  }
+  const retainedPaths = retainedCleanupPaths(fsApi, paths, recordedJournal)
+  safeLog(logger, 'warn', `Portable profile cleanup was abandoned: ${reason.message}. ` +
+    `Startup continues with ${paths.destinationPath}. ${describeRetainedPaths(retainedPaths)}`)
+  return retainedPaths
 }
 
 const reopenRetirementIsolation = async(root, retirement) => await reopenExclusiveIsolation({
@@ -866,21 +1015,53 @@ const retireAcknowledgedPortableSource = async({
     if (journal.version == JOURNAL_VERSION && journal.state == 'retired') {
       return createResult('already-retired')
     }
+    if (journal.version == JOURNAL_VERSION && journal.state == CLEANUP_ABANDONED_STATE) {
+      const retainedPaths = retainedCleanupPaths(fsApi, paths, journal)
+      if (retainedPaths.length != 0) {
+        safeLog(logger, 'info', `Portable profile cleanup was abandoned earlier. ${describeRetainedPaths(retainedPaths)}`)
+      }
+      return createResult(CLEANUP_ABANDONED_STATE, { retainedPaths })
+    }
     if (journal.acknowledgementRunId == runId) return createResult('same-startup')
+
+    const abandonCleanup = async reason => createResult(CLEANUP_ABANDONED_STATE, {
+      retainedPaths: await abandonPortableCleanup({ fsApi, paths, journal, lease, logger, reason, afterJournalWrite }),
+    })
 
     if (journal.version == 1) {
       if (journal.state != 'typed-only-acknowledged') return createResult('not-acknowledged')
       try {
-        await assertRecordedTrees(fsApi, paths, journal, {
+        const mismatch = await findEvidenceMismatch(async() => await assertRecordedTrees(fsApi, paths, journal, {
           sourceRequired: true,
           destinationHashRequired: true,
           sourceIdentityRequired: true,
-        })
+        }))
+        if (mismatch != null) return await abandonCleanup(mismatch)
         journal = upgradeIdentityBoundJournalV1(journal)
         await writeJournal(fsApi, paths, journal, lease)
       } catch (error) {
         return createResult('failed', { error })
       }
+    }
+
+    // A mismatch on the first comparison of each recorded identity or manifest in this run abandons
+    // cleanup. The checks just below run before the userData guard is opened, so a folder moved to
+    // another drive is abandoned without depending on it. Re-verification once removal has begun
+    // (rename boundary, payload reclaim, final journalling) is a race and stays fail-closed.
+    let verifiedIdentities
+    if (RETIREMENT_STATES.includes(journal.state)) {
+      const mismatch = await findEvidenceMismatch(() => assertRecordedIsolation(fsApi, paths, journal.retirement))
+      if (mismatch != null) return await abandonCleanup(mismatch)
+    } else {
+      if (journal.state != 'typed-only-acknowledged') return createResult('not-acknowledged')
+      const mismatch = await findEvidenceMismatch(async() => {
+        verifiedIdentities = await assertRecordedTrees(fsApi, paths, journal, {
+          sourceRequired: true,
+          destinationHashRequired: true,
+          sourceIdentityRequired: true,
+        })
+      })
+      if (mismatch != null) return await abandonCleanup(mismatch)
     }
 
     let userDataGuard
@@ -900,27 +1081,32 @@ const retireAcknowledgedPortableSource = async({
         const hasSource = !sourceIsAbsent(fsApi, paths.sourcePath)
         const hasExactPayload = entries.length == 1 && entries[0] == 'payload'
         const isEmpty = entries.length == 0
+        const payloadPath = reservation.payloadPath
 
         if (journal.state == 'retirement-intent' && hasSource && isEmpty) {
-          await assertRecordedTrees(fsApi, paths, journal, {
+          const mismatch = await findEvidenceMismatch(async() => await assertRecordedTrees(fsApi, paths, journal, {
             sourceRequired: true,
             destinationHashRequired: true,
             sourceIdentityRequired: true,
-          })
+          }))
+          if (mismatch != null) return await abandonCleanup(mismatch)
         } else if (journal.state == 'retirement-intent' && !hasSource && hasExactPayload) {
-          await assertRetirementPayload(fsApi, paths, journal, reservation.payloadPath)
+          const mismatch = await findEvidenceMismatch(async() => await assertRetirementPayload(fsApi, paths, journal, payloadPath))
+          if (mismatch != null) return await abandonCleanup(mismatch)
           journal = withRetirementState(journal, 'retired-retained')
           await writeJournal(fsApi, paths, journal, lease, afterJournalWrite)
           return createResult('failed', { error: new Error('Portable profile retirement payload was retained after interruption') })
         } else if (['retirement-isolated', 'retired-retained'].includes(journal.state) && !hasSource && isEmpty) {
-          await assertRetirementContext(fsApi, paths, journal)
+          const mismatch = await findEvidenceMismatch(async() => await assertRetirementContext(fsApi, paths, journal))
+          if (mismatch != null) return await abandonCleanup(mismatch)
           await assertEmptyRetirementIsolation(fsApi, userDataGuard, journal.retirement)
           assertRetirementSourceAbsent(fsApi, paths)
           journal = withRetirementState(journal, 'retired')
           await writeJournal(fsApi, paths, journal, lease, afterJournalWrite)
           return createResult('retired')
         } else if (['retirement-isolated', 'retired-retained'].includes(journal.state) && !hasSource && hasExactPayload) {
-          await assertRetirementPayload(fsApi, paths, journal, reservation.payloadPath)
+          const mismatch = await findEvidenceMismatch(async() => await assertRetirementPayload(fsApi, paths, journal, payloadPath))
+          if (mismatch != null) return await abandonCleanup(mismatch)
           if (journal.state != 'retired-retained') {
             journal = withRetirementState(journal, 'retired-retained')
             await writeJournal(fsApi, paths, journal, lease, afterJournalWrite)
@@ -930,12 +1116,6 @@ const retireAcknowledgedPortableSource = async({
           throw new Error('Portable profile retirement isolation is ambiguous and was retained')
         }
       } else {
-        if (journal.state != 'typed-only-acknowledged') return createResult('not-acknowledged')
-        const identities = await assertRecordedTrees(fsApi, paths, journal, {
-          sourceRequired: true,
-          destinationHashRequired: true,
-          sourceIdentityRequired: true,
-        })
         lease.assertHeld()
         reservation = await reserveExclusiveIsolation({
           root: userDataGuard,
@@ -943,7 +1123,7 @@ const retireAcknowledgedPortableSource = async({
         })
         journal = withRetirement(journal, 'retirement-intent', reservation)
         await writeJournal(fsApi, paths, journal, lease, afterJournalWrite)
-        if (!recordedIdentityMatches(journal.sourceIdentity, identities.sourceIdentity)) {
+        if (!recordedIdentityMatches(journal.sourceIdentity, verifiedIdentities.sourceIdentity)) {
           throw new Error('Portable profile source identity changed before retirement isolation')
         }
       }

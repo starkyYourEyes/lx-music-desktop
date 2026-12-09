@@ -1,9 +1,9 @@
 <template lang="pug">
 div(:class="$style.footerLeftControlBtns")
   button(:class="[$style.footerLeftControlBtn, $style.lrcBtn]" :aria-label="toggleDesktopLyricBtnTitle" @click="toggleDesktopLyric" @contextmenu="toggleLockDesktopLyric")
-    svg(v-show="appSetting['desktopLyric.enable']" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" height="125%" viewBox="0 0 512 512" space="preserve")
+    svg(v-show="appSetting['desktopLyric.enable']" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512" space="preserve")
       use(xlink:href="#icon-desktop-lyric-on")
-    svg(v-show="!appSetting['desktopLyric.enable']" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" height="125%" viewBox="0 0 512 512" space="preserve")
+    svg(v-show="!appSetting['desktopLyric.enable']" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512" space="preserve")
       use(xlink:href="#icon-desktop-lyric-off")
   button(v-if="visualizationEnabled" :class="[$style.footerLeftControlBtn, { [$style.active]: appSetting['player.audioVisualization'] }]" :aria-label="$t('audio_visualization')" @click="toggleAudioVisualization")
     svg(version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" width="95%" viewBox="0 0 24 24" space="preserve")
@@ -120,14 +120,19 @@ export default {
   gap: 4px;
 
   button {
-    width: 28px;
-    height: 28px;
+    width: 32px;
+    height: 32px;
     color: var(--color-font);
+
+    svg {
+      width: 20px;
+      height: 20px;
+    }
   }
 
   .footerLeftControlBtn {
-    border-radius: 4px;
-    opacity: .56;
+    border-radius: 6px;
+    opacity: .64;
     cursor: pointer;
     transition: opacity @transition-normal, background-color @transition-normal;
     display: flex;
@@ -139,34 +144,44 @@ export default {
 
     &:hover {
       background: var(--color-button-background-hover);
-      opacity: .92;
+      opacity: .96;
     }
 
     &:focus-visible {
-      outline: 2px solid var(--color-primary);
+      outline: 2px solid var(--pd-accent, var(--color-primary));
       outline-offset: 1px;
     }
 
     &.active {
-      color: var(--color-primary);
-      opacity: .8;
+      color: var(--pd-lrc-active, var(--color-primary));
+      opacity: .95;
     }
   }
 
   .lrcBtn {
-    width: 28px;
+    width: 32px;
+
+    svg {
+      width: 22px;
+      height: 22px;
+    }
   }
 }
 
 @media (max-width: 900px) {
   .footerLeftControlBtns {
-    gap: 1px;
+    gap: 2px;
 
     button,
     .lrcBtn {
-      width: 25px;
-      height: 25px;
+      width: 28px;
+      height: 28px;
       padding: 4px;
+
+      svg {
+        width: 18px;
+        height: 18px;
+      }
     }
   }
 }

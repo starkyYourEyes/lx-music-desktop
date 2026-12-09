@@ -1719,6 +1719,8 @@ describe('storage recovery dialog', () => {
   })
 
   it('offers data-folder recovery without reading or disclosing affected file contents', async() => {
+    // Storage paths reach the dialog in the host platform's own format, so build them with that platform's rules.
+    const dataFolder = path.join(path.parse(process.cwd()).root, 'profiles', 'alice', 'LxDatas')
     const openedPaths = []
     const messages = []
     let quitCalls = 0
@@ -1745,7 +1747,7 @@ describe('storage recovery dialog', () => {
         reason: 'schema_invalid',
         target: {
           kind: 'database',
-          databasePath: 'C:\\profiles\\alice\\LxDatas\\lx.data.db',
+          databasePath: path.join(dataFolder, 'lx.data.db'),
           backupPath: null,
           diagnostics: ['schema.table_missing:my_list'],
         },
@@ -1757,7 +1759,7 @@ describe('storage recovery dialog', () => {
     assert.deepEqual(messages[0].buttons, ['Open data folder', 'Quit'])
     assert.equal(messages[0].detail.includes('schema.table_missing:my_list'), true)
     assert.equal(messages[0].detail.includes('file payload'), false)
-    assert.deepEqual(openedPaths, ['C:\\profiles\\alice\\LxDatas'])
+    assert.deepEqual(openedPaths, [dataFolder])
     assert.equal(quitCalls, 1)
   })
 

@@ -136,6 +136,7 @@ describe('storage path contract', () => {
       applicationRuntimeRoot,
       tempBase,
       portableRoot: null,
+      tempOwnerId: 7,
     }), {
       portableRoot: null,
       profileRoot,
@@ -143,9 +144,39 @@ describe('storage path contract', () => {
       runtimeRoot: applicationRuntimeRoot,
       electronUserDataRoot: path.join(applicationRuntimeRoot, 'electron-user-data'),
       sessionDataRoot: path.join(applicationRuntimeRoot, 'session-data'),
-      tempRoot: path.join(tempBase, PROJECT_IDENTITY.appId),
+      tempRoot: path.join(tempBase, `${PROJECT_IDENTITY.appId}-7`),
       backupsRoot: path.join(profileRoot, 'backups'),
     })
+  })
+
+  it('gives each system user a separate installed temp root inside a shared temp base', () => {
+    const { resolveStoragePaths } = require(storagePathsModule)
+    const input = {
+      profileRoot: '/home/alice/.config/app/LxDatas',
+      applicationCacheRoot: '/home/alice/.cache/app',
+      applicationRuntimeRoot: '/home/alice/.config/app-runtime',
+      tempBase: '/tmp',
+      portableRoot: null,
+    }
+
+    assert.equal(resolveStoragePaths({ ...input, tempOwnerId: 1000 }).tempRoot, path.resolve('/tmp/com.starkyyoureyes.lxmusic.desktop-1000'))
+    assert.equal(resolveStoragePaths({ ...input, tempOwnerId: 1001 }).tempRoot, path.resolve('/tmp/com.starkyyoureyes.lxmusic.desktop-1001'))
+    assert.equal(resolveStoragePaths({ ...input, tempOwnerId: null }).tempRoot, path.resolve('/tmp/com.starkyyoureyes.lxmusic.desktop'))
+  })
+
+  it('names the installed temp root after the current user by default', t => {
+    if (typeof process.getuid != 'function') return t.skip('No POSIX user id on this platform')
+    const { resolveStoragePaths } = require(storagePathsModule)
+
+    const { tempRoot } = resolveStoragePaths({
+      profileRoot: '/home/alice/.config/app/LxDatas',
+      applicationCacheRoot: '/home/alice/.cache/app',
+      applicationRuntimeRoot: '/home/alice/.config/app-runtime',
+      tempBase: '/tmp',
+      portableRoot: null,
+    })
+
+    assert.equal(tempRoot, `/tmp/com.starkyyoureyes.lxmusic.desktop-${process.getuid()}`)
   })
 
   it('rejects installed resolution when the application runtime root is missing', () => {
@@ -332,7 +363,7 @@ describe('storage path contract', () => {
     const applicationRuntimeRoot = path.join(root, 'persistent-runtime', `${PROJECT_IDENTITY.userDataDirName}-runtime`)
     const migrationTarget = path.join(roamingRoot, PROJECT_IDENTITY.userDataDirName)
     const profileRoot = path.join(migrationTarget, 'LxDatas')
-    const tempRoot = path.join(root, 'os-temp', PROJECT_IDENTITY.appId)
+    const tempRoot = path.join(root, 'os-temp', typeof process.getuid == 'function' ? `${PROJECT_IDENTITY.appId}-${process.getuid()}` : PROJECT_IDENTITY.appId)
     fs.mkdirSync(roamingRoot)
     const { prepareElectronBootstrapPaths } = require(storagePathsModule)
 
@@ -653,6 +684,70 @@ describe('early Electron bootstrap', () => {
     await bootstrap(fakeElectron, async() => { calls.push('application') }, { platform: 'win32', env: {} })
 
     assert.deepEqual(calls, ['userData', 'sessionData', 'exit:1'])
+  })
+
+  it('resolves a base folder to its real location, keeping a missing tail', async(t) => {
+    const root = createFixture('storage-real-base')
+    const real = path.join(root, 'real')
+    const linked = path.join(root, 'linked')
+    fs.mkdirSync(path.join(real, 'config'), { recursive: true })
+    try {
+      fs.symlinkSync(real, linked, process.platform == 'win32' ? 'junction' : 'dir')
+    } catch (error) {
+      if (process.platform == 'win32' && error.code == 'EPERM') return t.skip('Directory links require privileges on this Windows host')
+      throw error
+    }
+    const { resolveRealBasePath } = require(bootstrapModule)
+    const realRoot = fs.realpathSync.native(real)
+
+    assert.equal(resolveRealBasePath(path.join(linked, 'config')), path.join(realRoot, 'config'))
+    assert.equal(resolveRealBasePath(path.join(linked, 'not-yet', 'created')), path.join(realRoot, 'not-yet', 'created'))
+    assert.equal(resolveRealBasePath(path.join(real, 'config')), path.join(realRoot, 'config'))
+  })
+
+  it('starts when the base data folders sit under a folder the user linked', async(t) => {
+    const root = createFixture('storage-bootstrap-linked-base')
+    const realBase = path.join(root, 'real-home')
+    const linkedBase = path.join(root, 'linked-home')
+    fs.mkdirSync(realBase)
+    try {
+      fs.symlinkSync(realBase, linkedBase, process.platform == 'win32' ? 'junction' : 'dir')
+    } catch (error) {
+      if (process.platform == 'win32' && error.code == 'EPERM') return t.skip('Directory links require privileges on this Windows host')
+      throw error
+    }
+    // Like ~/.config managed by a dotfiles tool: every base folder is reached through the link.
+    const appData = path.join(linkedBase, 'roaming')
+    const cacheBase = path.join(linkedBase, 'local-cache')
+    const tempBase = path.join(linkedBase, 'temp')
+    fs.mkdirSync(appData)
+    fs.mkdirSync(cacheBase)
+    fs.mkdirSync(tempBase)
+    const calls = []
+    const fakeElectron = {
+      getPath(name) {
+        return { appData, home: linkedBase, temp: tempBase, exe: path.join(linkedBase, 'app.exe') }[name]
+      },
+      setPath(name) { calls.push(`setPath:${name}`) },
+      requestSingleInstanceLock() { return true },
+      exit(code) { calls.push(`exit:${code}`) },
+    }
+    const { bootstrap } = require(bootstrapModule)
+    const originalConsoleError = console.error
+    try {
+      console.error = () => {}
+      await bootstrap(fakeElectron, async() => { calls.push('import:application') }, {
+        platform: process.platform,
+        env: { LOCALAPPDATA: cacheBase, XDG_CACHE_HOME: cacheBase },
+      })
+    } finally {
+      console.error = originalConsoleError
+    }
+
+    assert.equal(calls.includes('exit:1'), false, `startup aborted: ${calls.join(', ')}`)
+    assert.equal(calls.includes('import:application'), true)
+    const realHome = fs.realpathSync.native(realBase)
+    assert.ok(global.storagePaths.profileRoot.startsWith(realHome + path.sep), global.storagePaths.profileRoot)
   })
 
   it('sets userData and sessionData before loading application modules', async() => {

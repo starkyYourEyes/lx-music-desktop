@@ -6,6 +6,10 @@ const loadTsModule = require('./test-utils/load-ts-module')
 const githubUserApi = require('../src/common/utils/githubUserApi')
 const {
   GITHUB_USER_API_LIMITS,
+  GITHUB_USER_API_REPOS,
+  getGitHubUserApiRepo,
+  getGitHubUserApiSourceGroup,
+  formatGitHubUserApiName,
   createGitHubUserApiError,
   parseGitHubUserApiSnapshot,
   buildGitHubUserApiRawUrl,
@@ -34,6 +38,7 @@ const createTreeEntry = path => ({
 })
 
 const createSnapshot = files => ({
+  repository,
   commitSha,
   version: 'main',
   files,
@@ -83,6 +88,8 @@ assert.deepStrictEqual(GITHUB_USER_API_LIMITS, {
   maxFiles: 200,
   maxTotalBytes: 50_000_000,
   maxConcurrency: 4,
+  maxArchiveBytes: 50_000_000,
+  maxArchiveEntries: 500,
 })
 assert(Object.isFrozen(GITHUB_USER_API_LIMITS))
 
@@ -93,10 +100,12 @@ assert.strictEqual(customError.detail, 'detail')
 assert.match(customError.message, /GITHUB_TEST: detail/)
 
 const snapshot = parseGitHubUserApiSnapshot(
+  repository,
   { commit: { sha: commitSha } },
   treeData,
 )
 
+assert.strictEqual(snapshot.repository, repository)
 assert.strictEqual(snapshot.version, 'main')
 assert.strictEqual(snapshot.commitSha, commitSha)
 assert.deepStrictEqual(snapshot.files, [
@@ -105,48 +114,48 @@ assert.deepStrictEqual(snapshot.files, [
 ])
 
 assert.strictEqual(
-  buildGitHubUserApiRawUrl(commitSha, snapshot.files[1].path),
+  buildGitHubUserApiRawUrl(repository, commitSha, snapshot.files[1].path),
   `https://raw.githubusercontent.com/pdone/lx-music-source/${commitSha}/%E4%B8%AD%E6%96%87%20%E9%9F%B3%E6%BA%90/latest.js`,
 )
 assert.strictEqual(
-  buildGitHubUserApiCdnUrl(commitSha, snapshot.files[1].path),
+  buildGitHubUserApiCdnUrl(repository, commitSha, snapshot.files[1].path),
   `https://cdn.jsdelivr.net/gh/pdone/lx-music-source@${commitSha}/%E4%B8%AD%E6%96%87%20%E9%9F%B3%E6%BA%90/latest.js`,
 )
 
 assert.throws(
-  () => buildGitHubUserApiRawUrl('bad', snapshot.files[0].path),
+  () => buildGitHubUserApiRawUrl(repository, 'bad', snapshot.files[0].path),
   expectGitHubError('GITHUB_INVALID_RESPONSE'),
 )
 
 assert.throws(
-  () => parseGitHubUserApiSnapshot({ commit: { sha: commitSha } }, createTreeData([], true)),
+  () => parseGitHubUserApiSnapshot(repository, { commit: { sha: commitSha } }, createTreeData([], true)),
   expectGitHubError('GITHUB_TREE_TRUNCATED'),
 )
 assert.throws(
-  () => parseGitHubUserApiSnapshot({ commit: { sha: commitSha } }, createTreeData([])),
+  () => parseGitHubUserApiSnapshot(repository, { commit: { sha: commitSha } }, createTreeData([])),
   expectGitHubError('GITHUB_SCRIPTS_NOT_FOUND'),
 )
 assert.throws(
-  () => parseGitHubUserApiSnapshot({ commit: { sha: 'bad' } }, createTreeData([])),
+  () => parseGitHubUserApiSnapshot(repository, { commit: { sha: 'bad' } }, createTreeData([])),
   expectGitHubError('GITHUB_INVALID_RESPONSE'),
 )
 assert.throws(
-  () => parseGitHubUserApiSnapshot({ commit: { sha: commitSha } }, null),
+  () => parseGitHubUserApiSnapshot(repository, { commit: { sha: commitSha } }, null),
   expectGitHubError('GITHUB_INVALID_RESPONSE'),
 )
 assert.throws(
-  () => parseGitHubUserApiSnapshot({ commit: { sha: commitSha } }, createTreeData([null])),
+  () => parseGitHubUserApiSnapshot(repository, { commit: { sha: commitSha } }, createTreeData([null])),
   expectGitHubError('GITHUB_INVALID_RESPONSE'),
 )
 assert.throws(
-  () => parseGitHubUserApiSnapshot({ commit: { sha: commitSha } }, createTreeData([
+  () => parseGitHubUserApiSnapshot(repository, { commit: { sha: commitSha } }, createTreeData([
     createTreeEntry('v260724'),
     { type: 'blob', path: 'v260724/group/bad.js', sha: 'bad', size: 1 },
   ])),
   expectGitHubError('GITHUB_INVALID_RESPONSE'),
 )
 assert.throws(
-  () => parseGitHubUserApiSnapshot({ commit: { sha: commitSha } }, createTreeData([
+  () => parseGitHubUserApiSnapshot(repository, { commit: { sha: commitSha } }, createTreeData([
     createTreeEntry('v260724'),
     { type: 'commit', path: 'v260724/submodule', sha: 'bad' },
     {
@@ -159,7 +168,7 @@ assert.throws(
   expectGitHubError('GITHUB_INVALID_RESPONSE'),
 )
 assert.throws(
-  () => parseGitHubUserApiSnapshot({ commit: { sha: commitSha } }, createTreeData([
+  () => parseGitHubUserApiSnapshot(repository, { commit: { sha: commitSha } }, createTreeData([
     { type: 'tree', path: 'v260724', sha: 'bad' },
     {
       type: 'blob',
@@ -171,13 +180,13 @@ assert.throws(
   expectGitHubError('GITHUB_INVALID_RESPONSE'),
 )
 assert.throws(
-  () => parseGitHubUserApiSnapshot({ commit: { sha: commitSha } }, createTreeData([
+  () => parseGitHubUserApiSnapshot(repository, { commit: { sha: commitSha } }, createTreeData([
     createTreeEntry('v260724'),
   ])),
   expectGitHubError('GITHUB_SCRIPTS_NOT_FOUND'),
 )
 assert.throws(
-  () => parseGitHubUserApiSnapshot({ commit: { sha: commitSha } }, createTreeData([
+  () => parseGitHubUserApiSnapshot(repository, { commit: { sha: commitSha } }, createTreeData([
     createTreeEntry('v260724'),
     ...Array.from({ length: 201 }, (_, index) => ({
       type: 'blob',
@@ -189,7 +198,7 @@ assert.throws(
   expectGitHubError('GITHUB_BATCH_LIMIT'),
 )
 assert.throws(
-  () => parseGitHubUserApiSnapshot({ commit: { sha: commitSha } }, createTreeData([
+  () => parseGitHubUserApiSnapshot(repository, { commit: { sha: commitSha } }, createTreeData([
     createTreeEntry('v260724'),
     {
       type: 'blob',
@@ -201,7 +210,7 @@ assert.throws(
   expectGitHubError('GITHUB_BATCH_LIMIT'),
 )
 assert.throws(
-  () => parseGitHubUserApiSnapshot({ commit: { sha: commitSha } }, createTreeData([
+  () => parseGitHubUserApiSnapshot(repository, { commit: { sha: commitSha } }, createTreeData([
     createTreeEntry('v260724'),
     ...Array.from({ length: 6 }, (_, index) => ({
       type: 'blob',
@@ -213,13 +222,138 @@ assert.throws(
   expectGitHubError('GITHUB_BATCH_LIMIT'),
 )
 
+const IKUN = 'Macrohard0001/lx-ikun-music-sources'
+const astral = '𝖧౿ᥣᥣ𝗈 Ԝ𝗈𝗋ᥣᑯ260809.js'
+const ikunTree = createTreeData([
+  createTreeEntry('v260724'), createTreeEntry('V260817'), createTreeEntry('files'),
+  { type: 'blob', path: 'V260817/推荐/屿溪-终章.js', sha: '1'.repeat(40), size: 10 },
+  { type: 'blob', path: `V260817/其他/${astral}`, sha: '2'.repeat(40), size: 10 },
+  { type: 'blob', path: 'V260817/root.JS', sha: '3'.repeat(40), size: 10 },
+  { type: 'blob', path: 'V260817/推荐/readme.md', sha: '4'.repeat(40), size: 10 },
+  { type: 'blob', path: 'v260724/online/old.js', sha: '5'.repeat(40), size: 10 },
+  { type: 'blob', path: 'files/x.js', sha: '6'.repeat(40), size: 10 },
+])
+const ikunSnapshot = parseGitHubUserApiSnapshot(IKUN, { commit: { sha: commitSha } }, ikunTree)
+assert.strictEqual(ikunSnapshot.repository, IKUN)
+assert.strictEqual(ikunSnapshot.version, 'V260817')
+assert.deepStrictEqual(ikunSnapshot.files.map(f => [f.path, f.group]), [
+  ['V260817/推荐/屿溪-终章.js', '推荐'],
+  [`V260817/其他/${astral}`, '其他'],
+  ['V260817/root.JS', 'V260817'],
+])
+// 分级合集：总数超限时丢掉最深一层（全版本收集/<系列>/），保留 A级…E级
+{
+  const blob = (path, index) => ({ type: 'blob', path, sha: index.toString(16).padStart(40, '0'), size: 10 })
+  const graded = Array.from({ length: 150 }, (_, i) => blob(`V261204/${'ABCDE'[i % 5]}级/${String(i).padStart(3, '0')}_[${'ABCDE'[i % 5]}]源${i}.js`, i + 1))
+  const archive = Array.from({ length: 300 }, (_, i) => blob(`V261204/全版本收集/系列${i % 40}/${i}.js`, i + 1000))
+  const tree = createTreeData([createTreeEntry('V261204'), ...graded, ...archive])
+  const snapshot = parseGitHubUserApiSnapshot(IKUN, { commit: { sha: commitSha } }, tree)
+  assert.strictEqual(snapshot.files.length, 150)
+  assert.deepStrictEqual([...new Set(snapshot.files.map(f => f.group))], ['A级', 'B级', 'C级', 'D级', 'E级'])
+
+  // Within the limits nothing is dropped, deeper folders included.
+  const small = parseGitHubUserApiSnapshot(IKUN, { commit: { sha: commitSha } }, createTreeData([
+    createTreeEntry('V261204'), ...graded.slice(0, 5), ...archive.slice(0, 5),
+  ]))
+  assert.strictEqual(small.files.length, 10)
+
+  // Too many even at the top level is still refused.
+  const flat = Array.from({ length: 201 }, (_, i) => blob(`V261204/A级/${i}.js`, i + 1))
+  assert.throws(() => parseGitHubUserApiSnapshot(IKUN, { commit: { sha: commitSha } }, createTreeData([
+    createTreeEntry('V261204'), ...flat,
+  ])), expectGitHubError('GITHUB_BATCH_LIMIT'))
+}
+// 最新版本目录没有脚本 → 不回退旧目录
+assert.throws(() => parseGitHubUserApiSnapshot(IKUN, { commit: { sha: commitSha } }, createTreeData([
+  createTreeEntry('v260724'), createTreeEntry('V260817'),
+  { type: 'blob', path: 'v260724/online/old.js', sha: '5'.repeat(40), size: 10 },
+])), expectGitHubError('GITHUB_SCRIPTS_NOT_FOUND'))
+assert.throws(() => parseGitHubUserApiSnapshot(IKUN, { commit: { sha: commitSha } }, createTreeData([
+  { type: 'blob', path: 'fish/latest.js', sha: '1'.repeat(40), size: 1 },
+])), expectGitHubError('GITHUB_VERSION_NOT_FOUND'))
+assert.throws(() => parseGitHubUserApiSnapshot('someone/else', { commit: { sha: commitSha } }, treeData),
+  expectGitHubError('GITHUB_INVALID_RESPONSE'))
+assert.throws(() => buildGitHubUserApiRawUrl('someone/else', commitSha, 'a.js'),
+  expectGitHubError('GITHUB_INVALID_RESPONSE'))
+assert.strictEqual(
+  buildGitHubUserApiRawUrl(IKUN, commitSha, '(推荐)裤佬SVIP音源（酷狗挂了）.js'),
+  `https://raw.githubusercontent.com/${IKUN}/${commitSha}/${encodeURIComponent('(推荐)裤佬SVIP音源（酷狗挂了）.js')}`,
+)
+// 仓库表
+assert(Object.isFrozen(GITHUB_USER_API_REPOS))
+assert.deepStrictEqual(GITHUB_USER_API_REPOS.map(r => [r.key, r.repository, r.branch, r.layout]), [
+  ['pdone', 'pdone/lx-music-source', 'main', 'latest'],
+  ['ikun', IKUN, 'main', 'versioned'],
+  ['guoyue', 'guoyue2010/lxmusic-', 'main', 'release'],
+])
+assert(GITHUB_USER_API_REPOS.every(Object.isFrozen))
+assert.strictEqual(getGitHubUserApiRepo(IKUN).key, 'ikun')
+assert.strictEqual(getGitHubUserApiRepo('someone/else'), null)
+assert.strictEqual(getGitHubUserApiRepo(undefined), null)
+// group 规则
+assert.strictEqual(getGitHubUserApiSourceGroup('pdone/lx-music-source', 'main', 'fish/latest.js'), 'fish')
+assert.strictEqual(getGitHubUserApiSourceGroup('pdone/lx-music-source', 'v260724', 'fish/latest.js'), null)
+assert.strictEqual(getGitHubUserApiSourceGroup(IKUN, 'V260817', 'V260817/推荐/a.js'), '推荐')
+assert.strictEqual(getGitHubUserApiSourceGroup(IKUN, 'V260817', 'V260817/a.js'), 'V260817')
+for (const bad of ['V260818/推荐/a.js', 'V260817/../a.js', 'V260817//a.js', 'V260817/推荐\\a.js', 'V260817/.js', 'V260817/a.json'])
+  assert.strictEqual(getGitHubUserApiSourceGroup(IKUN, 'V260817', bad), null, bad)
+assert.strictEqual(getGitHubUserApiSourceGroup(IKUN, 'main', 'main/a.js'), null)
+assert.strictEqual(getGitHubUserApiSourceGroup('someone/else', 'main', 'fish/latest.js'), null)
+// 显示名
+assert.strictEqual(formatGitHubUserApiName('非常刀 v5', { repository: IKUN }), '非常刀 v5 · ikun')
+assert.strictEqual(formatGitHubUserApiName('fish', { repository: 'pdone/lx-music-source' }), 'fish · pdone')
+assert.strictEqual(formatGitHubUserApiName('local', undefined), 'local')
+assert.strictEqual(formatGitHubUserApiName('aya `https://t.me/aya_app_tool`', { repository: 'guoyue2010/lxmusic-' }), 'aya · guoyue')
+assert.strictEqual(githubUserApi.formatUserApiName('aya `https://t.me/aya_app_tool`'), 'aya')
+assert.strictEqual(githubUserApi.formatUserApiName('x `www.example.com` y'), 'x y')
+// Only backtick-quoted links go; code spans and names that are nothing but a link stay.
+assert.strictEqual(githubUserApi.formatUserApiName('a `code` b'), 'a `code` b')
+assert.strictEqual(githubUserApi.formatUserApiName('`https://t.me/x`'), '`https://t.me/x`')
+assert.strictEqual(githubUserApi.formatUserApiName(undefined), undefined)
+assert.strictEqual(formatGitHubUserApiName('x', { repository: 'someone/else' }), 'x')
+
 const main = async() => {
+  // 下载结果带仓库
+  const [ikunDownloaded] = await downloadGitHubUserApiScripts(ikunSnapshot, async() => 'script')
+  assert.strictEqual(ikunDownloaded.remote.repository, IKUN)
+  assert.strictEqual(ikunDownloaded.remote.version, 'V260817')
+
+  // 客户端按仓库取快照
+  const ikunBranchUrl = `https://api.github.com/repos/${IKUN}/branches/main`
+  const ikunTreeUrl = `https://api.github.com/repos/${IKUN}/git/trees/${commitSha}?recursive=1`
+  const ikunRequest = createResponseRequest(new Map([
+    [ikunBranchUrl, { statusCode: 200, body: { commit: { sha: commitSha } } }],
+    [ikunTreeUrl, { statusCode: 200, body: ikunTree }],
+  ]))
+  const ikunClient = loadGitHubUserApiClient(ikunRequest).createGitHubUserApiClient(ikunRequest, async() => {})
+  const fromClient = await ikunClient.getSnapshot(IKUN)
+  assert.strictEqual(fromClient.version, 'V260817')
+  assert.strictEqual(fromClient.repository, IKUN)
+  assert.deepStrictEqual(ikunRequest.calls.map(c => c.url), [ikunBranchUrl, ikunTreeUrl])
+  await assert.rejects(ikunClient.getSnapshot('someone/else'), expectGitHubError('GITHUB_INVALID_RESPONSE'))
+  assert.strictEqual(ikunRequest.calls.length, 2) // 未知仓库不发请求
+
+  // ikun 下载回退到 jsDelivr
+  const ikunFile = fromClient.files[0]
+  const ikunRawUrl = buildGitHubUserApiRawUrl(IKUN, commitSha, ikunFile.path)
+  const ikunCdnUrl = `https://cdn.jsdelivr.net/gh/${IKUN}@${commitSha}/${ikunFile.path.split('/').map(encodeURIComponent).join('/')}`
+  const ikunFallbackRequest = createResponseRequest(new Map([
+    [ikunRawUrl, { statusCode: 404, body: 'missing' }],
+    [ikunCdnUrl, { statusCode: 200, body: '/* @name ikun CDN */' }],
+  ]))
+  const ikunFallback = await loadGitHubUserApiClient(ikunFallbackRequest)
+    .createGitHubUserApiClient(ikunFallbackRequest, async() => {})
+    .downloadSnapshot({ ...fromClient, files: [ikunFile] })
+  assert.strictEqual(ikunFallback[0].script, '/* @name ikun CDN */')
+  assert.strictEqual(ikunFallback[0].remote.repository, IKUN)
+  assert.deepStrictEqual(ikunFallbackRequest.calls.map(c => c.url), [ikunRawUrl, ikunCdnUrl])
+
   const clientTreeData = createTreeData([
     createTreeEntry('中文 音源'),
     { type: 'blob', path: '中文 音源/latest.js', sha: 'b'.repeat(40), size: 120 },
   ])
-  const rawUrl = buildGitHubUserApiRawUrl(commitSha, '中文 音源/latest.js')
-  const cdnUrl = buildGitHubUserApiCdnUrl(commitSha, '中文 音源/latest.js')
+  const rawUrl = buildGitHubUserApiRawUrl(repository, commitSha, '中文 音源/latest.js')
+  const cdnUrl = buildGitHubUserApiCdnUrl(repository, commitSha, '中文 音源/latest.js')
   const request = createResponseRequest(new Map([
     [branchUrl, { statusCode: 200, body: { commit: { sha: commitSha } } }],
     [treeUrl, { statusCode: 200, body: clientTreeData }],
@@ -231,8 +365,9 @@ const main = async() => {
     downloadGitHubUserApiSnapshot,
   } = loadGitHubUserApiClient(request)
 
-  const discoveredSnapshot = await getGitHubUserApiSnapshot()
+  const discoveredSnapshot = await getGitHubUserApiSnapshot(repository)
   assert.deepStrictEqual(discoveredSnapshot, {
+    repository,
     commitSha,
     version: 'main',
     files: [{
@@ -317,7 +452,7 @@ const main = async() => {
   const retrySnapshot = await createGitHubUserApiClient(
     retryRequest,
     async delay => { retryDelays.push(delay) },
-  ).getSnapshot()
+  ).getSnapshot(repository)
   assert.deepStrictEqual(retrySnapshot, discoveredSnapshot)
   assert.strictEqual(retryCalls.length, 3)
   assert.deepStrictEqual(retryCalls[0], retryCalls[1])
@@ -333,7 +468,7 @@ const main = async() => {
     createGitHubUserApiClient(
       exhaustedRequest,
       async delay => { exhaustedDelays.push(delay) },
-    ).getSnapshot(),
+    ).getSnapshot(repository),
     err => err === resetError,
   )
   assert.strictEqual(exhaustedAttempts, 3)
@@ -398,7 +533,7 @@ const main = async() => {
   const transportError = new Error('transport failed')
   const transportRequest = createResponseRequest(new Map([[branchUrl, transportError]]))
   await assert.rejects(
-    createGitHubUserApiClient(transportRequest).getSnapshot(),
+    createGitHubUserApiClient(transportRequest).getSnapshot(repository),
     err => err === transportError,
   )
   assert.strictEqual(transportRequest.calls.length, 1)
@@ -408,7 +543,7 @@ const main = async() => {
       [branchUrl, { statusCode: 200, body: { commit: { sha: commitSha } } }],
       [treeUrl, { statusCode: 502, body: {} }],
     ],
-    client => client.getSnapshot(),
+    client => client.getSnapshot(repository),
     'GITHUB_HTTP_ERROR',
     /502.*git\/trees/,
   )
@@ -424,14 +559,14 @@ const main = async() => {
         body: {},
       }],
     ],
-    client => client.getSnapshot(),
+    client => client.getSnapshot(repository),
     'GITHUB_RATE_LIMIT',
     /^1784950001$/,
   )
 
   await expectClientError(
     [[branchUrl, { statusCode: 500, body: {} }]],
-    client => client.getSnapshot(),
+    client => client.getSnapshot(repository),
     'GITHUB_HTTP_ERROR',
     /500.*branches\/main/,
   )
@@ -444,13 +579,13 @@ const main = async() => {
       },
       body: {},
     }]],
-    client => client.getSnapshot(),
+    client => client.getSnapshot(repository),
     'GITHUB_RATE_LIMIT',
     /^1784950000$/,
   )
   const malformedRequest = await expectClientError(
     [[branchUrl, { statusCode: 200, body: { commit: { sha: 'bad' } } }]],
-    client => client.getSnapshot(),
+    client => client.getSnapshot(repository),
     'GITHUB_INVALID_RESPONSE',
     /commit SHA/,
   )
@@ -586,6 +721,7 @@ const main = async() => {
   }
 
   const exactCountSnapshot = parseGitHubUserApiSnapshot(
+    repository,
     { commit: { sha: commitSha } },
     createTreeData([
       createTreeEntry('v260724'),
@@ -605,6 +741,7 @@ const main = async() => {
 
   const exactSizes = [9_000_000, 9_000_000, 9_000_000, 9_000_000, 9_000_000, 5_000_000]
   const exactTotalSnapshot = parseGitHubUserApiSnapshot(
+    repository,
     { commit: { sha: commitSha } },
     createTreeData([
       createTreeEntry('v260724'),

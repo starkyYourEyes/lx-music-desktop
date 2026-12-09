@@ -27,6 +27,22 @@ type NeteaseApi = Record<NeteaseEndpoint, (query?: Query) => Promise<any>> & {
   prepare: (names: readonly NeteaseEndpoint[]) => void
 }
 
+interface PacProxyAgentModule {
+  PacProxyAgent: new (...args: any[]) => object
+}
+
+// The SDK's request.js destructures PacProxyAgent when it loads but only constructs one for a
+// `pac` proxy option, which this app never passes. The real module drags in esprima, escodegen,
+// ast-types and QuickJS (measured ~5 MiB RSS / 2.3 MiB heap on top of the rest of the request
+// stack), so hand request.js a stand-in that loads it on first construction.
+export const createLazyPacProxyAgentModule = (load: () => PacProxyAgentModule): PacProxyAgentModule => {
+  function LazyPacProxyAgent(...args: unknown[]) {
+    const { PacProxyAgent } = load()
+    return new PacProxyAgent(...args)
+  }
+  return { PacProxyAgent: LazyPacProxyAgent as unknown as PacProxyAgentModule['PacProxyAgent'] }
+}
+
 interface Dependencies {
   loadEndpoint?: (name: NeteaseEndpoint) => Endpoint
   loadRequest?: () => Request
@@ -78,6 +94,7 @@ export const createNeteaseApiClient = (dependencies: Dependencies = {}): Netease
     const scopedRequire = Object.assign((id: string) => {
       if (id == 'os') return { ...nativeRequire('os'), tmpdir: () => requestDirectory }
       if (id == 'fs') return scopedFs
+      if (id == 'pac-proxy-agent') return createLazyPacProxyAgentModule(() => nativeRequire(id) as PacProxyAgentModule)
       return nativeRequire(id)
     }, nativeRequire)
     const requestModule = { exports: {} }

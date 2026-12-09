@@ -88,6 +88,14 @@ export const findTheme = (themeInfo: LX.ThemeInfo, id: string): LX.Theme | undef
   return theme
 }
 
+/**
+ * Mark the root element with the active theme's light/dark mode so components
+ * can pick readable text tokens (e.g. the play detail page) without JS lookups.
+ */
+export const setThemeDarkFlag = (isDark: boolean) => {
+  document.documentElement.classList.toggle('theme-dark', isDark)
+}
+
 export const applyTheme = (id: string, lightId: string, darkId: string, dataPath: string) => {
   getThemes((themeInfo) => {
     let themeId = id == 'auto'
@@ -104,5 +112,6 @@ export const applyTheme = (id: string, lightId: string, darkId: string, dataPath
     const colors = buildThemeColors(theme, dataPath)
     if (appSetting['performance.simplifyVisuals']) colors['--background-image'] = 'none'
     window.setTheme(colors)
+    setThemeDarkFlag(!!theme.isDark)
   })
 }

@@ -12,6 +12,7 @@ const {
   reserveExclusiveArtifact,
   completeExclusiveArtifact,
   closeArtifactReservation,
+  discardArtifactReservation,
   revalidateImmutableArtifact,
   closeArtifactGuard,
 } = require('../../src/main/storage/exclusiveArtifact')
@@ -154,6 +155,57 @@ describe('exclusive immutable artifact', () => {
 
     closeArtifactReservation(reservation)
     closeDirectDirectory(root)
+  })
+
+  it('discards a failed attempt only while its descriptor still names the pathname', () => {
+    const reserve = root => reserveExclusiveArtifact(root, {
+      prefix: '.lx-artifact-', suffix: '.attempt', artifactKind: 'test-v1',
+    })
+
+    const diskFull = createFixture()
+    const diskFullRoot = validateDirectDirectory(diskFull.root)
+    const partial = reserve(diskFullRoot)
+    const originalWrite = fs.writeSync
+    let writes = 0
+    fs.writeSync = (descriptor, buffer, offset, length) => {
+      if (writes++ == 0) return originalWrite(descriptor, buffer, offset, Math.min(length, 3))
+      throw Object.assign(new Error('injected ENOSPC'), { code: 'ENOSPC' })
+    }
+    try {
+      assert.throws(() => completeExclusiveArtifact(partial, sourceOf(Buffer.from('partial')), { discardOnFailure: true }),
+        error => error.code == 'artifact_verification_failed')
+    } finally {
+      fs.writeSync = originalWrite
+    }
+    assert.deepEqual(fs.readdirSync(diskFull.root), [])
+    assert.throws(() => fs.fstatSync(partial.descriptor), error => error.code == 'EBADF')
+    closeDirectDirectory(diskFullRoot)
+
+    const replaced = createFixture()
+    const replacedRoot = validateDirectDirectory(replaced.root)
+    const moved = reserve(replacedRoot)
+    assert.throws(() => completeExclusiveArtifact(moved, sourceOf(Buffer.from('partial')), {
+      discardOnFailure: true,
+      verifyReadOnly: ({ path: filePath }) => {
+        fs.renameSync(filePath, `${filePath}.moved`)
+        fs.writeFileSync(filePath, 'replacement', { flag: 'wx', mode: 0o600 })
+        throw new Error('injected semantic failure')
+      },
+    }), error => error.code == 'artifact_verification_failed')
+    assert.equal(fs.readFileSync(moved.path, 'utf8'), 'replacement')
+    assert.equal(fs.readFileSync(`${moved.path}.moved`, 'utf8'), 'partial')
+    closeDirectDirectory(replacedRoot)
+
+    const abandoned = createFixture()
+    const abandonedRoot = validateDirectDirectory(abandoned.root)
+    const open = reserve(abandonedRoot)
+    assert.equal(discardArtifactReservation(open), true)
+    assert.throws(() => fs.fstatSync(open.descriptor), error => error.code == 'EBADF')
+    const closed = reserve(abandonedRoot)
+    closeArtifactReservation(closed)
+    assert.equal(discardArtifactReservation(closed), false)
+    assert.deepEqual(fs.readdirSync(abandoned.root), [closed.basename])
+    closeDirectDirectory(abandonedRoot)
   })
 
   it('closing an abandoned reservation retains its zero-length attempt', () => {

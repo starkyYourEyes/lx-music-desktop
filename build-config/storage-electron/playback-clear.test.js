@@ -302,6 +302,30 @@ describe('statistics clear handshake', () => {
     assert.equal(session(db, 1).state, 'paused')
   })
 
+  it('lets statistics clear after startup interrupts an open segment dated after a clock rollback', async() => {
+    const db = await createStore()
+    start({ group: groupB, id: 'two', at: 1000 })
+    start({ at: 10_000 })
+    commit({ seq: 2, played: 500, active: 700, at: 10_500 })
+    const nowMs = 4000
+
+    assert.equal(playback.playbackMarkStaleSessionsInterrupted({ nowMs }), 2)
+
+    const past = session(db, 0, groupB)
+    assert.deepEqual([past.state, past.endReason, past.endedAtMs], ['interrupted', null, nowMs])
+    const future = session(db)
+    assert.deepEqual([future.state, future.endReason, future.endedAtMs], ['interrupted', null, future.startedAtMs])
+    assert.deepEqual([future.playedMs, future.activeMs], [500, 700])
+    assert.equal(playback.playbackClearStatistics({ version: 1, occurredAtMs: nowMs + 1000 }), null)
+    assert.deepEqual(total(db), {
+      baselinePlayedMs: 0,
+      livePlayedMs: 0,
+      baselineActiveMs: 0,
+      liveActiveMs: 0,
+      updatedAtMs: nowMs + 1000,
+    })
+  })
+
   it('returns null without an open segment and prevents delayed pre-cutoff statistics writes', async() => {
     const db = await createStore()
     assert.equal(playback.playbackClearStatistics({ version: 1, occurredAtMs: 2000 }), null)

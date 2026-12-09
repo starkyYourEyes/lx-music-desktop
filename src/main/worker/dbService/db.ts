@@ -11,10 +11,12 @@ import {
   type OnlineBackupVerifier,
   type VerifiedOnlineBackupGuard,
 } from './databaseBackup'
+import { collectMarkerReferencedBasenames, pruneDatabaseBackups } from './artifactRetention'
 import { bootstrapDatabaseSchema, getPendingMigrations, getSchemaVersion, runMigrations } from './migrate'
 import { migrations } from './migrations'
 import type { CacheCleanupMigrationContext, MigrationContext, MigrationRunResult } from './migrations/types'
 import { verifyDatabase } from './verifyDB'
+import { applyConnectionMemoryLimits } from './memoryPragmas'
 import { SCHEMA7_REMOVED_OBJECTS } from './tables'
 import type * as CacheCutover from '../../migration/cache/cutover'
 import type * as CacheCleanupMigration from './migrations/0007_cache_cleanup'
@@ -195,6 +197,28 @@ const reopenReadOnly = (
   } finally {
     closeSqliteGuardDescriptor(fs, guardedTarget.guardDescriptor)
   }
+}
+
+// A failed backup attempt deletes its own partial file, so recovery names a backup only while one is there.
+const existingBackupPath = (backupPath: string | null): string | null => {
+  return backupPath != null && fs.existsSync(backupPath) ? backupPath : null
+}
+
+// Runs once a backup was completed and verified, and keeps the newest of its kind (artifactRetention).
+// Retention problems are logged there and never fail startup, a migration, or the backup.
+const retainNewestBackups = (db: Database.Database, backupsRoot: string, completedBasename: string): void => {
+  try {
+    pruneDatabaseBackups({
+      backupsRoot,
+      completedBasename,
+      // Markers name the cutover backup; a published startup or recovery result names the backup it reports.
+      readReferencedBasenames: () => {
+        const referenced = collectMarkerReferencedBasenames(db)
+        if (cachedStartupResult?.backupPath != null) referenced.add(path.basename(cachedStartupResult.backupPath))
+        return referenced
+      },
+    })
+  } catch {}
 }
 
 const enterRecovery = (
@@ -380,7 +404,7 @@ const initializeDatabase = async(
   if (!target.ok) {
     return enterRecovery('open_failed', databasePath, null, [target.diagnostic], null, nativeOptions, null)
   }
-  const existed = target.existed
+  let existed = target.existed
 
   if (!validatePreparedSqliteTarget(databasePath, target, { fileSystem: fs, pathModule: path })) {
     closeSqliteGuardDescriptor(fs, target.guardDescriptor)
@@ -409,6 +433,7 @@ const initializeDatabase = async(
     }
     targetValidatedAfterOpen = true
     closeSqliteGuardDescriptor(fs, target.guardDescriptor)
+    applyConnectionMemoryLimits(localWriteDb)
     localWriteDb.pragma('foreign_keys = ON')
     localWriteDb.pragma('journal_mode = WAL')
   } catch {
@@ -427,6 +452,16 @@ const initializeDatabase = async(
       nativeOptions,
       targetIsValid ? target : null,
     )
+  }
+
+  // A database file without any schema object holds no user data. It is what an interrupted first
+  // bootstrap leaves behind (its transaction rolled back), so set it up as a new database instead of
+  // entering recovery on every later start.
+  if (existed) {
+    try {
+      const row = localWriteDb.prepare('SELECT count(*) AS "count" FROM "sqlite_master"').get() as { count: number }
+      if (row.count == 0) existed = false
+    } catch {}
   }
 
   if (!existed) {
@@ -547,7 +582,7 @@ const initializeDatabase = async(
       return enterRecovery(
         'backup_failed',
         databasePath,
-        backupPath,
+        existingBackupPath(backupPath),
         ['backup.failed'],
         localWriteDb,
         nativeOptions,
@@ -559,6 +594,7 @@ const initializeDatabase = async(
       closeConnection(localWriteDb)
       throw createDatabaseError('database_initialization_cancelled')
     }
+    if (backupGuard != null) retainNewestBackups(localWriteDb, options.backupsRoot, backupGuard.basename)
   }
 
   let migratedVersions: number[] = []
@@ -586,7 +622,7 @@ const initializeDatabase = async(
     return enterRecovery(
       backupRevalidationFailed ? 'backup_failed' : 'migration_failed',
       databasePath,
-      backupPath,
+      backupRevalidationFailed ? existingBackupPath(backupPath) : backupPath,
       [backupRevalidationFailed ? 'backup.failed' : 'migration.failed'],
       localWriteDb,
       nativeOptions,
@@ -774,7 +810,10 @@ const prepareCutoverBackup = (
     try { closeOnlineBackupReservation(reservation) } catch {}
     throw error
   }
-  return completeOnlineBackup(db, reservation, nativeOptions, cutoverBackupVerifier(readWriteMarkerSha256))
+  // The committed prepared marker names this basename, so a failed write stays for the next start to resume.
+  return completeOnlineBackup(db, reservation, nativeOptions, cutoverBackupVerifier(readWriteMarkerSha256), {
+    retainOnFailure: true,
+  })
 }
 
 const runCacheCutoverMigration = (
@@ -909,6 +948,7 @@ const performSchema7Advance = async(
     try { backupGuard.close() } catch {}
     throw createDatabaseError('database_advance_backup_invalid')
   }
+  if (backupGuard != null) retainNewestBackups(db, initialization.backupsRoot, backupGuard.basename)
   const completedAtMs = preparedMarker?.completedAtMs ?? Date.now()
   const removedObjects = [...SCHEMA7_REMOVED_OBJECTS] as [...typeof SCHEMA7_REMOVED_OBJECTS]
   Object.freeze(removedObjects)
@@ -1015,6 +1055,7 @@ const performSchema8Advance = async(
     try { backupGuard?.close() } catch {}
     throw createDatabaseError('database_advance_cancelled')
   }
+  if (backupGuard != null) retainNewestBackups(db, initialization.backupsRoot, backupGuard.basename)
 
   let backupRevalidationFailed = false
   try {

@@ -10,7 +10,6 @@ const {
   validateDirectDirectory,
 } = require('../storage/directDirectory')
 const {
-  DirectorySourceChangedError,
   assertDirectChild,
   copyDirectoryWithManifestPromotion,
   getUsableDirectory,
@@ -25,6 +24,11 @@ const LEGACY_USER_DATA_DIR_NAME = 'lx-music-desktop'
 const MIGRATION_MARKER_FILE = '.legacy-user-data-migration.json'
 const TEMP_SUFFIX = '.migration-tmp'
 const LOCK_SUFFIX = '.migration.lock'
+// Chromium leaves these links in a user-data directory while it runs, or after a crash. They point
+// at host/process specific targets, and the new user data never reads them.
+const CHROMIUM_SINGLETON_LINKS = new Set(['SingletonLock', 'SingletonSocket', 'SingletonCookie'])
+const isChromiumSingletonLink = ({ relativePath, stats }) =>
+  stats.isSymbolicLink() && CHROMIUM_SINGLETON_LINKS.has(relativePath)
 
 const getPortableUserDataPaths = ({ platform, executablePath, pathExists = fs.existsSync }) => {
   if (platform != 'win32') return null
@@ -184,6 +188,7 @@ const migrateLegacyUserData = async({
       runId: crypto.randomUUID(),
       lease,
       logger,
+      excludeSourceEntry: isChromiumSingletonLink,
       writePayloadMarker({ payloadPath }) {
         fsApi.writeFileSync(path.join(payloadPath, MIGRATION_MARKER_FILE), JSON.stringify({
           sourceDirectory: LEGACY_USER_DATA_DIR_NAME,
@@ -202,12 +207,10 @@ const migrateLegacyUserData = async({
         : createResult('failed', false, new Error(`Current user-data path is not a directory: ${userDataPath}`))
     }
     safeLog(logger, 'error', 'Legacy user-data migration failed', migration.error)
-    if (migration.error instanceof DirectorySourceChangedError) {
-      return createResult('failed', false, migration.error)
-    }
     lease.assertHeld()
-    const userDataPathReady = prepareFreshUserDataUnderDirectGuard(lease)
-    return createResult('failed', userDataPathReady, migration.error)
+    // Never fall back to an empty user-data directory: it would hide the legacy data and, because
+    // the directory then exists, stop every later launch from retrying the migration.
+    return createResult('failed', false, migration.error)
   } finally {
     await releaseMigrationLease(lease)
   }

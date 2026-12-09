@@ -52,12 +52,21 @@ const verifyPlayCountColumn = (db: Parameters<SchemaMigration['up']>[0]): void =
   }
 }
 
+// playback_sessions has no track_id index, so the per-track count above would scan every session for each
+// listening track. This index exists only while the backfill runs; the schema keeps no trace of it.
+const BACKFILL_INDEX_SOURCE = `CREATE INDEX migration8_backfill_sessions
+ON playback_sessions(track_id, segment_no, stats_allowed, started_at_ms);`
+const DROP_BACKFILL_INDEX_SOURCE = 'DROP INDEX migration8_backfill_sessions;'
+
 export const migration8: SchemaMigration = {
   version: 8,
   name: 'listening_play_count',
+  // Applied ledgers record this checksum, so LISTENING_PLAY_COUNT_SOURCE must stay byte-for-byte unchanged.
   checksum: createHash('sha256').update(LISTENING_PLAY_COUNT_SOURCE).digest('hex'),
   up(db) {
+    db.exec(BACKFILL_INDEX_SOURCE)
     db.exec(LISTENING_PLAY_COUNT_SOURCE)
+    db.exec(DROP_BACKFILL_INDEX_SOURCE)
   },
   verify(db) {
     verifyPlayCountColumn(db)

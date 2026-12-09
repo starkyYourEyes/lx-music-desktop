@@ -3,9 +3,15 @@ dt#source {{ $t('setting__source') }}
 
 SettingGroup(:title="$t('setting__basic_source')" title-id="basic_source_user_api")
   .setting-block
-    .p.gap-top
+    h4(:class="$style.subTitle")
+      | {{ $t('setting__basic_source_user_api_local') }}
+      span(:class="$style.help" tabindex="0" role="note" :aria-label="$t('setting__basic_source_user_api_local_tip')") ?
+    .p
       base-btn.btn(min @click="isShowUserApiModal = true") {{ $t('setting__basic_source_user_api_btn') }}
-    .p.gap-top(:class="$style.userApiSync")
+    h4(:class="$style.subTitle")
+      | {{ $t('setting__basic_source_user_api_sync') }}
+      span(:class="$style.help" tabindex="0" role="note" :aria-label="$t('setting__basic_source_user_api_sync_tip')") ?
+    .p(:class="$style.userApiSync")
       base-btn.btn(min :disabled="isUserApiSyncing" @click="handleUserApiSync('user_api_pull', 'merge')") {{ $t('user_api_sync__pull_merge') }}
       base-btn.btn(min :disabled="isUserApiSyncing" @click="handleUserApiSync('user_api_pull', 'overwrite')") {{ $t('user_api_sync__pull_overwrite') }}
       base-btn.btn(min :disabled="isUserApiSyncing" @click="handleUserApiSync('user_api_push', 'merge')") {{ $t('user_api_sync__push_merge') }}
@@ -14,19 +20,35 @@ SettingGroup(:title="$t('setting__basic_source')" title-id="basic_source_user_ap
 
 SettingGroup(:title="$t('setting__basic_source_primary')" title-id="basic_source")
   .setting-block
-    .gap-top(v-for="item in apiSources" :key="item.id")
-      base-checkbox(
-        :id="`setting_api_source_${item.id}`" name="setting_api_source"
-        need :model-value="appSetting['common.apiSource']" :disabled="item.disabled" :value="item.id" :aria-label="item.label" @update:model-value="setApiSource($event)")
-        span(:class="$style.sourceLabel")
-          | {{ item.name }}
-          span(v-if="item.desc" :class="$style.desc") {{ item.desc }}
-          span(v-if="item.statusLabel" :class="$style.status") {{ item.statusLabel }}
+    div.gap-top(:class="$style.sourceGroups" role="group" :aria-label="$t('setting__basic_source_primary')")
+      base-btn(
+        v-for="group in sourceGroups" :key="group.id"
+        min :outline="group.id != activeSourceGroup" :aria-pressed="group.id == activeSourceGroup"
+        @click="selectSourceGroup(group.id)") {{ group.label }}
+    p.gap-top(v-if="!visibleApiSources.length" :class="$style.platformHint") {{ $t('setting__basic_source_group_empty') }}
+    template(v-for="section in visibleSourceSections" :key="section.key")
+      button.gap-top(
+        v-if="section.name" type="button" :class="$style.subGroupHeader"
+        :aria-expanded="!collapsedSourceSections.has(section.key)" @click="toggleSourceSection(section.key)")
+        svg(:class="[$style.subGroupIcon, { [$style.collapsed]: collapsedSourceSections.has(section.key) }]" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024")
+          use(xlink:href="#icon-down")
+        span(:class="$style.subGroupName") {{ section.current ? `${section.name} ✓` : section.name }}
+        span(:class="$style.subGroupCount") {{ section.items.length }}
+      template(v-if="!section.name || !collapsedSourceSections.has(section.key)")
+        .gap-top(v-for="item in section.items" :key="item.id" :class="{ [$style.subGroupItem]: section.name }")
+          base-checkbox(
+            :id="`setting_api_source_${item.id}`" name="setting_api_source"
+            need :model-value="appSetting['common.apiSource']" :disabled="item.disabled" :value="item.id" :aria-label="item.label" @update:model-value="setApiSource($event)")
+            span(:class="$style.sourceLabel")
+              | {{ item.shortName }}
+              span(v-if="item.desc" :class="$style.desc") {{ item.desc }}
+              span(v-if="item.statusLabel" :class="$style.status") {{ item.statusLabel }}
 
 SettingGroup(:title="$t('setting__basic_source_fallback')" title-id="basic_source_fallback")
   .setting-block
     ApiFallbackSources(
       :sources="apiSources"
+      :source-groups="sourceGroups"
       :primary-id="appSetting['common.apiSource']"
       :fallback-ids="appSetting['common.apiFallbackSources']"
       @update:fallback-ids="updateSetting({ 'common.apiFallbackSources': $event })"
@@ -48,7 +70,8 @@ user-api-modal(v-model="isShowUserApiModal")
 </template>
 
 <script>
-import { computed, ref } from '@common/utils/vueTools'
+import { computed, ref, watch } from '@common/utils/vueTools'
+import { GITHUB_USER_API_REPOS, formatGitHubUserApiName, formatUserApiName, getGitHubUserApiRepo } from '@common/utils/githubUserApi'
 import { sourceNames, userApi } from '@renderer/store'
 import { PLAYBACK_PLATFORMS } from '@common/utils/playbackSourceSetting'
 import { useI18n } from '@renderer/plugins/i18n'
@@ -59,6 +82,9 @@ import { appSetting, updateSetting, setApiSource } from '@renderer/store/setting
 import UserApiModal from './UserApiModal.vue'
 import ApiFallbackSources from './ApiFallbackSources.vue'
 import SettingGroup from './common/SettingGroup.vue'
+import { splitSourceSections } from './sourceSections'
+
+const OTHER_SOURCE_GROUP = 'other'
 
 export default {
   name: 'SettingSource',
@@ -104,7 +130,9 @@ export default {
       } catch (err) {
         const message = err?.message ?? String(err)
         userApiSyncStatus.value = t('user_api_sync__failed', {
-          message: message.includes('user_api_push_not_allowed') ? t('user_api_sync__push_not_allowed') : message,
+          message: message.includes('user_api_push_not_allowed')
+            ? t('user_api_sync__push_not_allowed')
+            : message.includes('user_api_pull_not_allowed') ? t('user_api_sync__pull_not_allowed') : message,
         })
         void dialog({
           message: userApiSyncStatus.value,
@@ -127,22 +155,74 @@ export default {
         ...apiSourceInfo.map(api => ({
           id: api.id,
           name: api.name,
+          shortName: api.name,
+          group: OTHER_SOURCE_GROUP,
+          subGroup: '',
           label: api.name,
           disabled: api.disabled,
           desc: api.descriptionKey ? t(api.descriptionKey) : '',
         })),
-        ...userApi.list.map(api => ({
-          id: api.id,
-          name: api.name,
-          label: `${api.name}${api.id == appSetting['common.apiSource'] ? `[${getApiStatus()}]` : ''}`,
-          desc: [/^\d/.test(api.version) ? `v${api.version}` : api.version].filter(Boolean).join(', '),
-          statusLabel: api.id == appSetting['common.apiSource'] ? `[${getApiStatus()}]` : '',
-          status: api.status,
-          message: api.message,
-          disabled: false,
-        })),
+        ...userApi.list.map(api => {
+          const displayName = formatGitHubUserApiName(api.name, api.remote)
+          const repo = getGitHubUserApiRepo(api.remote?.repository)
+          return {
+            id: api.id,
+            name: displayName,
+            shortName: formatUserApiName(api.name),
+            group: repo?.key ?? OTHER_SOURCE_GROUP,
+            // Folders inside a versioned repository, such as 一般 and 优质. In a 'latest' repository
+            // every folder is a single source, so the list stays flat there.
+            subGroup: repo && repo.layout != 'latest' ? api.remote.group ?? '' : '',
+            label: `${displayName}${api.id == appSetting['common.apiSource'] ? `[${getApiStatus()}]` : ''}`,
+            desc: [/^\d/.test(api.version) ? `v${api.version}` : api.version].filter(Boolean).join(', '),
+            statusLabel: api.id == appSetting['common.apiSource'] ? `[${getApiStatus()}]` : '',
+            status: api.status,
+            message: api.message,
+            disabled: false,
+          }
+        }),
       ]
     })
+
+    // Group buttons above the primary list. The fallback and platform pickers keep the full,
+    // suffixed list, so only the primary list is filtered.
+    const currentSourceGroup = computed(() => {
+      return apiSources.value.find(api => api.id == appSetting['common.apiSource'])?.group ?? OTHER_SOURCE_GROUP
+    })
+    // Follows the current source only while the user API list is still loading; once it has
+    // loaded the group is fixed, so a source removed by an update or a deletion (which falls back
+    // to another source) moves the tick, never the shown list. Only the buttons change it then.
+    const selectedSourceGroup = ref(null)
+    watch(() => userApi.listLoaded, loaded => {
+      if (loaded && selectedSourceGroup.value == null) selectedSourceGroup.value = currentSourceGroup.value
+    }, { immediate: true })
+    const activeSourceGroup = computed(() => selectedSourceGroup.value ?? currentSourceGroup.value)
+    const selectSourceGroup = id => {
+      selectedSourceGroup.value = id
+    }
+    const sourceGroups = computed(() => {
+      return [
+        ...GITHUB_USER_API_REPOS.map(repo => ({ id: repo.key, name: repo.label })),
+        { id: OTHER_SOURCE_GROUP, name: t('setting__basic_source_group_other') },
+      ].map(({ id, name }) => {
+        const current = id == currentSourceGroup.value
+        return { id, name, label: current ? `${name} ✓` : name, current }
+      })
+    })
+    const visibleApiSources = computed(() => apiSources.value.filter(api => api.group == activeSourceGroup.value))
+    // The shown list split by folder; a section without a name has no header and cannot collapse.
+    const visibleSourceSections = computed(() => splitSourceSections(
+      visibleApiSources.value,
+      activeSourceGroup.value,
+      appSetting['common.apiSource'],
+    ))
+    const collapsedSourceSections = ref(new Set())
+    const toggleSourceSection = key => {
+      const next = new Set(collapsedSourceSections.value)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      collapsedSourceSections.value = next
+    }
 
     const platformOptions = platform => apiSources.value.filter(api => {
       if (api.disabled) return false
@@ -171,6 +251,13 @@ export default {
       updateSetting,
       setApiSource,
       apiSources,
+      sourceGroups,
+      activeSourceGroup,
+      selectSourceGroup,
+      visibleApiSources,
+      visibleSourceSections,
+      collapsedSourceSections,
+      toggleSourceSection,
       isShowUserApiModal,
       isUserApiSyncing,
       userApiSyncStatus,
@@ -221,6 +308,60 @@ export default {
   }
 }
 
+.sourceGroups {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 8px;
+}
+
+.subGroupHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 6px 2px 0;
+  border: 0;
+  border-radius: 4px;
+  color: var(--color-font);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color .2s ease;
+
+  &:hover,
+  &:focus-visible {
+    background-color: var(--color-primary-background-hover);
+    outline: none;
+  }
+}
+
+.subGroupIcon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--color-font-label);
+  fill: currentColor;
+  transition: transform .2s ease;
+
+  &.collapsed {
+    transform: rotate(-90deg);
+  }
+}
+
+.subGroupName {
+  font-weight: bold;
+}
+
+.subGroupCount {
+  color: var(--color-font-label);
+  font-size: 12px;
+}
+
+.subGroupItem {
+  padding-left: 20px;
+}
+
 .sourceLabel {
   flex: auto;
   margin-left: 5px;
@@ -235,6 +376,42 @@ export default {
 
   .status {
     margin-left: 5px;
+  }
+}
+
+.subTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 8px;
+  font-size: 13px;
+  font-weight: normal;
+  color: var(--color-500);
+
+  &:first-child {
+    margin-top: 4px;
+  }
+}
+
+.help {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 11px;
+  line-height: 1;
+  cursor: help;
+  opacity: .8;
+
+  &:hover,
+  &:focus-visible {
+    color: var(--color-primary);
+    opacity: 1;
+    outline: none;
   }
 }
 

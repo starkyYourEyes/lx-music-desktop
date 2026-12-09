@@ -1,6 +1,6 @@
 <template>
   <teleport to="#root">
-    <transition enter-active-class="animated-fast fadeIn" leave-active-class="animated-fast fadeOut">
+    <transition enter-active-class="animated-fast fadeIn" leave-active-class="animated-fast fadeOut" @after-leave="handleAfterLeave">
       <div v-show="show" :class="$style.mask" @click="emit('update:show', false)">
         <section :class="$style.panel" @click.stop>
           <header :class="$style.header">
@@ -64,7 +64,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from '@common/utils/vueTools'
+import { computed, ref, watch } from '@common/utils/vueTools'
 import { LIST_IDS } from '@common/constants'
 import { useMusicRowMetrics } from '@renderer/components/material/useMusicRowMetrics'
 import { playList, playMusicByInfo } from '@renderer/core/player'
@@ -82,7 +82,7 @@ interface QueueItem {
   isPlayLater: boolean
 }
 
-defineProps<{
+const props = defineProps<{
   show: boolean
 }>()
 
@@ -103,8 +103,17 @@ const createMusicIdentity = (musicInfo: LX.Music.MusicInfo | LX.Download.ListIte
   return `${targetMusicInfo.source}:${targetMusicInfo.id}`
 }
 
+// The panel stays mounted and is only hidden, so build the queue only while it is open (and while it
+// fades out). Reading the list on open also picks up songs added since it was last shown.
+const isOpen = ref(props.show)
+watch(() => props.show, show => { if (show) isOpen.value = true }, { flush: 'sync' })
+const handleAfterLeave = () => {
+  if (!props.show) isOpen.value = false
+}
+
 const queueItems = computed<QueueItem[]>(() => {
   const items: QueueItem[] = []
+  if (!isOpen.value) return items
   const currentIdentity = createMusicIdentity(playMusicInfo.musicInfo)
   const currentListId = playInfo.playerListId
   const currentList = currentListId ? getList(currentListId) : []

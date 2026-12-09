@@ -207,3 +207,38 @@ test('partial profile refresh retains credentials and honors deleted cookies', a
   assert.equal(saved.__csrf, 'new')
   assert.equal(saved.temporary, undefined)
 })
+
+test('opening a QR while logout is in flight still clears the saved account', async() => {
+  const pendingLogout = deferred()
+  const { service, accounts } = createService(fakeApi({ logout: async() => pendingLogout.promise }))
+  await accounts.save('netease', { cookie: 'MUSIC_U=old-account', profile: { userId: 1, nickname: 'Old' } })
+
+  const loggingOut = service.logout()
+  await service.createLoginQr()
+  pendingLogout.resolve({ body: { code: 200 } })
+  await loggingOut
+
+  assert.equal(accounts.getCookie('netease'), null)
+})
+
+test('refreshing the QR while an authorized scan confirms its profile discards that login', async() => {
+  const pendingStatus = deferred()
+  const statusStarted = deferred()
+  const { service, accounts } = createService(fakeApi({
+    login_qr_check: async() => ({ body: { code: 803 }, cookie: ['MUSIC_U=scanned'] }),
+    login_status: async() => {
+      statusStarted.resolve()
+      return pendingStatus.promise
+    },
+  }))
+  // Switching accounts: an existing login stays saved while the user scans a new QR.
+  await accounts.save('netease', { cookie: 'MUSIC_U=current-account', profile: { userId: 1, nickname: 'Current' } })
+  const qr = await service.createLoginQr()
+  const checking = service.checkLoginQr(qr.key)
+  await statusStarted.promise
+  await service.createLoginQr()
+  pendingStatus.resolve({ body: { profile: { userId: 7 } } })
+
+  assert.equal((await checking).isLoggedIn, false)
+  assert.equal(accounts.getCookie('netease'), 'MUSIC_U=current-account')
+})

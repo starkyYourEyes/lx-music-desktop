@@ -5,10 +5,9 @@ import { assertUserApiSyncData, createUserApiSyncData } from '@common/utils/user
 import { log } from '@common/utils'
 import {
   createGitHubUserApiError,
+  getGitHubUserApiRepo,
   getGitHubUserApiSourceGroup,
   GITHUB_USER_API_LIMITS,
-  GITHUB_USER_API_REPOSITORY,
-  GITHUB_USER_API_BRANCH,
 } from '@common/utils/githubUserApi'
 import { createHash } from 'node:crypto'
 import zlib from 'node:zlib'
@@ -189,14 +188,53 @@ const hasOwnProperties = (value: Record<string, unknown>, properties: string[]) 
 }
 
 
-const validateGitHubImportItems = (items: LX.UserApi.GitHubImportItem[]): GitHubImportSnapshot[] => {
+const GRADED_NAME_PREFIX_RXP = /^\d+_\[[A-Z]+\]_?/
+
+const getGitHubUserApiIdKeys = (
+  repository: string,
+  version: string,
+  paths: readonly string[],
+): string[] => {
+  const repo = getGitHubUserApiRepo(repository)
+  if (!repo) throw new Error('Invalid GitHub user API repository')
+  if (repo.layout == 'latest') return [...paths]
+  const relativePaths = paths.map(item => item.startsWith(`${version}/`) ? item.substring(version.length + 1) : item)
+  const nameCounts = new Map<string, number>()
+  // Graded collections prefix files with a rank and grade, such as 001_[A]星海音乐源.js. Both
+  // change between releases, so they stay out of the ID to keep a source's ID stable.
+  const names = relativePaths.map(item => item.substring(item.lastIndexOf('/') + 1).replace(GRADED_NAME_PREFIX_RXP, ''))
+  for (const name of names) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1)
+  return relativePaths.map((item, index) => {
+    const name = names[index]
+    return `${repository}\n${(nameCounts.get(name) ?? 0) > 1 ? item : name}`
+  })
+}
+
+export const createGitHubUserApiIds = (
+  repository: string,
+  version: string,
+  paths: readonly string[],
+): string[] => {
+  return getGitHubUserApiIdKeys(repository, version, paths).map(key => {
+    return 'user_api_github_' + createHash('sha256')
+      .update(key)
+      .digest('hex')
+      .substring(0, 16)
+  })
+}
+
+const validateGitHubImportItems = (
+  repository: string,
+  items: LX.UserApi.GitHubImportItem[],
+): GitHubImportSnapshot[] => {
+  const repo = getGitHubUserApiRepo(repository)
+  if (!repo) throw new Error('Invalid GitHub user API repository')
   if (!Array.isArray(items) || !items.length || items.length > GITHUB_USER_API_LIMITS.maxFiles) {
     throw new Error('Invalid GitHub user API item count')
   }
 
   const paths = new Set<string>()
-  const ids = new Set<string>()
-  const snapshots: GitHubImportSnapshot[] = []
+  const snapshots: Array<Omit<GitHubImportSnapshot, 'id'>> = []
   let batchVersion: string | undefined
   let batchCommit: string | undefined
   let totalBytes = 0
@@ -221,14 +259,14 @@ const validateGitHubImportItems = (items: LX.UserApi.GitHubImportItem[]): GitHub
       throw new Error('Invalid GitHub user API metadata')
     }
     const provider = remoteValue.provider
-    const repository = remoteValue.repository
+    const remoteRepository = remoteValue.repository
     const version = remoteValue.version
     const group = remoteValue.group
     const remotePath = remoteValue.path
     const blobSha = remoteValue.blobSha
     const commitSha = remoteValue.commitSha
-    if (provider !== 'github' || repository !== GITHUB_USER_API_REPOSITORY ||
-      version !== GITHUB_USER_API_BRANCH ||
+    if (provider !== 'github' || remoteRepository !== repository ||
+      typeof version != 'string' ||
       typeof group != 'string' || !group || !isWellFormedUnicode(group) ||
       typeof remotePath != 'string' || !isWellFormedUnicode(remotePath) ||
       typeof blobSha != 'string' || !GITHUB_SHA_RXP.test(blobSha) ||
@@ -243,25 +281,22 @@ const validateGitHubImportItems = (items: LX.UserApi.GitHubImportItem[]): GitHub
       throw new Error('Invalid or duplicate GitHub user API path')
     }
 
-    if (group !== getGitHubUserApiSourceGroup(remotePath)) {
+    const expectedGroup = getGitHubUserApiSourceGroup(repository, version, remotePath)
+    if (expectedGroup == null || group !== expectedGroup) {
       throw new Error('Invalid GitHub user API group')
     }
 
     paths.add(remotePath)
-    const id = createGitHubUserApiId(remotePath)
-    if (ids.has(id)) throw new Error(`Invalid or duplicate GitHub user API ID: ${id}`)
-    ids.add(id)
     const bytes = Buffer.byteLength(script, 'utf8')
     if (bytes > GITHUB_USER_API_LIMITS.maxScriptBytes) {
       throw new Error(`GitHub user API script is too large: ${remotePath}`)
     }
     totalBytes += bytes
     snapshots.push({
-      id,
       script,
       remote: {
         provider: 'github',
-        repository: GITHUB_USER_API_REPOSITORY,
+        repository: repo.repository,
         version,
         group,
         path: remotePath,
@@ -274,20 +309,20 @@ const validateGitHubImportItems = (items: LX.UserApi.GitHubImportItem[]): GitHub
   if (totalBytes > GITHUB_USER_API_LIMITS.maxTotalBytes) {
     throw new Error('GitHub user API batch is too large')
   }
-  return snapshots
-}
-
-const createGitHubUserApiId = (remotePath: string) => {
-  return 'user_api_github_' + createHash('sha256')
-    .update(remotePath)
-    .digest('hex')
-    .substring(0, 16)
+  const ids = createGitHubUserApiIds(repository, batchVersion!, snapshots.map(item => item.remote.path))
+  const idSet = new Set<string>()
+  for (const id of ids) {
+    if (idSet.has(id)) throw new Error(`Invalid or duplicate GitHub user API ID: ${id}`)
+    idSet.add(id)
+  }
+  return snapshots.map((snapshot, index) => ({ id: ids[index], ...snapshot }))
 }
 
 export const prepareApisFromGitHub = async(
+  repository: string,
   items: LX.UserApi.GitHubImportItem[],
 ): Promise<PreparedGitHubUserApis> => {
-  const snapshots = validateGitHubImportItems(items)
+  const snapshots = validateGitHubImportItems(repository, items)
 
   const nextUserApis: LX.UserApi.UserApiInfo[] = []
   const nextScripts = new Map<string, string>()
@@ -386,6 +421,30 @@ export const prepareUserApisFromSync = async(
   }
   return {
     apiList: nextUserApis,
+    scripts: nextScripts,
+  }
+}
+
+export const mergeGitHubUserApiState = (
+  previous: UserApiState,
+  repository: string,
+  imported: UserApiState,
+): UserApiState => {
+  const apiList = previous.apiList.filter(api => api.remote?.repository !== repository)
+  const nextScripts = new Map<string, string>()
+  for (const api of apiList) {
+    const script = previous.scripts.get(api.id)
+    if (script != null) nextScripts.set(api.id, script)
+  }
+  const ids = new Set(apiList.map(api => api.id))
+  for (const api of imported.apiList) {
+    if (ids.has(api.id)) throw new Error(`Invalid or duplicate GitHub user API ID: ${api.id}`)
+    ids.add(api.id)
+    const script = imported.scripts.get(api.id)
+    if (script != null) nextScripts.set(api.id, script)
+  }
+  return {
+    apiList: [...apiList, ...imported.apiList],
     scripts: nextScripts,
   }
 }

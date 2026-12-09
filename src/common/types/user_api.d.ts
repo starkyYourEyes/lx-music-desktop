@@ -3,9 +3,11 @@ declare namespace LX {
     type UserApiSourceInfoType = 'music'
     type UserApiSourceInfoActions = 'musicUrl' | 'lyric' | 'pic'
 
+    type GitHubRepository = 'pdone/lx-music-source' | 'Macrohard0001/lx-ikun-music-sources' | 'guoyue2010/lxmusic-'
+
     interface GitHubRemoteInfo {
       provider: 'github'
-      repository: 'pdone/lx-music-source' | 'Macrohard0001/lx-ikun-music-sources'
+      repository: GitHubRepository
       version: string
       group: string
       path: string
@@ -16,6 +18,11 @@ declare namespace LX {
     interface GitHubImportItem {
       script: string
       remote: GitHubRemoteInfo
+    }
+
+    interface GitHubReplaceParams {
+      repository: GitHubRepository
+      items: GitHubImportItem[]
     }
 
     interface GitHubReplaceError {

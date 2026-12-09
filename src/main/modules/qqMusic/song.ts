@@ -121,7 +121,9 @@ export const createQQMusicSongService = ({
         body,
       })
       if (!response.ok) throw new Error(`${GUESS_LIKE_ERROR}: ${response.status}`)
-      return response.json()
+      // Await inside try so the timeout keeps covering (and can abort) the body read.
+      const payload = await response.json()
+      return payload
     } finally {
       clearTimeout(timer)
     }

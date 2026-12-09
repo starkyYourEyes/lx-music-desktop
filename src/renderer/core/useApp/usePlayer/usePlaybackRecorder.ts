@@ -7,6 +7,7 @@ import type {
   PlaybackSkipReason,
   PlaybackStartCommandV1,
 } from '@common/storage/playback'
+import { parsePlaybackStartCommand, sanitizePlayableTrack } from '../../../../common/storage/playbackValidation'
 import { createPlaybackRecorder } from '@renderer/core/playbackRecorder'
 import type { PlaybackRecorder, PlaybackRecorderAction } from '@renderer/core/playbackRecorder'
 import { nextLocalDayBoundary } from '../../playbackRecorder/boundary'
@@ -24,6 +25,32 @@ import { initListeningTimeStats } from '@renderer/store/listeningTime/action'
 import { registerShutdownFlusher } from '@renderer/utils/ipc'
 
 const CHECKPOINT_INTERVAL_MS = 15_000
+
+/**
+ * The main process validates the playable payload strictly and rejects the whole start command when
+ * it does not fit; a rejected start would then block every later command behind it. Some sources
+ * leave the album name or duration undefined, which a JSON round-trip drops, so fill those in; any
+ * other mismatch only costs the recent entry its replay payload.
+ */
+const toRecordablePayload = (payload: LX.Music.MusicInfo | null): LX.Music.MusicInfo | null => {
+  if (payload == null) return null
+  try {
+    return sanitizePlayableTrack(payload)
+  } catch {}
+  try {
+    const repaired: unknown = {
+      ...payload,
+      interval: payload.interval ?? null,
+      meta: {
+        ...payload.meta,
+        albumName: typeof payload.meta?.albumName == 'string' ? payload.meta.albumName : '',
+      },
+    }
+    return sanitizePlayableTrack(repaired)
+  } catch {
+    return null
+  }
+}
 const MAX_TIMER_DELAY_MS = (2 ** 31) - 1
 
 export const DEFAULT_PLAYBACK_POLICY: PlaybackStartCommandV1['consent'] = {
@@ -160,12 +187,13 @@ export const createPlaybackRecorderController = (
   const startRequest = (occurredAtMs: number): PlaybackStartCommandV1 | null => {
     if (draft == null) return null
     const durationMs = getDurationMs()
-    return {
+    const request: PlaybackStartCommandV1 = {
       version: 1,
       playbackGroupUuid: draft.playbackGroupUuid,
       track: {
         ...draft.track,
         durationMs: durationMs == null ? draft.track.durationMs : finiteNonNegative(durationMs),
+        playablePayload: toRecordablePayload(draft.track.playablePayload),
       },
       context: draft.context,
       resume: draft.resume,
@@ -174,6 +202,14 @@ export const createPlaybackRecorderController = (
       occurredAtMs,
       consent: { ...getPolicy() },
     }
+    try {
+      // Same check as the main process: a command it rejects would never be acknowledged.
+      parsePlaybackStartCommand(request)
+    } catch (error) {
+      console.warn('Playback start is not recordable; skipping this track', error)
+      return null
+    }
+    return request
   }
 
   const ensureStarted = (occurredAtMs: number): boolean => {
@@ -398,7 +434,10 @@ export const createPlaybackRecorderController = (
       if (checkpointTimer == null) {
         checkpointTimer = timers.setInterval(() => {
           const phase = recorder.getState().phase
-          if (phase != 'playing' && phase != 'paused' && phase != 'buffering') return
+          // Only playing accrues time. Pause/resume, buffering-start and stop write their own checkpoints,
+          // buffering-end re-samples before playing again, and the day-boundary timer still splits idle
+          // sessions at midnight, so a pause or a long stall writes nothing every 15 s.
+          if (phase != 'playing') return
           const current = timed()
           catchUpDayBoundaries(current)
           dispatchBoundary({ type: 'periodic-checkpoint', ...current })

@@ -125,7 +125,7 @@
 <script>
 import { joinPath } from '@common/utils/nodejs'
 import { nextTick, ref, watch } from '@common/utils/vueTools'
-import { applyTheme, buildThemeColors, getThemes, copyTheme } from '@renderer/store/utils'
+import { applyTheme, buildThemeColors, getThemes, copyTheme, setThemeDarkFlag } from '@renderer/store/utils'
 import { isUrl, encodePath } from '@common/utils/common'
 // import { appSetting, updateSetting } from '@renderer/store/setting'
 // import { applyTheme, getThemes } from '@renderer/store/utils'
@@ -185,6 +185,7 @@ export default {
     const createPreview = () => {
       if (!preview.value) return
       window.setTheme(buildThemeColors(theme, themeInfo.dataPath))
+      setThemeDarkFlag(!!theme.isDark)
     }
 
     // '--color-app-background': string

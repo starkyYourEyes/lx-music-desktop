@@ -164,60 +164,31 @@ expectDeclaration(label, 'inset', '19%', 'Record center label should use the app
 
 assert.match(
   turntable,
-  /div\(:class="\[\$style\.tonearm,\s*\{\s*\[\$style\.tonearmPlaying\]:\s*isPlay\s*\}\]"/,
-  'Tonearm should receive a playing class from isPlay',
+  /svg\(:class="\[\$style\.tonearm,\s*\{\s*\[\$style\.tonearmPlaying\]:\s*isPlay\s*\}\]"/,
+  'Tonearm SVG should receive a playing class from isPlay',
 )
 
-const tonearm = getDirectDeclarations(getRule(turntableStyle, '.tonearm'))
-expectDeclaration(tonearm, 'transform', 'rotate(4deg)', 'Tonearm should rest away from the record')
-expectDeclaration(tonearm, 'transform-origin', '0 0', 'Tonearm should rotate around its pivot')
+const tonearmAssembly = getDirectDeclarations(getRule(turntableStyle, '.tonearmAssembly'))
+expectDeclaration(tonearmAssembly, 'transform', 'rotate(-24deg)', 'Tonearm should rest outside the record when paused')
+expectDeclaration(tonearmAssembly, 'transform-origin', '48px 48px', 'Tonearm should rotate around its gimbal pivot')
 expectDeclaration(
-  tonearm,
+  tonearmAssembly,
   'transition',
-  'transform 360ms cubic-bezier(.2, .75, .25, 1)',
+  'transform 420ms cubic-bezier(.22, .8, .28, 1)',
   'Tonearm movement should use the intended transition',
 )
 
-const tonearmPlaying = getDirectDeclarations(getRule(turntableStyle, '.tonearmPlaying'))
+const tonearmPlaying = getDirectDeclarations(getRule(turntableStyle, '.tonearmPlaying .tonearmAssembly'))
 expectDeclaration(
   tonearmPlaying,
   'transform',
-  'rotate(40deg)',
-  'Playing tonearm should rotate onto the outer groove',
+  'rotate(0deg)',
+  'Playing tonearm should rotate onto the outer vinyl groove',
 )
-
-const arm = getDirectDeclarations(getRule(turntableStyle, '.arm'))
-expectDeclaration(
-  arm,
-  'height',
-  '7px',
-  'Tonearm shaft should be a single straight bar',
-)
-expectDeclaration(
-  arm,
-  'background',
-  'currentColor',
-  'Tonearm shaft should be drawn as a solid bar',
-)
-expectDeclaration(
-  arm,
-  'transform',
-  'rotate(17deg)',
-  'Tonearm shaft should run directly from the pivot to the cartridge',
-)
-expectDeclaration(
-  arm,
-  'transform-origin',
-  'left center',
-  'Tonearm shaft should begin at the pivot center',
-)
-assert(!arm.has('border-left'), 'Tonearm shaft should not use a bent left border')
-assert(!arm.has('border-right'), 'Tonearm shaft should not use a bent right border')
-assert(!arm.has('border-bottom'), 'Tonearm shaft should not use a bent bottom border')
 
 const reducedMotion = getRule(turntableStyle, '@media (prefers-reduced-motion: reduce)')
 const reducedRecord = getDirectDeclarations(getRule(reducedMotion, '.record'))
-const reducedTonearm = getDirectDeclarations(getRule(reducedMotion, '.tonearm'))
+const reducedTonearm = getDirectDeclarations(getRule(reducedMotion, '.tonearmAssembly'))
 expectDeclaration(reducedRecord, 'animation', 'none', 'Reduced motion should disable record animation')
 expectDeclaration(reducedTonearm, 'transition', 'none', 'Reduced motion should disable tonearm transition')
 
@@ -250,8 +221,8 @@ assert.match(
 )
 
 const footer = getDirectDeclarations(getRule(playBarStyle, '.footer'))
-expectDeclaration(footer, 'flex', '0 0 72px', 'Play detail footer should be 72px high')
-expectDeclaration(footer, 'padding', '10px 28px 4px', 'Play detail footer should use compact padding')
+expectDeclaration(footer, 'flex', '0 0 62px', 'Play detail footer should be 62px high')
+expectDeclaration(footer, 'padding', '8px 24px 4px', 'Play detail footer should use compact padding')
 
 const progressTrack = getDirectDeclarations(getRule(playBarStyle, '.progressTrack'))
 expectDeclaration(progressTrack, 'height', '10px', 'Progress track should be 10px high')
@@ -337,24 +308,24 @@ expectDeclaration(progressTrackHoverTooltip, 'visibility', 'visible', 'Progress 
 expectDeclaration(progressTrackHoverTooltip, 'opacity', '1', 'Progress tooltip should become opaque on hover')
 
 const partyBtn = getDirectDeclarations(getRule(playBarStyle, '.partyBtn'))
-expectDeclaration(partyBtn, 'min-height', '30px', 'Party button should be 30px high')
-expectDeclaration(partyBtn, 'padding', '6px 10px', 'Party button should use compact padding')
+expectDeclaration(partyBtn, 'min-height', '32px', 'Party button should be 32px high')
+expectDeclaration(partyBtn, 'padding', '6px 12px', 'Party button should use balanced padding')
 
 const playBtn = getDirectDeclarations(getRule(playBarStyle, '.playBtn'))
-expectDeclaration(playBtn, 'width', '32px', 'Playback buttons should be 32px wide')
-expectDeclaration(playBtn, 'height', '32px', 'Playback buttons should be 32px high')
-expectDeclaration(playBtn, 'padding', '6px', 'Playback buttons should use compact padding')
+expectDeclaration(playBtn, 'width', '36px', 'Playback buttons should be 36px wide')
+expectDeclaration(playBtn, 'height', '36px', 'Playback buttons should be 36px high')
+expectDeclaration(playBtn, 'padding', '5px', 'Playback buttons should use balanced padding')
 
 const playBtnPrimary = getDirectDeclarations(getRule(playBarStyle, '.playBtnPrimary'))
 expectDeclaration(playBtnPrimary, 'width', '42px', 'Primary play button should be 42px wide')
 expectDeclaration(playBtnPrimary, 'height', '42px', 'Primary play button should be 42px high')
-expectDeclaration(playBtnPrimary, 'padding', '11px', 'Primary play button should use compact padding')
+expectDeclaration(playBtnPrimary, 'padding', '10px', 'Primary play button should use balanced padding')
 
 const narrowPlayBar = getRule(playBarStyle, '@media (max-width: 900px)')
 const narrowPlayBtn = getDirectDeclarations(getRule(narrowPlayBar, '.playBtn'))
 const narrowPlayBtnPrimary = getDirectDeclarations(getRule(narrowPlayBar, '.playBtnPrimary'))
-expectDeclaration(narrowPlayBtn, 'width', '30px', 'Narrow playback buttons should be 30px wide')
-expectDeclaration(narrowPlayBtn, 'height', '30px', 'Narrow playback buttons should be 30px high')
+expectDeclaration(narrowPlayBtn, 'width', '32px', 'Narrow playback buttons should be 32px wide')
+expectDeclaration(narrowPlayBtn, 'height', '32px', 'Narrow playback buttons should be 32px high')
 expectDeclaration(narrowPlayBtnPrimary, 'width', '38px', 'Narrow primary play button should be 38px wide')
 expectDeclaration(narrowPlayBtnPrimary, 'height', '38px', 'Narrow primary play button should be 38px high')
 

@@ -308,10 +308,11 @@ const updateResumeForCommit = (
   db: Database.Database,
   session: OpenSessionRow,
   input: PlaybackCommitRequestV1,
+  occurredAtMs: number,
 ): void => {
   const stored = getResumeRow(db)
   if (stored != null && stored.playbackGroupUuid != session.playbackGroupUuid &&
-    input.checkpoint.occurredAtMs < stored.updatedAtMs) return
+    occurredAtMs < stored.updatedAtMs) return
   putResume(db, {
     playbackGroupUuid: session.playbackGroupUuid,
     checkpointSeq: input.checkpoint.checkpointSeq,
@@ -321,7 +322,7 @@ const updateResumeForCommit = (
     indexHint: stored?.playbackGroupUuid == session.playbackGroupUuid ? stored.indexHint : null,
     positionMs: input.checkpoint.positionMs,
     durationMs: input.checkpoint.durationMs,
-    updatedAtMs: input.checkpoint.occurredAtMs,
+    updatedAtMs: occurredAtMs,
   })
 }
 
@@ -365,7 +366,10 @@ export const commitInTransaction = (
   if (input.checkpoint.cumulativeActiveMs < current.cumulativeActiveMs) {
     throw new Error('Invalid cumulativeActiveMs')
   }
-  if (input.checkpoint.occurredAtMs < current.startedAtMs) throw new Error('Invalid occurredAtMs')
+  // A checkpoint dated before its segment started means the wall clock moved backwards mid-segment.
+  // Rejecting it would wedge the recorder's outbox, so date it at the segment start instead. Played and
+  // active deltas come from the cumulative counters, so this cannot inflate or negate listening time.
+  const occurredAtMs = Math.max(input.checkpoint.occurredAtMs, current.startedAtMs)
 
   const cumulativePlayedMs = current.statsAllowed
     ? input.checkpoint.cumulativePlayedMs
@@ -379,7 +383,7 @@ export const commitInTransaction = (
   if (isBoundary) {
     if (!isImmediateLocalDayBoundary(
       current.localDay,
-      input.checkpoint.occurredAtMs,
+      occurredAtMs,
       input.boundary.nextLocalDay,
       input.boundary.utcOffsetMinutes,
     )) {
@@ -405,10 +409,10 @@ export const commitInTransaction = (
     input.checkpoint.checkpointSeq,
     nextState,
     reason,
-    nextState == 'closed' ? input.checkpoint.occurredAtMs : null,
+    nextState == 'closed' ? occurredAtMs : null,
     current.sessionId,
   )
-  updateResumeForCommit(db, current, input)
+  updateResumeForCommit(db, current, input, occurredAtMs)
   if (current.statsAllowed) {
     updateListeningProjections(db, {
       trackId: current.trackId,
@@ -417,7 +421,7 @@ export const commitInTransaction = (
       startedAtMs: current.startedAtMs,
       playedMs: playedDelta,
       activeMs: activeDelta,
-      occurredAtMs: input.checkpoint.occurredAtMs,
+      occurredAtMs,
     }, failAt == 'after-daily'
       ? () => { throw new Error('injected failure') }
       : undefined)
@@ -429,7 +433,7 @@ export const commitInTransaction = (
       db,
       current.sessionId,
       input.checkpoint.checkpointSeq,
-      input.checkpoint.occurredAtMs,
+      occurredAtMs,
       input.checkpoint.positionMs,
       input.fact,
     )
@@ -455,7 +459,7 @@ export const commitInTransaction = (
     contextId: current.contextId,
     startReason: 'day_boundary',
     endReason: null,
-    startedAtMs: input.checkpoint.occurredAtMs,
+    startedAtMs: occurredAtMs,
     endedAtMs: null,
     startPositionMs: input.checkpoint.positionMs,
     lastPositionMs: input.checkpoint.positionMs,
@@ -598,11 +602,13 @@ export const playbackMarkStaleSessionsInterrupted = (value: { nowMs: number }): 
   if (input == null || !safeInteger(input.nowMs)) {
     throw new Error('Invalid stale playback request')
   }
+  // Every session still open at startup is stale, including one dated after nowMs because the clock moved
+  // backwards. Such a session ends at its own start, so its span is never negative.
   return immediate(db => db.prepare(`
     UPDATE playback_sessions
-    SET state = 'interrupted', ended_at_ms = ?, end_reason = NULL
-    WHERE state IN ('playing', 'paused') AND started_at_ms <= ?
-  `).run(input.nowMs, input.nowMs).changes)
+    SET state = 'interrupted', ended_at_ms = MAX(started_at_ms, ?), end_reason = NULL
+    WHERE state IN ('playing', 'paused')
+  `).run(input.nowMs).changes)
 }
 
 const smokeTables = [

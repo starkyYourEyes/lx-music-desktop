@@ -123,6 +123,7 @@ test('force refresh observes synchronous invalidation failure and a throwing rep
     musicInfo: onlineMusic,
     policy: 'fallback',
     cacheMode: 'bypass',
+    invalidateCachedUrls: true,
   })
   assert.equal(session.songIdentity, 'wy:song')
   assert.equal(harness.sessionCreateCount, 1)
@@ -144,6 +145,7 @@ test('force refresh holds one settings snapshot until invalidation settles', asy
     musicInfo: onlineMusic,
     policy: 'fallback',
     cacheMode: 'bypass',
+    invalidateCachedUrls: true,
   })
   assert.equal(harness.readSettingsCount, 1)
   assert.equal(harness.sessionCreateCount, 0)
@@ -203,10 +205,26 @@ test('download retry remains primary-only while preserving platform switching', 
 })
 
 test('resolve reason uniquely determines policy and cache mode', () => {
-  assert.deepEqual(resolvePolicyForReason('initial'), { policy: 'fallback', cacheMode: 'lookup' })
-  assert.deepEqual(resolvePolicyForReason('preload'), { policy: 'fallback', cacheMode: 'lookup' })
-  assert.deepEqual(resolvePolicyForReason('forceRefresh'), { policy: 'fallback', cacheMode: 'bypass' })
-  assert.deepEqual(resolvePolicyForReason('postCommitError'), { policy: 'primaryOnly', cacheMode: 'bypass' })
+  assert.deepEqual(resolvePolicyForReason('initial'), { policy: 'fallback', cacheMode: 'lookup', invalidateCachedUrls: false })
+  assert.deepEqual(resolvePolicyForReason('preload'), { policy: 'fallback', cacheMode: 'lookup', invalidateCachedUrls: false })
+  assert.deepEqual(resolvePolicyForReason('forceRefresh'), { policy: 'fallback', cacheMode: 'bypass', invalidateCachedUrls: true })
+  assert.deepEqual(resolvePolicyForReason('postCommitError'), { policy: 'fallback', cacheMode: 'bypass', invalidateCachedUrls: false })
+})
+
+test('a mid-song error can recover through fallback sources', async() => {
+  const harness = createMusicFacadeHarness({ primary: 'a', fallbacks: ['b'] })
+  const result = await harness.createPlaybackRequest({ musicInfo: onlineMusic, reason: 'postCommitError' })
+  assert.equal(result.kind, 'session')
+  assert.deepEqual(result.session.sourceIds, ['a', 'b'])
+  assert.deepEqual(harness.sessionCreateInputs.map(input => input.cacheMode), ['bypass'])
+})
+
+test('a mid-song error leaves the other cached URLs alone while force refresh clears them', async() => {
+  const harness = createMusicFacadeHarness({ primary: 'a', fallbacks: ['b'] })
+  await harness.createPlaybackRequest({ musicInfo: onlineMusic, reason: 'postCommitError' })
+  assert.equal(harness.cacheInvalidationCount, 0)
+  await harness.createPlaybackRequest({ musicInfo: onlineMusic, reason: 'forceRefresh' })
+  assert.equal(harness.cacheInvalidationCount, 1)
 })
 
 test('online matching is lazy and runs once across API sources', async() => {
@@ -238,6 +256,55 @@ test('quality selection uses the active API source capabilities', () => {
   assert.equal(selectPlaybackQuality('flac', flacMusic, ['flac', '320k', '128k']), 'flac')
   assert.equal(selectPlaybackQuality('flac', flacMusic, ['128k']), '128k')
   assert.equal(selectPlaybackQuality('flac', no128Music, ['128k']), null)
+})
+
+test('the original song is still requested when its stored quality info is empty or lacks 128k', async() => {
+  const allQualities = { actions: ['musicUrl'], qualitys: ['128k', '320k', 'flac'] }
+  const cases = [
+    { requestedQuality: '128k', _qualitys: {}, wy: allQualities, expected: '128k' },
+    // QQ songs whose size_128mp3 is 0 only carry the higher qualities.
+    { requestedQuality: '128k', _qualitys: { '320k': {} }, wy: allQualities, expected: '128k' },
+    { requestedQuality: 'flac', _qualitys: {}, wy: allQualities, expected: '128k' },
+    { requestedQuality: 'flac', _qualitys: {}, wy: { actions: ['musicUrl'], qualitys: ['320k', 'flac'] }, expected: '320k' },
+    // Usable quality info keeps the existing selection.
+    { requestedQuality: 'flac', _qualitys: { '320k': {} }, wy: allQualities, expected: '320k' },
+  ]
+  for (const { requestedQuality, _qualitys, wy, expected } of cases) {
+    const requests = []
+    const session = createSessionHarness({
+      musicInfo: { ...onlineMusic, meta: { ...onlineMusic.meta, _qualitys } },
+      requestedQuality,
+      capabilities: { sources: { wy } },
+      request: async({ apiId, musicInfo, quality }) => {
+        requests.push(`${apiId}:${musicInfo.source}:${quality}`)
+        return { url: 'https://ok', quality }
+      },
+    })
+    const candidate = await session.nextCandidate()
+    assert.equal(candidate.url, 'https://ok')
+    assert.deepEqual(requests, [`primary:wy:${expected}`], JSON.stringify({ requestedQuality, _qualitys }))
+  }
+})
+
+test('a song without _qualitys neither throws nor fails the whole source', async() => {
+  const withoutQualitys = info => ({ ...info, meta: { songId: info.id, albumName: 'Album' } })
+  assert.equal(selectPlaybackQuality('128k', withoutQualitys(matchedTx), ['128k']), null)
+  const requests = []
+  const session = createSessionHarness({
+    musicInfo: withoutQualitys(onlineMusic),
+    sourceIds: ['primary', 'fallback'],
+    matched: [withoutQualitys(matchedTx), matchedKg],
+    request: async({ apiId, musicInfo, quality }) => {
+      requests.push(`${apiId}:${musicInfo.source}:${quality}`)
+      if (musicInfo.source == 'kg') return { url: 'https://kg', quality }
+      throw playbackError('candidate', 'request', apiId)
+    },
+  })
+  const candidate = await session.nextCandidate()
+  assert.equal(candidate.apiId, 'primary')
+  assert.equal(candidate.platform, 'kg')
+  // Matched search results still have to advertise a quality, so the tx match is skipped.
+  assert.deepEqual(requests, ['primary:wy:128k', 'primary:kg:128k'])
 })
 
 test('local recovery discovers metadata and filename variants lazily in order', async() => {
@@ -905,6 +972,37 @@ test('fallback budget starts only when fallback becomes active', async() => {
   session.succeed('fallback', 'https://fallback')
   const candidate = await resolving
   assert.equal(candidate.deadlineAt, 20000)
+})
+
+test('a source URL that arrives late in its budget still gets a full media validation window', async() => {
+  const clock = createFakeClock(0)
+  const session = createSessionHarness({ clock, sourceIds: ['primary', 'fallback'] })
+  const resolving = session.nextCandidate()
+  await session.waitForSource('primary')
+  clock.setNow(9_500)
+  session.succeed('primary', 'https://primary')
+  const candidate = await resolving
+  assert.equal(candidate.apiId, 'primary')
+  assert.equal(candidate.deadlineAt, 19_500)
+  clock.setNow(12_000)
+  assert.equal(session.accept(candidate.candidateId), 'accepted')
+})
+
+test('a direct local URL that arrives late in its budget still gets a full media validation window', async() => {
+  const clock = createFakeClock(0)
+  const session = createLocalSessionHarness({
+    clock,
+    sourceIds: ['a'],
+    directLocal: async() => {
+      clock.setNow(9_500)
+      return { url: 'https://local', resolvedQuality: '128k' }
+    },
+  })
+  const candidate = await session.nextCandidate()
+  assert.equal(candidate.url, 'https://local')
+  assert.equal(candidate.deadlineAt, 19_500)
+  clock.setNow(12_000)
+  assert.equal(session.accept(candidate.candidateId), 'accepted')
 })
 
 test('source order is a creation-time snapshot', async() => {

@@ -10,6 +10,9 @@ SettingGroup(:title="syncEnableServerTitle")
   SettingRow(:label="$t('setting__sync_server_allow_user_api_push')" :description="$t('setting__sync_server_allow_user_api_push_tip')" label-for="setting_sync_allow_user_api_push")
     template(#control)
       SettingSwitch(id="setting_sync_allow_user_api_push" :model-value="appSetting['sync.server.allowUserApiPush']" @update:model-value="updateSetting({ 'sync.server.allowUserApiPush': $event })")
+  SettingRow(:label="$t('setting__sync_server_allow_user_api_pull')" :description="$t('setting__sync_server_allow_user_api_pull_tip')" label-for="setting_sync_allow_user_api_pull")
+    template(#control)
+      SettingSwitch(id="setting_sync_allow_user_api_pull" :model-value="appSetting['sync.server.allowUserApiPull']" @update:model-value="updateSetting({ 'sync.server.allowUserApiPull': $event })")
   .setting-block
     base-btn.btn(min :disabled="!sync.server.status.status" @click="refreshSyncCode") {{ $t('setting__sync_server_refresh_code') }}
     base-btn.btn(min @click="isShowDeviceListModal = true") {{ $t('setting__sync_server_show_device_list') }}

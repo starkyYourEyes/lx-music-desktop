@@ -36,7 +36,7 @@ const handleBack = () => {
   height: @height-toolbar;
   align-items: center;
   justify-content: space-between;
-  padding: 0 12px 0 18px;
+  padding: 0 0 0 18px;
   -webkit-app-region: drag;
   z-index: 2;
   border-bottom: 1px solid rgba(128, 128, 128, 0.1);

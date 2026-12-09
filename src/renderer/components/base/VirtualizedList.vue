@@ -9,6 +9,9 @@
     <div v-if="$slots.header" ref="dom_header">
       <slot name="header" />
     </div>
+    <div v-if="$slots.stickyHeader" ref="dom_stickyHeader" style="position: sticky; top: 0; z-index: 3;">
+      <slot name="stickyHeader" />
+    </div>
     <component :is="contentEl" :class="contentClass" :style="contentStyle">
       <div v-for="item in views" :key="item.key" :style="item.style">
         <slot name="default" v-bind="{ item: item.item, index: item.index }" />
@@ -133,7 +136,9 @@ export default {
     const views = ref([])
     const dom_scrollContainer = ref(null)
     const dom_header = ref(null)
+    const dom_stickyHeader = ref(null)
     const headerHeight = ref(0)
+    const stickyHeaderHeight = ref(0)
     let isListScrolling = false
     const isListScrollingRef = ref(false)
     let startIndex = -1
@@ -254,11 +259,15 @@ export default {
     }
 
     const scrollToIndex = (index, offset = 0, animate = false, onScrollEnd) => {
-      scrollTo(Math.max(headerHeight.value + index * props.itemHeight + offset, 0), animate, onScrollEnd)
+      scrollTo(Math.max(headerHeight.value - stickyHeaderHeight.value + index * props.itemHeight + offset, 0), animate, onScrollEnd)
     }
 
     const getScrollTop = () => {
       return isAutoScrolling ? scrollToValue : dom_scrollContainer.value.scrollTop
+    }
+
+    const getClientHeight = () => {
+      return dom_scrollContainer.value?.clientHeight ?? 0
     }
 
     const handleResize = () => {
@@ -284,8 +293,10 @@ export default {
     }
 
     const updateHeaderHeight = () => {
-      const nextHeight = dom_header.value?.offsetHeight ?? 0
-      if (nextHeight == headerHeight.value) return
+      const nextStickyHeight = dom_stickyHeader.value?.offsetHeight ?? 0
+      const nextHeight = (dom_header.value?.offsetHeight ?? 0) + nextStickyHeight
+      if (nextHeight == headerHeight.value && nextStickyHeight == stickyHeaderHeight.value) return
+      stickyHeaderHeight.value = nextStickyHeight
       headerHeight.value = nextHeight
       scrollTop = -1
       scheduleUpdateView()
@@ -322,9 +333,10 @@ export default {
       endIndex = -1
       updateHeaderHeight()
 
-      if (dom_header.value && window.ResizeObserver) {
+      if ((dom_header.value != null || dom_stickyHeader.value != null) && window.ResizeObserver) {
         headerResizeObserver = new window.ResizeObserver(updateHeaderHeight)
-        headerResizeObserver.observe(dom_header.value)
+        if (dom_header.value) headerResizeObserver.observe(dom_header.value)
+        if (dom_stickyHeader.value) headerResizeObserver.observe(dom_stickyHeader.value)
       }
 
       if (props.list.length) {
@@ -343,10 +355,12 @@ export default {
       views,
       dom_scrollContainer,
       dom_header,
+      dom_stickyHeader,
       contentStyle,
       scrollTo,
       scrollToIndex,
       getScrollTop,
+      getClientHeight,
     }
   },
 }

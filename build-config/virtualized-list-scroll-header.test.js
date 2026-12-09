@@ -60,6 +60,9 @@ const createHarness = (headerHeight, options = {}) => {
   if (bindings.dom_header) {
     bindings.dom_header.value = headerHeight == null ? null : { offsetHeight: headerHeight }
   }
+  if (bindings.dom_stickyHeader) {
+    bindings.dom_stickyHeader.value = options.stickyHeaderHeight == null ? null : { offsetHeight: options.stickyHeaderHeight }
+  }
   mounted()
   resizeCallback?.()
 
@@ -117,4 +120,20 @@ test('unmounting during animated location cancels scrolling without a missing-ca
   harness.cleanup()
   assert.doesNotThrow(() => t.mock.timers.runAll())
   assert.deepEqual(results, ['canceled'])
+})
+
+test('sticky header combines with header height for visibility and clears itself on scrollToIndex', () => {
+  const harness = createHarness(120, { stickyHeaderHeight: 40 })
+  try {
+    // Total header offset is 160px; scrollTop 210px means 50px into rows -> index 1.
+    harness.scroll(210)
+    assert.equal(harness.bindings.views.value[0].index, 1)
+
+    // Scrolling to index 2 lands right below the 40px sticky header: (160 - 40) + 2 * 50 = 220.
+    harness.bindings.scrollToIndex(2)
+    assert.deepEqual(harness.scrollTarget(), { top: 220, behavior: 'instant' })
+    assert.equal(harness.bindings.getClientHeight(), 100)
+  } finally {
+    harness.cleanup()
+  }
 })

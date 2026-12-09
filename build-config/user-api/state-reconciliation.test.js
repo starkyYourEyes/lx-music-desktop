@@ -78,6 +78,7 @@ const createHarness = (options = {}) => {
       getUserApiSyncData: async() => ({ apis: [] }),
       importApi: async() => api('imported'),
       notifyUserApiChanged: () => { notifications++ },
+      mergeGitHubUserApiState: (_previous, _repository, imported) => imported,
       prepareApisFromGitHub: async() => ({
         state: cloneState(nextState),
         skipped: [],
@@ -112,7 +113,7 @@ const createHarness = (options = {}) => {
 test('User API replacement and removal are URL invalidation no-ops', async() => {
   const replacement = createHarness()
   try {
-    await replacement.module.replaceApisFromGitHub([])
+    await replacement.module.replaceApisFromGitHub('pdone/lx-music-source', [])
   } finally {
     replacement.restore()
   }
@@ -157,7 +158,7 @@ test('post-commit GitHub config failure exposes the retained committed state', a
   const configFailure = new Error('config update failed after GitHub commit')
   const harness = createHarness({ configFailure })
   try {
-    await assert.rejects(() => harness.module.replaceApisFromGitHub([]), error => error === configFailure)
+    await assert.rejects(() => harness.module.replaceApisFromGitHub('pdone/lx-music-source', []), error => error === configFailure)
     assert.deepEqual(harness.state.apiList, harness.nextApiList)
     assert.deepEqual(harness.module.takeReplacementFailureApiList(configFailure), harness.nextApiList)
     assert.equal(harness.module.takeReplacementFailureApiList(configFailure), undefined)
@@ -171,7 +172,7 @@ test('retained GitHub rollback failure removes unavailable fallback sources', as
   const harness = createHarness({ failRuntime: true, failRollback: true })
   try {
     await assert.rejects(
-      () => harness.module.replaceApisFromGitHub([]),
+      () => harness.module.replaceApisFromGitHub('pdone/lx-music-source', []),
       error => error === harness.runtimeFailure,
     )
     assert.deepEqual(harness.state.apiList, harness.nextApiList)
@@ -196,7 +197,7 @@ test('GitHub replacement invalidates equal-metadata APIs when their script bytes
     harness.state.scripts.set('a', Buffer.from('old script bytes'))
     harness.nextApiList[0] = api('a', unchangedMetadata)
     harness.nextScripts.set('a', Buffer.from('new script bytes'))
-    await harness.module.replaceApisFromGitHub([])
+    await harness.module.replaceApisFromGitHub('pdone/lx-music-source', [])
 
     assert.deepEqual(harness.invalidations, [['a', 'sourceChanged']])
   } finally {

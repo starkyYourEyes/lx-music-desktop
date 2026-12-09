@@ -37,6 +37,9 @@ const handler: LX.Sync.ServerSyncHandlerUserApiActions<LX.Sync.Server.Socket> = 
 
   async user_api_pull(socket, mode, data) {
     assertUserApiReady(socket)
+    // Defaults to true. As with push, anything but an explicit true refuses.
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-boolean-literal-compare
+    if (global.lx.appSetting['sync.server.allowUserApiPull'] !== true) throw new Error('user_api_pull_not_allowed')
     if (mode == 'overwrite') return getLocalUserApiData()
     if (!data) throw new Error('local userApi data is required for merge pull')
     assertUserApiSyncData(data)

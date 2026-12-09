@@ -71,6 +71,74 @@ const legacyReceiptFrom = journal => ({
   nonce: '0123456789abcdef0123456789abcdef',
 })
 
+// Moving a portable folder to another drive or USB stick gives every directory a new dev+ino.
+// Copying the whole root to a sibling and removing the original reproduces that on one filesystem.
+const movePortableRoot = fixture => {
+  const movedRoot = path.join(path.dirname(fixture.portableRoot), 'moved-portable')
+  fs.cpSync(fixture.portableRoot, movedRoot, { recursive: true, verbatimSymlinks: true })
+  fs.rmSync(fixture.portableRoot, { recursive: true, force: false })
+  return {
+    ...fixture,
+    portableRoot: movedRoot,
+    sourceRoot: path.join(movedRoot, 'userData', 'LxDatas'),
+    profileRoot: path.join(movedRoot, 'profile'),
+  }
+}
+
+// Simulates a drive change that happens to keep inode numbers: only the recorded devices differ.
+const shiftRecordedDevices = (fixture, journalFile) => {
+  const journalPath = path.join(fixture.portableRoot, journalFile)
+  const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8'))
+  const shift = identity => ({ ...identity, dev: String(BigInt(identity.dev) + 1n) })
+  journal.userDataIdentity = shift(journal.userDataIdentity)
+  journal.sourceIdentity = shift(journal.sourceIdentity)
+  journal.destinationIdentity = shift(journal.destinationIdentity)
+  if (journal.retirement != null) {
+    journal.retirement.sourceIdentity = { ...journal.sourceIdentity }
+    journal.retirement.isolationIdentity = shift(journal.retirement.isolationIdentity)
+  }
+  fs.writeFileSync(journalPath, JSON.stringify(journal, null, 2))
+}
+
+// Every path and file byte under root, except the ignored relative paths.
+const snapshotTree = (root, ignored = []) => {
+  const entries = []
+  const visit = (absolutePath, relativePath) => {
+    const stat = fs.lstatSync(absolutePath)
+    if (stat.isSymbolicLink()) {
+      entries.push(`${relativePath} -> ${fs.readlinkSync(absolutePath)}`)
+    } else if (stat.isDirectory()) {
+      entries.push(`${relativePath}/`)
+      for (const name of fs.readdirSync(absolutePath).sort()) {
+        const childPath = relativePath == '' ? name : path.join(relativePath, name)
+        if (!ignored.includes(childPath)) visit(path.join(absolutePath, name), childPath)
+      }
+    } else {
+      entries.push(`${relativePath}=${fs.readFileSync(absolutePath).toString('base64')}`)
+    }
+  }
+  visit(root, '')
+  return entries
+}
+
+// The whole fixture area around the portable root, so writes or deletions anywhere nearby show up.
+const snapshotAroundPortableRoot = (fixture, journalFile) => snapshotTree(
+  path.dirname(fixture.portableRoot),
+  [path.join(path.basename(fixture.portableRoot), journalFile)],
+)
+
+const createCapturingLogger = () => {
+  const entries = []
+  return {
+    entries,
+    logger: {
+      info(...args) { entries.push({ level: 'info', message: args.join(' ') }) },
+      warn(...args) { entries.push({ level: 'warn', message: args.join(' ') }) },
+      error(...args) { entries.push({ level: 'error', message: args.join(' ') }) },
+    },
+  }
+}
+
 const createDirectoryLink = (t, targetPath, linkPath) => {
   try {
     fs.symlinkSync(targetPath, linkPath, process.platform == 'win32' ? 'junction' : 'dir')
@@ -342,7 +410,7 @@ describe('portable profile migration journal', () => {
     assert.equal(observedIsolation, isolationPath)
   })
 
-  it('fails closed when the journal-bound retirement isolation identity changes', async() => {
+  it('abandons cleanup without deleting when the journal-bound retirement isolation identity changes between launches', async() => {
     const fixture = createFixture()
     seedSource(fixture)
     const migration = require(migrationModule)
@@ -362,8 +430,13 @@ describe('portable profile migration journal', () => {
 
     const result = await migration.retireAcknowledgedPortableSource({ ...fixture, runId: 'startup-3' })
 
-    assert.equal(result.state, 'failed')
-    assert.equal(exists(fixture.sourceRoot), true)
+    assert.equal(result.state, 'cleanup-abandoned', result.error?.message)
+    assert.deepEqual(result.retainedPaths, [fixture.sourceRoot, isolationPath])
+    assert.deepEqual(readJournal(fixture, migration.PORTABLE_PROFILE_JOURNAL_FILE), {
+      ...intentJournal,
+      state: 'cleanup-abandoned',
+    })
+    assert.equal(fs.readFileSync(path.join(fixture.sourceRoot, 'lx.data.db'), 'utf8'), 'database-v1')
     assert.equal(exists(isolationPath), true)
     assert.equal(exists(movedIsolation), true)
   })
@@ -409,7 +482,7 @@ describe('portable profile migration journal', () => {
     assert.equal(exists(movedIsolation), true)
   })
 
-  it('revalidates userData identity before finalizing an empty retirement isolation', async() => {
+  it('abandons instead of finalizing an empty retirement isolation after the userData identity changes', async() => {
     const fixture = createFixture()
     seedSource(fixture)
     const migration = require(migrationModule)
@@ -432,8 +505,12 @@ describe('portable profile migration journal', () => {
 
     const result = await migration.retireAcknowledgedPortableSource({ ...fixture, runId: 'startup-3' })
 
-    assert.equal(result.state, 'failed')
-    assert.equal(readJournal(fixture, migration.PORTABLE_PROFILE_JOURNAL_FILE).state, 'retirement-isolated')
+    assert.equal(result.state, 'cleanup-abandoned', result.error?.message)
+    assert.deepEqual(result.retainedPaths, [isolationPath])
+    assert.deepEqual(readJournal(fixture, migration.PORTABLE_PROFILE_JOURNAL_FILE), {
+      ...isolatedJournal,
+      state: 'cleanup-abandoned',
+    })
     assert.equal(exists(isolationPath), true)
     assert.equal(exists(movedUserData), true)
   })
@@ -503,7 +580,7 @@ describe('portable profile migration journal', () => {
     })
   })
 
-  it('does not upgrade an identity-bound version-1 journal after destination manifest mismatch', async() => {
+  it('abandons cleanup for an identity-bound version-1 journal after destination manifest mismatch', async() => {
     const fixture = createFixture()
     seedSource(fixture)
     const migration = require(migrationModule)
@@ -518,10 +595,16 @@ describe('portable profile migration journal', () => {
 
     const result = await migration.preparePortableProfile({ ...fixture, runId: 'startup-2' })
 
-    assert.equal(result.state, 'failed')
-    assert.match(result.error.message, /destination manifest/i)
-    assert.equal(fs.readFileSync(journalPath, 'utf8'), versionOneRaw)
-    assert.equal(exists(fixture.sourceRoot), true)
+    assert.equal(result.state, 'cleanup-abandoned', result.error?.message)
+    assert.equal(result.token, undefined)
+    assert.deepEqual(readJournal(fixture, migration.PORTABLE_PROFILE_JOURNAL_FILE), {
+      ...versionOne,
+      version: 2,
+      retirement: null,
+      state: 'cleanup-abandoned',
+    })
+    assert.equal(fs.readFileSync(path.join(fixture.sourceRoot, 'lx.data.db'), 'utf8'), 'database-v1')
+    assert.equal(fs.readFileSync(path.join(fixture.profileRoot, 'lx.data.db'), 'utf8'), 'changed-destination')
   })
 
   it('keeps an identity-bound version-1 typed journal read-only when its source is absent', async() => {
@@ -547,7 +630,7 @@ describe('portable profile migration journal', () => {
     assert.equal(unchanged.retirement, undefined)
   })
 
-  it('rejects a version-1 typed journal with an absent source and replaced userData identity', async() => {
+  it('abandons cleanup for a version-1 typed journal with an absent source and replaced userData identity', async() => {
     const fixture = createFixture()
     seedSource(fixture)
     const migration = require(migrationModule)
@@ -564,9 +647,14 @@ describe('portable profile migration journal', () => {
 
     const result = await migration.preparePortableProfile({ ...fixture, runId: 'startup-2' })
 
-    assert.equal(result.state, 'failed')
-    assert.match(result.error.message, /userData identity/i)
-    assert.equal(fs.readFileSync(journalPath, 'utf8'), versionOneRaw)
+    assert.equal(result.state, 'cleanup-abandoned', result.error?.message)
+    assert.deepEqual(result.retainedPaths, [])
+    assert.deepEqual(readJournal(fixture, migration.PORTABLE_PROFILE_JOURNAL_FILE), {
+      ...versionOne,
+      version: 2,
+      retirement: null,
+      state: 'cleanup-abandoned',
+    })
     assert.equal(exists(movedUserData), true)
   })
 
@@ -1060,10 +1148,11 @@ describe('portable profile migration journal', () => {
 
     const result = await preparePortableProfile({ ...fixture, runId: 'startup-2' })
 
-    assert.equal(result.state, 'failed')
-    assert.match(result.error.message, /source manifest/i)
+    // Legacy records never carry deletion authority, so the mismatch only stops the upgrade.
+    assert.equal(result.state, 'cleanup-abandoned', result.error?.message)
+    assert.equal(result.token, undefined)
     assert.equal(fs.readFileSync(journalPath, 'utf8'), legacyRaw)
-    assert.equal(exists(fixture.sourceRoot), true)
+    assert.equal(fs.readFileSync(path.join(fixture.sourceRoot, 'lx.data.db'), 'utf8'), 'changed-before-upgrade')
   })
 
   it('rejects acknowledgement tokens that do not match the recorded promotion', async() => {
@@ -1193,11 +1282,12 @@ describe('portable profile migration journal', () => {
     assert.equal(fs.readFileSync(path.join(fixture.profileRoot, 'lx.data.db'), 'utf8'), 'typed-schema-v7')
   })
 
-  it('keeps the source when either recorded manifest changes before retirement', async() => {
+  it('abandons cleanup and keeps the source when either recorded manifest changes before retirement', async() => {
     for (const mutation of ['source', 'destination']) {
       const fixture = createFixture()
       seedSource(fixture)
       const {
+        PORTABLE_PROFILE_JOURNAL_FILE,
         acknowledgePortableProfileStartup,
         preparePortableProfile,
         retireAcknowledgedPortableSource,
@@ -1209,12 +1299,17 @@ describe('portable profile migration journal', () => {
 
       const result = await retireAcknowledgedPortableSource({ ...fixture, runId: `later-${mutation}` })
 
-      assert.equal(result.state, 'failed', mutation)
-      assert.equal(exists(fixture.sourceRoot), true, mutation)
+      assert.equal(result.state, 'cleanup-abandoned', `${mutation}: ${result.error?.message}`)
+      assert.equal(readJournal(fixture, PORTABLE_PROFILE_JOURNAL_FILE).state, 'cleanup-abandoned', mutation)
+      assert.equal(fs.readFileSync(path.join(fixture.sourceRoot, 'lx.data.db'), 'utf8'),
+        mutation == 'source' ? 'source-changed' : 'database-v1', mutation)
+      const prepared = await preparePortableProfile({ ...fixture, runId: `later-${mutation}` })
+      assert.equal(prepared.state, 'cleanup-abandoned', mutation)
+      assert.equal(prepared.token, undefined, mutation)
     }
   })
 
-  it('rejects same-content source replacement before later-start retirement', async() => {
+  it('abandons cleanup after same-content source replacement before later-start retirement', async() => {
     const fixture = createFixture()
     seedSource(fixture)
     const {
@@ -1228,12 +1323,13 @@ describe('portable profile migration journal', () => {
 
     const result = await retireAcknowledgedPortableSource({ ...fixture, runId: 'startup-2' })
 
-    assert.equal(result.state, 'failed')
+    assert.equal(result.state, 'cleanup-abandoned', result.error?.message)
+    assert.deepEqual(result.retainedPaths, [fixture.sourceRoot])
     assert.equal(fs.readFileSync(path.join(fixture.sourceRoot, 'lx.data.db'), 'utf8'), 'database-v1')
     assert.equal(fs.readFileSync(path.join(originalSourceRoot, 'lx.data.db'), 'utf8'), 'database-v1')
   })
 
-  it('rejects same-content userData ancestry replacement before later-start retirement', async() => {
+  it('abandons cleanup after same-content userData ancestry replacement before later-start retirement', async() => {
     const fixture = createFixture()
     seedSource(fixture)
     const userDataRoot = path.dirname(fixture.sourceRoot)
@@ -1248,7 +1344,8 @@ describe('portable profile migration journal', () => {
 
     const result = await retireAcknowledgedPortableSource({ ...fixture, runId: 'startup-2' })
 
-    assert.equal(result.state, 'failed')
+    assert.equal(result.state, 'cleanup-abandoned', result.error?.message)
+    assert.deepEqual(result.retainedPaths, [fixture.sourceRoot])
     assert.equal(fs.readFileSync(path.join(fixture.sourceRoot, 'lx.data.db'), 'utf8'), 'database-v1')
     assert.equal(fs.readFileSync(path.join(originalUserDataRoot, 'LxDatas', 'lx.data.db'), 'utf8'), 'database-v1')
   })
@@ -1312,5 +1409,243 @@ describe('portable profile migration journal', () => {
     assert.equal(exists(fixture.sourceRoot), true)
     assert.equal(fs.readFileSync(path.join(fixture.profileRoot, 'lx.data.db'), 'utf8'), 'database-v1')
     assert.equal(fs.readFileSync(path.join(movedProfileRoot, 'lx.data.db'), 'utf8'), 'database-v1')
+  })
+})
+
+describe('portable profile cleanup abandonment', () => {
+  const interruptRetirementAfter = async(migration, fixture, state) => {
+    const interrupted = await migration.retireAcknowledgedPortableSource({
+      ...fixture,
+      runId: 'startup-2',
+      afterJournalWrite(journal) {
+        if (journal.state == state) throw new Error(`interrupt_after_${state}`)
+      },
+    })
+    assert.equal(interrupted.state, 'failed')
+    return readJournal(fixture, migration.PORTABLE_PROFILE_JOURNAL_FILE)
+  }
+
+  const assertLaterLaunchesContinue = async(migration, fixture, runIds) => {
+    for (const runId of runIds) {
+      const retirement = await migration.retireAcknowledgedPortableSource({ ...fixture, runId })
+      assert.equal(retirement.state, 'cleanup-abandoned', `${runId}: ${retirement.error?.message}`)
+      const preparation = await migration.preparePortableProfile({ ...fixture, runId })
+      assert.equal(preparation.state, 'cleanup-abandoned', `${runId}: ${preparation.error?.message}`)
+      assert.equal(preparation.token, undefined, runId)
+    }
+  }
+
+  it('abandons cleanup of a promoted profile after the portable folder moves and keeps LxDatas untouched', async() => {
+    const fixture = createFixture()
+    seedSource(fixture)
+    const migration = require(migrationModule)
+    assert.equal((await migration.preparePortableProfile(fixture)).state, 'promoted')
+    // The acknowledgement never ran (for example the cache was unavailable), but the profile was used.
+    fs.writeFileSync(path.join(fixture.profileRoot, 'lx.data.db'), 'typed-schema-v7')
+    const moved = movePortableRoot(fixture)
+    const before = snapshotAroundPortableRoot(moved, migration.PORTABLE_PROFILE_JOURNAL_FILE)
+    const { entries, logger } = createCapturingLogger()
+
+    const retirement = await migration.retireAcknowledgedPortableSource({ ...moved, runId: 'startup-2', logger })
+    const preparation = await migration.preparePortableProfile({ ...moved, runId: 'startup-2', logger })
+
+    assert.equal(retirement.state, 'not-acknowledged')
+    assert.equal(preparation.state, 'cleanup-abandoned', preparation.error?.message)
+    assert.equal(preparation.token, undefined)
+    assert.equal(preparation.destinationPath, moved.profileRoot)
+    assert.deepEqual(preparation.retainedPaths, [moved.sourceRoot])
+    const journal = readJournal(moved, migration.PORTABLE_PROFILE_JOURNAL_FILE)
+    assert.equal(journal.version, 2)
+    assert.equal(journal.state, 'cleanup-abandoned')
+    assert.equal(journal.acknowledgementRunId, null)
+    assert.equal(journal.retirement, null)
+    const warnings = entries.filter(entry => entry.level == 'warn')
+    assert.equal(warnings.length, 1)
+    assert.ok(warnings[0].message.includes(moved.sourceRoot), warnings[0].message)
+    assert.ok(warnings[0].message.includes(moved.profileRoot), warnings[0].message)
+
+    await assertLaterLaunchesContinue(migration, moved, ['startup-3', 'startup-4'])
+    assert.deepEqual(snapshotAroundPortableRoot(moved, migration.PORTABLE_PROFILE_JOURNAL_FILE), before)
+    assert.equal(fs.readFileSync(path.join(moved.sourceRoot, 'lx.data.db'), 'utf8'), 'database-v1')
+    assert.equal(fs.readFileSync(path.join(moved.profileRoot, 'lx.data.db'), 'utf8'), 'typed-schema-v7')
+  })
+
+  it('abandons retirement of an acknowledged profile after the portable folder moves', async() => {
+    const fixture = createFixture()
+    seedSource(fixture)
+    const migration = require(migrationModule)
+    await prepareAcknowledgedFixture(fixture, migration)
+    const acknowledgedJournal = readJournal(fixture, migration.PORTABLE_PROFILE_JOURNAL_FILE)
+    const moved = movePortableRoot(fixture)
+    const before = snapshotAroundPortableRoot(moved, migration.PORTABLE_PROFILE_JOURNAL_FILE)
+    const { entries, logger } = createCapturingLogger()
+
+    const retirement = await migration.retireAcknowledgedPortableSource({ ...moved, runId: 'startup-2', logger })
+    const preparation = await migration.preparePortableProfile({ ...moved, runId: 'startup-2', logger })
+
+    assert.equal(retirement.state, 'cleanup-abandoned', retirement.error?.message)
+    assert.deepEqual(retirement.retainedPaths, [moved.sourceRoot])
+    assert.equal(preparation.state, 'cleanup-abandoned', preparation.error?.message)
+    assert.equal(preparation.token, undefined)
+    assert.deepEqual(readJournal(moved, migration.PORTABLE_PROFILE_JOURNAL_FILE), {
+      ...acknowledgedJournal,
+      state: 'cleanup-abandoned',
+    })
+    assert.equal(entries.filter(entry => entry.level == 'warn').length, 1)
+    await assertLaterLaunchesContinue(migration, moved, ['startup-3'])
+    assert.deepEqual(snapshotAroundPortableRoot(moved, migration.PORTABLE_PROFILE_JOURNAL_FILE), before)
+  })
+
+  it('abandons an interrupted retirement intent after the portable folder moves', async() => {
+    const fixture = createFixture()
+    seedSource(fixture)
+    const migration = require(migrationModule)
+    await prepareAcknowledgedFixture(fixture, migration)
+    const intentJournal = await interruptRetirementAfter(migration, fixture, 'retirement-intent')
+    const moved = movePortableRoot(fixture)
+    const isolationPath = retirementIsolationPath(moved, intentJournal)
+    const before = snapshotAroundPortableRoot(moved, migration.PORTABLE_PROFILE_JOURNAL_FILE)
+
+    const retirement = await migration.retireAcknowledgedPortableSource({ ...moved, runId: 'startup-3' })
+
+    assert.equal(retirement.state, 'cleanup-abandoned', retirement.error?.message)
+    assert.deepEqual(retirement.retainedPaths, [moved.sourceRoot, isolationPath])
+    assert.deepEqual(readJournal(moved, migration.PORTABLE_PROFILE_JOURNAL_FILE), {
+      ...intentJournal,
+      state: 'cleanup-abandoned',
+    })
+    await assertLaterLaunchesContinue(migration, moved, ['startup-3', 'startup-4'])
+    assert.deepEqual(snapshotAroundPortableRoot(moved, migration.PORTABLE_PROFILE_JOURNAL_FILE), before)
+  })
+
+  it('keeps an isolated retirement payload when the portable folder moves before it is reclaimed', async() => {
+    const fixture = createFixture()
+    seedSource(fixture)
+    const migration = require(migrationModule)
+    await prepareAcknowledgedFixture(fixture, migration)
+    const isolatedJournal = await interruptRetirementAfter(migration, fixture, 'retirement-isolated')
+    const moved = movePortableRoot(fixture)
+    const isolationPath = retirementIsolationPath(moved, isolatedJournal)
+    const before = snapshotAroundPortableRoot(moved, migration.PORTABLE_PROFILE_JOURNAL_FILE)
+    const { entries, logger } = createCapturingLogger()
+
+    const retirement = await migration.retireAcknowledgedPortableSource({ ...moved, runId: 'startup-3', logger })
+
+    assert.equal(retirement.state, 'cleanup-abandoned', retirement.error?.message)
+    assert.deepEqual(retirement.retainedPaths, [isolationPath])
+    assert.ok(entries.some(entry => entry.level == 'warn' && entry.message.includes(isolationPath)))
+    assert.equal(readJournal(moved, migration.PORTABLE_PROFILE_JOURNAL_FILE).state, 'cleanup-abandoned')
+    assert.equal(fs.readFileSync(path.join(isolationPath, 'payload', 'lx.data.db'), 'utf8'), 'database-v1')
+    await assertLaterLaunchesContinue(migration, moved, ['startup-4'])
+    assert.deepEqual(snapshotAroundPortableRoot(moved, migration.PORTABLE_PROFILE_JOURNAL_FILE), before)
+  })
+
+  it('abandons cleanup when only the recorded devices differ', async() => {
+    const fixture = createFixture()
+    seedSource(fixture)
+    const migration = require(migrationModule)
+    await prepareAcknowledgedFixture(fixture, migration)
+    shiftRecordedDevices(fixture, migration.PORTABLE_PROFILE_JOURNAL_FILE)
+
+    const retirement = await migration.retireAcknowledgedPortableSource({ ...fixture, runId: 'startup-2' })
+
+    assert.equal(retirement.state, 'cleanup-abandoned', retirement.error?.message)
+    assert.equal(fs.readFileSync(path.join(fixture.sourceRoot, 'lx.data.db'), 'utf8'), 'database-v1')
+    await assertLaterLaunchesContinue(migration, fixture, ['startup-3'])
+  })
+
+  it('fails closed instead of abandoning when the moved profile is missing at retirement', async() => {
+    const fixture = createFixture()
+    seedSource(fixture)
+    const migration = require(migrationModule)
+    await prepareAcknowledgedFixture(fixture, migration)
+    const moved = movePortableRoot(fixture)
+    fs.rmSync(moved.profileRoot, { recursive: true, force: false })
+    const journalRaw = fs.readFileSync(path.join(moved.portableRoot, migration.PORTABLE_PROFILE_JOURNAL_FILE), 'utf8')
+
+    const retirement = await migration.retireAcknowledgedPortableSource({ ...moved, runId: 'startup-2' })
+
+    assert.equal(retirement.state, 'failed')
+    assert.equal(fs.readFileSync(path.join(moved.portableRoot, migration.PORTABLE_PROFILE_JOURNAL_FILE), 'utf8'), journalRaw)
+    assert.equal(fs.readFileSync(path.join(moved.sourceRoot, 'lx.data.db'), 'utf8'), 'database-v1')
+  })
+
+  it('fails closed instead of abandoning when the moved profile is a link', async t => {
+    const fixture = createFixture()
+    seedSource(fixture)
+    const migration = require(migrationModule)
+    await prepareAcknowledgedFixture(fixture, migration)
+    const moved = movePortableRoot(fixture)
+    const linkedProfile = path.join(path.dirname(moved.portableRoot), 'linked-profile')
+    fs.renameSync(moved.profileRoot, linkedProfile)
+    if (!createDirectoryLink(t, linkedProfile, moved.profileRoot)) return
+    const journalRaw = fs.readFileSync(path.join(moved.portableRoot, migration.PORTABLE_PROFILE_JOURNAL_FILE), 'utf8')
+
+    const retirement = await migration.retireAcknowledgedPortableSource({ ...moved, runId: 'startup-2' })
+
+    assert.equal(retirement.state, 'failed')
+    assert.equal(fs.readFileSync(path.join(moved.portableRoot, migration.PORTABLE_PROFILE_JOURNAL_FILE), 'utf8'), journalRaw)
+    assert.equal(fs.readFileSync(path.join(moved.sourceRoot, 'lx.data.db'), 'utf8'), 'database-v1')
+    assert.equal(fs.readFileSync(path.join(linkedProfile, 'lx.data.db'), 'utf8'), 'database-v1')
+  })
+
+  it('fails closed instead of abandoning when the moved profile is empty although data was promoted', async() => {
+    const fixture = createFixture()
+    seedSource(fixture)
+    const migration = require(migrationModule)
+    assert.equal((await migration.preparePortableProfile(fixture)).state, 'promoted')
+    const moved = movePortableRoot(fixture)
+    fs.rmSync(moved.profileRoot, { recursive: true, force: false })
+    fs.mkdirSync(moved.profileRoot)
+    const journalRaw = fs.readFileSync(path.join(moved.portableRoot, migration.PORTABLE_PROFILE_JOURNAL_FILE), 'utf8')
+
+    const preparation = await migration.preparePortableProfile({ ...moved, runId: 'startup-2' })
+
+    assert.equal(preparation.state, 'failed')
+    assert.equal(preparation.token, undefined)
+    assert.equal(fs.readFileSync(path.join(moved.portableRoot, migration.PORTABLE_PROFILE_JOURNAL_FILE), 'utf8'), journalRaw)
+    assert.equal(fs.readFileSync(path.join(moved.sourceRoot, 'lx.data.db'), 'utf8'), 'database-v1')
+  })
+
+  it('fails closed without re-promoting when the profile disappears after cleanup was abandoned', async() => {
+    const fixture = createFixture()
+    seedSource(fixture)
+    const migration = require(migrationModule)
+    assert.equal((await migration.preparePortableProfile(fixture)).state, 'promoted')
+    const moved = movePortableRoot(fixture)
+    assert.equal((await migration.preparePortableProfile({ ...moved, runId: 'startup-2' })).state, 'cleanup-abandoned')
+    fs.rmSync(moved.profileRoot, { recursive: true, force: false })
+
+    const retirement = await migration.retireAcknowledgedPortableSource({ ...moved, runId: 'startup-3' })
+    const preparation = await migration.preparePortableProfile({ ...moved, runId: 'startup-3' })
+
+    assert.equal(retirement.state, 'cleanup-abandoned')
+    assert.equal(preparation.state, 'failed')
+    assert.match(preparation.error.message, /profile/i)
+    assert.equal(exists(moved.profileRoot), false)
+    assert.equal(readJournal(moved, migration.PORTABLE_PROFILE_JOURNAL_FILE).state, 'cleanup-abandoned')
+    assert.equal(fs.readFileSync(path.join(moved.sourceRoot, 'lx.data.db'), 'utf8'), 'database-v1')
+  })
+
+  it('rejects a cleanup-abandoned journal whose retirement evidence does not match the record', async() => {
+    const fixture = createFixture()
+    seedSource(fixture)
+    const migration = require(migrationModule)
+    await prepareAcknowledgedFixture(fixture, migration)
+    const intentJournal = await interruptRetirementAfter(migration, fixture, 'retirement-intent')
+    const journalPath = path.join(fixture.portableRoot, migration.PORTABLE_PROFILE_JOURNAL_FILE)
+    fs.writeFileSync(journalPath, JSON.stringify({
+      ...intentJournal,
+      state: 'cleanup-abandoned',
+      retirement: { ...intentJournal.retirement, sourceManifestHash: 'f'.repeat(64) },
+    }, null, 2))
+
+    const retirement = await migration.retireAcknowledgedPortableSource({ ...fixture, runId: 'startup-3' })
+    const preparation = await migration.preparePortableProfile({ ...fixture, runId: 'startup-3' })
+
+    assert.equal(retirement.state, 'failed')
+    assert.match(retirement.error.message, /journal is invalid/i)
+    assert.equal(preparation.state, 'failed')
+    assert.equal(fs.readFileSync(path.join(fixture.sourceRoot, 'lx.data.db'), 'utf8'), 'database-v1')
   })
 })

@@ -145,10 +145,13 @@ export const onDeeplink = (listener: LX.IpcRendererEventListenerParams<string>):
 export const importUserApi = async(fileText: string) => {
   return rendererInvoke<string, LX.UserApi.ImportUserApi>(WIN_MAIN_RENDERER_EVENT_NAME.import_user_api, fileText)
 }
-export const replaceUserApisFromGitHub = async(items: LX.UserApi.GitHubImportItem[]) => {
-  const result = await rendererInvoke<LX.UserApi.GitHubImportItem[], LX.UserApi.GitHubReplaceResult>(
+export const replaceUserApisFromGitHub = async(
+  repository: LX.UserApi.GitHubRepository,
+  items: LX.UserApi.GitHubImportItem[],
+) => {
+  const result = await rendererInvoke<LX.UserApi.GitHubReplaceParams, LX.UserApi.GitHubReplaceResult>(
     WIN_MAIN_RENDERER_EVENT_NAME.replace_user_api_from_github,
-    items,
+    { repository, items },
   )
   if (result.success) {
     return { apiList: result.apiList, skipped: result.skipped }
@@ -206,6 +209,12 @@ export const onUserApiStatus = (listener: LX.IpcRendererEventListenerParams<LX.U
 }
 export const getUserApiList = async() => {
   return rendererInvoke<LX.UserApi.UserApiInfo[]>(WIN_MAIN_RENDERER_EVENT_NAME.get_user_api_list)
+}
+export const onUserApiListChange = (listener: LX.IpcRendererEventListenerParams<LX.UserApi.UserApiInfo[]>): RemoveListener => {
+  rendererOn(WIN_MAIN_RENDERER_EVENT_NAME.user_api_list_change, listener)
+  return () => {
+    rendererOff(WIN_MAIN_RENDERER_EVENT_NAME.user_api_list_change, listener)
+  }
 }
 export function sendUserApiRequest(
   params: LX.UserApi.SourceUserApiRequestParams,

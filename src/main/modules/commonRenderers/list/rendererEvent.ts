@@ -24,6 +24,10 @@ export default () => {
   mainHandle<string, LX.Music.MusicInfo[]>(PLAYER_EVENT_NAME.list_music_get, async({ params: listId }) => {
     return global.lx.worker.dbService.getListMusics(listId)
   })
+  mainHandle<string[], Record<string, string>>(PLAYER_EVENT_NAME.list_music_first_cover_get, async({ params: listIds }) => {
+    if (!Array.isArray(listIds)) return {}
+    return global.lx.worker.dbService.getListsFirstCover(listIds.filter(id => typeof id == 'string'))
+  })
   mainHandle<LX.List.ListActionMusicAdd>(PLAYER_EVENT_NAME.list_music_add, async({ params: { id, musicInfos, addMusicLocationType } }) => {
     await global.lx.event_list.list_music_add(id, musicInfos, addMusicLocationType, false)
   })

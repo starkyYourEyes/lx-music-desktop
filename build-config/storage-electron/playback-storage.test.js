@@ -1070,6 +1070,52 @@ describe('atomic playback repository', () => {
     assert.equal(total(db).livePlayedMs, 1000)
   })
 
+  it('clamps checkpoints dated before their segment start after a clock rollback without inflating time', async() => {
+    const db = await createStore()
+    repository.playbackStart(startCommand())
+    repository.playbackCommit(commitAt(2, 1000))
+    const rolledBackMs = startAt - 60 * 60 * 1000
+    const skip = { version: 1, type: 'skip', reason: 'next', automatic: false }
+
+    assert.equal(repository.playbackCommit(commitAt(3, 2500, pauseFact, { occurredAtMs: rolledBackMs + 2500 })).checkpointSeq, 3)
+    const final = repository.playbackCommit(commitAt(4, 4000, skip, { occurredAtMs: rolledBackMs + 4000 }))
+
+    const row = session(db)
+    assert.deepEqual(
+      [row.state, row.endReason, row.startedAtMs, row.endedAtMs, row.playedMs, row.activeMs, row.checkpointSeq],
+      ['closed', 'next', startAt, startAt, 4000, 4100, 4],
+    )
+    assert.deepEqual(
+      db.prepare('SELECT event_type AS type, occurred_at_ms AS at FROM playback_events ORDER BY sequence_no').all(),
+      [{ type: 'play_start', at: startAt }, { type: 'pause', at: startAt }, { type: 'skip', at: startAt }],
+    )
+    assert.deepEqual(repository.playbackCommit(commitAt(4, 4000, skip, { occurredAtMs: rolledBackMs + 4000 })), final)
+    assert.deepEqual([total(db).livePlayedMs, total(db).liveActiveMs], [4000, 4100])
+    const stats = repository.playbackGetListeningStats()
+    assert.deepEqual(stats.daily.map(day => [day.localDay, day.livePlayedMs]), [['2026-03-08', 4000]])
+    assert.deepEqual(stats.tracks.map(entry => entry.livePlayedMs), [4000])
+    assert.equal(repository.playbackGetResume().updatedAtMs, startAt)
+    assert.deepEqual(integrity(db), { quick: [{ quick_check: 'ok' }], foreignKeys: [] })
+  })
+
+  it('keeps draining recorder checkpoints after the wall clock moves behind the segment start', async() => {
+    const db = await createStore()
+    const startMs = Date.parse('2026-01-02T17:00:00.000Z')
+    const pipeline = createPlaybackPipeline({ occurredAtMs: startMs })
+    assert.equal(await pipeline.recorder.flush({ timeoutMs: 1_000 }), true)
+
+    Object.assign(pipeline.current, { occurredAtMs: startMs - 60 * 60 * 1000 + 15_000, monotonicMs: 15_000, positionMs: 15_000 })
+    pipeline.controller.checkpoint()
+    assert.equal(await pipeline.recorder.flush({ timeoutMs: 1_000 }), true)
+    Object.assign(pipeline.current, { occurredAtMs: startMs - 60 * 60 * 1000 + 30_000, monotonicMs: 30_000, positionMs: 30_000 })
+    pipeline.controller.checkpoint()
+    assert.equal(await pipeline.recorder.flush({ timeoutMs: 1_000 }), true)
+
+    assert.equal(total(db).livePlayedMs, 30_000)
+    assert.equal(session(db).playedMs, 30_000)
+    assert.equal(session(db).state, 'playing')
+  })
+
   it('stores semantic fact fields and closes only terminal facts', async() => {
     const db = await createStore()
     repository.playbackStart(startCommand())

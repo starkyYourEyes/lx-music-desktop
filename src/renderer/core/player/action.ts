@@ -206,7 +206,21 @@ export const createPlaybackActionController: CreatePlaybackActionController = de
       getPlaybackSongIdentity(current) == binding.songIdentity
   }
   const bind = (binding: ActiveForegroundBinding, resource: PlaybackResource) => {
-    if (!isCurrent(binding) || resource.songIdentity != binding.songIdentity) return
+    if (active !== binding || resource.songIdentity != binding.songIdentity) return
+    // Stopped (sleep timer, removed output device) while this song was resolving: nothing would
+    // ever validate the resource, so cancel instead of letting candidates expire one by one.
+    if (deps.isPlayedStop()) {
+      cancelInternal('stop')
+      return
+    }
+    if (!isCurrent(binding)) {
+      // The current song moved on without a setMusicUrl (which would have replaced this binding).
+      // Release the resolution rather than letting its candidates expire, but leave the player alone:
+      // this binding never loaded anything into it.
+      active = null
+      deps.coordinator.cancelForeground('songChanged')
+      return
+    }
     deps.resource.setResource(resource.url, {
       startTime: binding.options.startTime,
       shouldPlay: binding.options.shouldPlay,

@@ -1,21 +1,19 @@
 <template lang="pug">
 SettingGroup(title="WebDAV 音乐" title-id="local_music_webdav_connection")
-  .setting-block
-    .p
-      | 地址
-      input.input.gap-left(type="text" :value="appSetting['webdav.url']" :placeholder="PROJECT_IDENTITY.defaultWebdavUrl" @change="handleWebDAVUrlChange")
-    .p
-      | 用户名
-      input.input.gap-left(v-model="webDAVUsername" type="text" placeholder="name@example.com")
-    .p
-      | 密码
-      input.input.gap-left(v-model="webDAVPassword" type="password" placeholder="WebDAV 应用密码")
-    .p
-      base-btn.btn(min :disabled="isTestingWebDAV" @click="handleTestWebDAV") 测试连接
-      base-btn.btn(min :disabled="isUpdatingWebDAVCredentials" @click="handleSaveWebDAVCredentials") 保存
-      base-btn.btn(min :disabled="isUpdatingWebDAVCredentials || !webDAVCredentialStatus.configured" @click="handleRemoveWebDAVCredentials") 清除
-    .p(v-if="webDAVCredentialStatus.configured")
-      | 已保存：{{ webDAVCredentialStatus.usernameHint }}
+  SettingRow(label="服务器地址" label-for="setting_webdav_url")
+    template(#control)
+      base-input(id="setting_webdav_url" :class="$style.field" :model-value="appSetting['webdav.url']" :placeholder="PROJECT_IDENTITY.defaultWebdavUrl" @blur="handleWebDAVUrlCommit" @submit="handleWebDAVUrlCommit")
+  SettingRow(label="用户名" label-for="setting_webdav_username")
+    template(#control)
+      base-input(id="setting_webdav_username" v-model="webDAVUsername" :class="$style.field" placeholder="name@example.com")
+  SettingRow(label="密码" label-for="setting_webdav_password")
+    template(#control)
+      base-input(id="setting_webdav_password" v-model="webDAVPassword" :class="$style.field" type="password" :trim="false" placeholder="WebDAV 应用密码")
+  SettingRow(label="账号凭据" :description="webDAVCredentialStatus.configured ? `已保存：${webDAVCredentialStatus.usernameHint}` : '尚未保存'")
+    template(#control)
+      base-btn(min :disabled="isTestingWebDAV" @click="handleTestWebDAV") 测试连接
+      base-btn(min :disabled="isUpdatingWebDAVCredentials" @click="handleSaveWebDAVCredentials") 保存
+      base-btn(min :disabled="isUpdatingWebDAVCredentials || !webDAVCredentialStatus.configured" @click="handleRemoveWebDAVCredentials") 清除
   SettingRow(label="启动时自动更新我的云盘" label-for="setting_webdav_auto_refresh")
     template(#control)
       SettingSwitch(id="setting_webdav_auto_refresh" :model-value="appSetting['webdav.autoRefresh']" @update:model-value="updateSetting({'webdav.autoRefresh': $event})")
@@ -56,8 +54,12 @@ export default {
     const refreshWebDAVCredentialStatus = async() => {
       webDAVCredentialStatus.value = await getWebDAVCredentialStatus()
     }
-    const handleWebDAVUrlChange = (event) => {
-      updateSetting({ 'webdav.url': event.target.value.trim() })
+    // Saved on blur or Enter, not per keystroke: a half-typed URL fails validation.
+    // Blur also catches base-input's right-click paste, which fires no change event.
+    const handleWebDAVUrlCommit = (eventOrValue) => {
+      const url = (typeof eventOrValue == 'string' ? eventOrValue : eventOrValue.target.value).trim()
+      if (url === appSetting['webdav.url']) return
+      updateSetting({ 'webdav.url': url })
     }
     const handleTestWebDAV = async() => {
       isTestingWebDAV.value = true
@@ -115,7 +117,7 @@ export default {
       webDAVUsername,
       webDAVPassword,
       webDAVCredentialStatus,
-      handleWebDAVUrlChange,
+      handleWebDAVUrlCommit,
       handleTestWebDAV,
       handleSaveWebDAVCredentials,
       handleRemoveWebDAVCredentials,
@@ -123,3 +125,11 @@ export default {
   },
 }
 </script>
+
+<style lang="less" module>
+.field {
+  width: 320px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+</style>

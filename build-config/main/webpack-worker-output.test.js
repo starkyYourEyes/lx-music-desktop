@@ -10,6 +10,9 @@ const productionConfig = require('./webpack.config.prod')
 const compileMainBundle = async(outputPath) => {
   const config = {
     ...productionConfig,
+    // The assertions below read webpack's own output shape, so compile it unminified.
+    devtool: false,
+    optimization: { ...productionConfig.optimization, minimize: false },
     output: {
       ...productionConfig.output,
       path: outputPath,

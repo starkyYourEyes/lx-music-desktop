@@ -344,15 +344,26 @@ export function createAtomicJsonFile<T>(options: {
     }
   }
 
+  // The queue is released in the same step that finds no pending value, so a later replace() either
+  // joins this queue before that check or starts a new one; it can never join a queue that already settled.
   const runQueue = async(initialValue: T): Promise<{ fileSha256: string }> => {
     let value = initialValue
-    let result: { fileSha256: string }
-    while (true) {
-      result = await replaceOne(value)
-      if (!hasPendingValue) return result
-      value = pendingValue as T
+    try {
+      while (true) {
+        const result = await replaceOne(value)
+        if (!hasPendingValue) {
+          queuePromise = null
+          return result
+        }
+        value = pendingValue as T
+        pendingValue = undefined
+        hasPendingValue = false
+      }
+    } catch (error) {
+      queuePromise = null
       pendingValue = undefined
       hasPendingValue = false
+      throw error
     }
   }
 
@@ -364,11 +375,7 @@ export function createAtomicJsonFile<T>(options: {
       hasPendingValue = true
       return queuePromise
     }
-    queuePromise = runQueue(value).finally(() => {
-      queuePromise = null
-      pendingValue = undefined
-      hasPendingValue = false
-    })
+    queuePromise = runQueue(value)
     return queuePromise
   }
 

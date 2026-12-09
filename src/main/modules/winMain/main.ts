@@ -1,16 +1,26 @@
 import { app, BrowserWindow, dialog, session } from 'electron'
 import path from 'node:path'
 import { createTaskBarButtons, getWindowSizeInfo } from './utils'
-import { getPlatform, isLinux, isWin } from '@common/utils'
+import { getPlatform, isLinux, isWin, log } from '@common/utils'
 import { getProxy, openDevTools as handleOpenDevTools } from '@main/utils'
 import { configureSessionProxy } from '@main/utils/sessionProxy'
 import { mainSend } from '@common/mainIpc'
 import { sendFocus, sendTaskbarButtonClick } from './rendererEvent'
 import { encodePath } from '@common/utils/electron'
 import type { SessionRegistration } from '@main/services/sessionRegistry'
+import { createHiddenWindowMemoryTrimmer } from '@main/services/hiddenWindowMemory'
 
 let browserWindow: Electron.BrowserWindow | null = null
 const windowRegistrations = new WeakMap<Electron.BrowserWindow, SessionRegistration>()
+
+// While the window sits in the tray, release what its renderer keeps for drawing (see the module).
+const hiddenWindowMemory = createHiddenWindowMemoryTrimmer({
+  getTarget: () => browserWindow && !browserWindow.isDestroyed() ? browserWindow.webContents : null,
+  isHidden: () => browserWindow != null && !browserWindow.isDestroyed() && !browserWindow.isVisible(),
+  setTimeout: (callback, ms) => setTimeout(() => { callback() }, ms),
+  clearTimeout: timer => { clearTimeout(timer as ReturnType<typeof setTimeout>) },
+  logError: (message, reason) => { log.warn(message, reason) },
+})
 
 const winEvent = () => {
   if (!browserWindow) return
@@ -50,17 +60,22 @@ const winEvent = () => {
     if (!global.envParams.cmdParams.hidden) {
       showWindow()
       setThumbarButtons()
+    } else {
+      // Started straight to the tray: it still rendered its first frames.
+      hiddenWindowMemory.hidden()
     }
     global.lx.event_app.main_window_ready_to_show()
   })
 
   browserWindow.on('show', () => {
+    hiddenWindowMemory.shown()
     global.lx.event_app.main_window_show()
 
     // 修复隐藏窗口后再显示时任务栏按钮丢失的问题
     setThumbarButtons()
   })
   browserWindow.on('hide', () => {
+    hiddenWindowMemory.hidden()
     global.lx.event_app.main_window_hide()
   })
 }
@@ -127,15 +142,18 @@ export const createWindow = async(): Promise<void> => {
     browserWindow = window
     windowRegistrations.set(window, registration)
     window.once('closed', () => {
+      hiddenWindowMemory.dispose()
       windowRegistrations.get(window!)?.unregister()
       windowRegistrations.delete(window!)
       if (browserWindow == window) browserWindow = null
     })
 
+    // Attach before loading: the renderer's first paint (ready-to-show) usually lands before the
+    // page finishes loading (when loadURL resolves), and a missed ready-to-show never shows the window.
+    winEvent()
+
     const winURL = process.env.NODE_ENV !== 'production' ? 'http://localhost:9080' : `file://${path.join(encodePath(__dirname), 'index.html')}`
     await window.loadURL(winURL + `?os=${getPlatform()}&dt=${global.envParams.cmdParams.dt}&dark=${shouldUseDarkColors}&theme=${encodeURIComponent(JSON.stringify(theme))}`)
-
-    winEvent()
 
     if (global.envParams.cmdParams.odt) handleOpenDevTools(window.webContents)
 

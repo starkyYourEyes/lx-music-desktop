@@ -115,6 +115,52 @@ test('buffer handoff waits for the output device, including a newer selection ar
   assert.equal(resource.getResourceContext().songIdentity, 'wy:two')
 })
 
+test('an unavailable output device during buffer handoff plays the valid media instead of reporting a media error', async() => {
+  const source = fs.readFileSync(path.join(root, 'src/renderer/plugins/player/index.ts'), 'utf8')
+  const { outputText } = ts.transpileModule(source.replaceAll('import.meta.url', "'file:///unused.js'"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const sinkRequests = []
+  class SinkAudio extends Audio {
+    async setSinkId(id) {
+      sinkRequests.push(id)
+      throw new DOMException('Requested device not found', 'NotFoundError')
+    }
+  }
+  const warnings = []
+  const quietConsole = { ...console, warn: (...args) => { warnings.push(args) } }
+  const player = {}
+  // eslint-disable-next-line no-new-func
+  new Function('exports', 'window', 'console', outputText)(player, {
+    Audio: SinkAudio,
+    location: { href: 'http://localhost/' },
+  }, quietConsole)
+  player.createAudio()
+  player.setAudioFeaturePolicy({ soundEffects: 'off', audioVisualization: 'off', mediaDeviceId: 'unplugged-dac' })
+  const errors = []
+  const canplays = []
+  player.playerResourceController.onError(event => errors.push(event))
+  player.playerResourceController.onCanplay(event => canplays.push(event))
+  let plays = 0
+  const buffered = new SinkAudio()
+  buffered.src = 'https://test/one'
+  buffered.readyState = 3
+  buffered.play = async() => { plays++ }
+
+  player.setResource(buffered.src, {
+    resource: { kind: 'validated', songIdentity: 'wy:one', url: buffered.src, cacheKey: 'wy:one:320k' },
+    preloadedAudio: buffered,
+  })
+  await flush()
+
+  assert.deepEqual(sinkRequests, ['unplugged-dac'])
+  assert.deepEqual(errors, [], 'a device failure must not reach the media error path that tombstones the URL')
+  assert.equal(canplays.length, 1)
+  assert.equal(buffered.autoplay, true)
+  assert.equal(plays, 1)
+  assert.equal(warnings.length, 1)
+})
+
 test('preloading starts at five seconds even without known track duration', async() => {
   const harness = createPreloadSchedulingHarness()
   harness.tick(4.9, 0)

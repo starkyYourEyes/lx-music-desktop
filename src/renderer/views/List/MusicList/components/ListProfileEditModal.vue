@@ -43,8 +43,8 @@
 
 <script>
 import { computed, ref, watch } from '@common/utils/vueTools'
-import { encodePath } from '@common/utils/common'
 import { showSelectDialog } from '@renderer/utils/ipc'
+import { buildCoverUrl } from '../utils'
 
 const imageFilters = [
   {
@@ -52,8 +52,6 @@ const imageFilters = [
     extensions: ['jpg', 'jpeg', 'jfif', 'pjpeg', 'pjp', 'png', 'apng', 'avif', 'gif', 'svg', 'webp', 'bmp'],
   },
 ]
-
-const buildLocalImageUrl = path => path ? `file:///${encodePath(path)}` : ''
 
 export default {
   name: 'ListProfileEditModal',
@@ -84,7 +82,7 @@ export default {
       name.value = (props.listInfo?.name ?? '').substring(0, 40)
       description.value = (props.profile?.description ?? '').substring(0, 1000)
       coverUrl.value = props.profile?.coverUrl ?? ''
-      coverPreview.value = coverUrl.value ? buildLocalImageUrl(coverUrl.value) : ''
+      coverPreview.value = buildCoverUrl(coverUrl.value)
       isSaving.value = false
     }
 
@@ -100,7 +98,7 @@ export default {
       })
       if (result.canceled || !result.filePaths.length) return
       coverUrl.value = result.filePaths[0]
-      coverPreview.value = buildLocalImageUrl(coverUrl.value)
+      coverPreview.value = buildCoverUrl(coverUrl.value)
     }
 
     const handleCancel = () => {

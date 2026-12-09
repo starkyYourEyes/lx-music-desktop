@@ -90,6 +90,15 @@ export const getListMusics = async(listId: string | null): Promise<LX.Music.Musi
 }
 
 /**
+ * 获取各列表首曲的封面地址（主进程只读每个列表的第一行）
+ * @param listIds
+ */
+export const getListCovers = async(listIds: string[]): Promise<Record<string, string>> => {
+  if (!listIds.length) return {}
+  return rendererInvoke<string[], Record<string, string>>(PLAYER_EVENT_NAME.list_music_first_cover_get, listIds)
+}
+
+/**
  * 批量添加歌曲到列表
  * @param data
  */

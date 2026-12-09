@@ -7,6 +7,8 @@ const githubUserApi = require('../src/common/utils/githubUserApi')
 const { createPoolHarness } = require('../build-config/test-utils/playback-fallback-harness')
 
 const REPOSITORY = 'pdone/lx-music-source'
+const IKUN = 'Macrohard0001/lx-ikun-music-sources'
+const IKUN_VERSION = 'V260817'
 const VERSION = 'main'
 const RECOMMENDED_GROUP = 'fish'
 const COMMIT_SHA = 'b'.repeat(40)
@@ -76,6 +78,9 @@ const createRuntimeHarness = (options = {}) => {
     ])),
   }
   let taskQueue = Promise.resolve()
+  const rawMerge = options.mergeReal
+    ? createHarness().userApiUtils.mergeGitHubUserApiState
+    : null
 
   const runStep = async(step) => {
     if (step instanceof Error) throw step
@@ -161,6 +166,9 @@ const createRuntimeHarness = (options = {}) => {
           }
         },
         setAllowShowUpdateAlert() {},
+        mergeGitHubUserApiState: options.mergeReal
+          ? (previous, repository, imported) => rawMerge(previous, repository, imported)
+          : (_previous, _repository, imported) => imported,
         prepareApisFromGitHub: async() => ({ state: await prepareReplacement(), skipped: [] }),
         commitUserApiState: commitState,
         notifyUserApiChanged() {
@@ -194,7 +202,7 @@ const createRuntimeHarness = (options = {}) => {
         getUserApiRuntimePool: () => runtimePool,
         initializeUserApiRuntimePool: () => runtimePool,
       },
-      '@main/modules/winMain': {},
+      '@main/modules/winMain': { sendUserApiListChange() {} },
       '@common/utils': {
         log: {
           error(...args) {
@@ -384,11 +392,13 @@ const createHarness = (options = {}) => {
   )
   const userApiUtils = {
     ...rawUserApiUtils,
-    async replaceApisFromGitHub(items) {
-      if (!rawUserApiUtils.prepareApisFromGitHub) {
-        return rawUserApiUtils.replaceApisFromGitHub(items)
-      }
-      const { state } = await rawUserApiUtils.prepareApisFromGitHub(items)
+    async replaceApisFromGitHub(repository, items) {
+      const { state: imported } = await rawUserApiUtils.prepareApisFromGitHub(repository, items)
+      const state = rawUserApiUtils.mergeGitHubUserApiState(
+        rawUserApiUtils.getUserApiState(),
+        repository,
+        imported,
+      )
       const apiList = rawUserApiUtils.commitUserApiState(state)
       rawUserApiUtils.notifyUserApiChanged()
       return apiList
@@ -418,7 +428,7 @@ const assertAtomicFailure = async(label, mutate, options = {}) => {
   mutate(input)
 
   await assert.rejects(
-    () => harness.userApiUtils.replaceApisFromGitHub(input),
+    () => harness.userApiUtils.replaceApisFromGitHub(REPOSITORY, input),
     options.expectedError,
     label,
   )
@@ -439,6 +449,51 @@ const assertAtomicFailure = async(label, mutate, options = {}) => {
   }
 }
 
+
+const sha16 = value => createHash('sha256').update(value).digest('hex').substring(0, 16)
+
+const makeIkunInput = (files = ['推荐/new-a.js', '其他/new-b.js']) => files.map((file, index) => ({
+  script: validScript(`Ikun ${file}`),
+  remote: makeRemote({
+    repository: IKUN,
+    version: IKUN_VERSION,
+    group: file.split('/')[0],
+    path: `${IKUN_VERSION}/${file}`,
+    blobSha: String(index + 1).repeat(40),
+    commitSha: 'e'.repeat(40),
+  }),
+}))
+
+const PDONE_OLD_ID = 'user_api_github_' + sha16('old-pdone/latest.js')
+const IKUN_OLD_ID = 'user_api_github_' + sha16(IKUN + '\nold-ikun.js')
+const mixedSerialized = () => [
+  { ...oldSerialized()[0] },
+  {
+    id: PDONE_OLD_ID,
+    name: 'Old pdone',
+    description: 'pdone source',
+    version: '1.0.0',
+    allowShowUpdateAlert: true,
+    script: 'pdone-compressed-script',
+    remote: makeRemote({ group: 'old-pdone', path: 'old-pdone/latest.js' }),
+  },
+  {
+    id: IKUN_OLD_ID,
+    name: 'Old ikun',
+    description: 'ikun source',
+    version: '1.0.0',
+    allowShowUpdateAlert: true,
+    script: 'ikun-compressed-script',
+    remote: makeRemote({
+      repository: IKUN,
+      version: 'V260724',
+      group: 'online',
+      path: 'V260724/online/old-ikun.js',
+      commitSha: 'f'.repeat(40),
+    }),
+  },
+]
+
 const originalLx = global.lx
 
 const completionTimeout = setTimeout(() => { console.error('GitHub replacement test did not complete'); process.exit(1) }, 15000)
@@ -446,7 +501,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
   try {
     const harness = createHarness()
     const input = makeInput()
-    const next = await harness.userApiUtils.replaceApisFromGitHub(input)
+    const next = await harness.userApiUtils.replaceApisFromGitHub(REPOSITORY, input)
 
     assert.strictEqual(next.length, 2)
     assert.match(next[0].id, /^user_api_github_[0-9a-f]{16}$/)
@@ -463,13 +518,13 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
     assert.notStrictEqual(next[0].remote, input[0].remote)
 
     const firstId = next[0].id
-    const repeated = await harness.userApiUtils.replaceApisFromGitHub(makeInput())
+    const repeated = await harness.userApiUtils.replaceApisFromGitHub(REPOSITORY, makeInput())
     assert.strictEqual(repeated[0].id, firstId)
     assert.strictEqual(harness.storeSets.length, 2)
     assert.strictEqual(harness.getChangeEvents(), 2)
 
     const aliasHarness = createHarness()
-    const aliasResult = await aliasHarness.userApiUtils.replaceApisFromGitHub(makeInput())
+    const aliasResult = await aliasHarness.userApiUtils.replaceApisFromGitHub(REPOSITORY, makeInput())
     const persistedBeforeMutation = structuredClone(aliasHarness.getStored())
     aliasResult[0].remote.group = 'mutated-in-memory'
     assert.deepStrictEqual(
@@ -495,12 +550,12 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
     const partialHarness = createHarness()
     const partialInput = makeInput()
     partialInput[1].script = 'console.log("missing metadata header")'
-    const prepared = await partialHarness.userApiUtils.prepareApisFromGitHub(partialInput)
+    const prepared = await partialHarness.userApiUtils.prepareApisFromGitHub(REPOSITORY, partialInput)
     assert.deepStrictEqual(prepared.skipped, [invalidScriptPath])
     assert.strictEqual(prepared.state.apiList.length, 1)
     assert.strictEqual(prepared.state.apiList[0].remote.path, partialInput[0].remote.path)
     assert.strictEqual(partialHarness.storeSets.length, 0, 'preparation must not persist before commit')
-    const validOnly = await partialHarness.userApiUtils.replaceApisFromGitHub(partialInput)
+    const validOnly = await partialHarness.userApiUtils.replaceApisFromGitHub(REPOSITORY, partialInput)
     assert.strictEqual(validOnly.length, 1)
     assert.strictEqual(partialHarness.getStored().length, 1)
     assert.strictEqual(partialHarness.getDeflateCalls(), 2)
@@ -515,7 +570,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
     const invalidLegacyInput = makeInput()
     invalidLegacyInput[0].remote.repository = 'someone/another-repository'
     await assert.rejects(
-      () => coldLegacyHarness.userApiUtils.replaceApisFromGitHub(invalidLegacyInput),
+      () => coldLegacyHarness.userApiUtils.replaceApisFromGitHub(REPOSITORY, invalidLegacyInput),
       undefined,
       'cold legacy invalid batch',
     )
@@ -531,7 +586,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
     const invalidDefaultInput = makeInput()
     invalidDefaultInput[1].remote.path = invalidDefaultInput[0].remote.path
     await assert.rejects(
-      () => coldDefaultHarness.userApiUtils.replaceApisFromGitHub(invalidDefaultInput),
+      () => coldDefaultHarness.userApiUtils.replaceApisFromGitHub(REPOSITORY, invalidDefaultInput),
       undefined,
       'cold default invalid batch',
     )
@@ -578,7 +633,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
         path: `${astralGroup}/latest.js`,
       }),
     }]
-    const astralResult = await astralHarness.userApiUtils.replaceApisFromGitHub(astralInput)
+    const astralResult = await astralHarness.userApiUtils.replaceApisFromGitHub(REPOSITORY, astralInput)
     assert.strictEqual(astralResult.length, 1)
     assert.strictEqual(astralHarness.storeSets.length, 1)
     assert.strictEqual(astralHarness.getChangeEvents(), 1)
@@ -595,7 +650,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
       },
     })
     await assert.rejects(
-      () => collisionHarness.userApiUtils.replaceApisFromGitHub(makeInput()),
+      () => collisionHarness.userApiUtils.replaceApisFromGitHub(REPOSITORY, makeInput()),
       /duplicate GitHub user API ID/,
     )
     assert.strictEqual(collisionHarness.storeSets.length, 0)
@@ -606,7 +661,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
     const notificationError = new Error('simulated notification failure')
     const eventFailureHarness = createHarness({ eventError: notificationError })
     const eventFailureResult = await eventFailureHarness.userApiUtils
-      .replaceApisFromGitHub(makeInput())
+      .replaceApisFromGitHub(REPOSITORY, makeInput())
     assert.strictEqual(eventFailureResult.length, 2)
     assert.deepStrictEqual(
       eventFailureHarness.userApiUtils.getUserApis(),
@@ -670,7 +725,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
     mutableInput = makeInput()
     const originalSecondItem = structuredClone(mutableInput[1])
     const snapshotResult = await snapshotHarness.userApiUtils
-      .replaceApisFromGitHub(mutableInput)
+      .replaceApisFromGitHub(REPOSITORY, mutableInput)
     assert.strictEqual(snapshotResult.length, 2)
     assert.strictEqual(snapshotResult[1].name, 'Source B')
     assert.deepStrictEqual(snapshotResult[1].remote, originalSecondItem.remote)
@@ -694,21 +749,21 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
       expectedDeflateCalls: 2,
     })
     const retainedRuntime = createRuntimeHarness()
-    const retainedList = await retainedRuntime.runtime.replaceApisFromGitHub(makeInput())
+    const retainedList = await retainedRuntime.runtime.replaceApisFromGitHub(REPOSITORY, makeInput())
     assert.deepStrictEqual(retainedList, { apiList: [{ id: 'stable-id' }], skipped: [] })
     assert.deepStrictEqual(retainedRuntime.actions, ['replace'])
 
     const changedRuntime = createRuntimeHarness({
       replacementScripts: [{ 'stable-id': 'script:stable-id:changed' }],
     })
-    await changedRuntime.runtime.replaceApisFromGitHub(makeInput())
+    await changedRuntime.runtime.replaceApisFromGitHub(REPOSITORY, makeInput())
     assert.deepStrictEqual(changedRuntime.actions, [
       'replace',
       'invalidate:stable-id:sourceChanged',
     ])
 
     const removedRuntime = createRuntimeHarness({ replacementSteps: [[]] })
-    const removedList = await removedRuntime.runtime.replaceApisFromGitHub(makeInput())
+    const removedList = await removedRuntime.runtime.replaceApisFromGitHub(REPOSITORY, makeInput())
     assert.deepStrictEqual(removedList, { apiList: [], skipped: [] })
     assert.deepStrictEqual(removedRuntime.actions, [
       'replace',
@@ -721,7 +776,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
       commitSteps: [commitError],
     })
     await assert.rejects(
-      () => failedRuntime.runtime.replaceApisFromGitHub(makeInput()),
+      () => failedRuntime.runtime.replaceApisFromGitHub(REPOSITORY, makeInput()),
       commitError,
     )
     assert.deepStrictEqual(failedRuntime.actions, ['replace'])
@@ -749,7 +804,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
       invalidateSteps: [githubLifecycleError],
     })
     await assert.rejects(
-      () => githubRollbackRuntime.runtime.replaceApisFromGitHub(makeInput()),
+      () => githubRollbackRuntime.runtime.replaceApisFromGitHub(REPOSITORY, makeInput()),
       error => {
         assert.strictEqual(error, githubLifecycleError)
         return true
@@ -1089,7 +1144,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
       syncSteps: [[{ id: 'sync-id' }]],
     })
     const lifecycleFirstWrite = lifecycleSerializedRuntime.runtime
-      .replaceApisFromGitHub(makeInput())
+      .replaceApisFromGitHub(REPOSITORY, makeInput())
     const lifecycleFirstRejected = assert.rejects(lifecycleFirstWrite, error => {
       assert.strictEqual(error, serializedLifecycleError)
       return true
@@ -1130,7 +1185,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
       syncSteps: [[{ id: 'sync-after-settlement' }]],
     })
     const parallelFirstWrite = parallelLifecycleRuntime.runtime
-      .replaceApisFromGitHub(makeInput())
+      .replaceApisFromGitHub(REPOSITORY, makeInput())
     const parallelFirstRejected = assert.rejects(parallelFirstWrite, error => {
       assert.strictEqual(error, firstParallelLifecycleError)
       return true
@@ -1170,7 +1225,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
       commitSteps: [undefined, compensationError],
     })
     await assert.rejects(
-      () => compensationFailureRuntime.runtime.replaceApisFromGitHub(makeInput()),
+      () => compensationFailureRuntime.runtime.replaceApisFromGitHub(REPOSITORY, makeInput()),
       error => {
         assert.strictEqual(error, compensationLifecycleError)
         return true
@@ -1257,7 +1312,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
       replacementScripts: [{ a: 'script:a:new' }],
       runtimePool: invalidationPool.pool,
     })
-    const invalidatingDuringCreation = creationInvalidationRuntime.runtime.replaceApisFromGitHub(makeInput())
+    const invalidatingDuringCreation = creationInvalidationRuntime.runtime.replaceApisFromGitHub(REPOSITORY, makeInput())
     invalidationCreationGate.resolve()
     await assert.rejects(invalidatingDuringCreation, /dispose a failed/)
     await invalidationEnsureError
@@ -1336,7 +1391,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
       replacementScripts: [{ a: 'script:a:new' }],
       runtimePool: shapedInvalidationPool.pool,
     })
-    const shapedInvalidation = shapedInvalidationRuntime.runtime.replaceApisFromGitHub(makeInput())
+    const shapedInvalidation = shapedInvalidationRuntime.runtime.replaceApisFromGitHub(REPOSITORY, makeInput())
     shapedInvalidationGate.resolve()
     await assert.rejects(shapedInvalidation, error => error === shapedInvalidationError)
     assert.strictEqual((await shapedInvalidationEnsureError).kind, 'sourceChanged')
@@ -1371,7 +1426,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
       replacementSteps: [() => firstPreparation.promise],
       syncSteps: [[{ id: 'sync-id' }]],
     })
-    const firstWrite = serializedRuntime.runtime.replaceApisFromGitHub(makeInput())
+    const firstWrite = serializedRuntime.runtime.replaceApisFromGitHub(REPOSITORY, makeInput())
     await waitForAsyncTurn()
     const secondWrite = serializedRuntime.runtime.overwriteUserApisFromSync({ apis: [] })
     await waitForAsyncTurn()
@@ -1388,6 +1443,124 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
       ['sync-id'],
     ])
     assert.deepStrictEqual(await serializedRuntime.runtime.getApiList(), [{ id: 'sync-id' }])
+
+    // per-repository replacement
+    const retainedRows = (harness, repository) => harness.userApiUtils.getUserApis()
+      .filter(api => repository == null ? api.remote == null : api.remote?.repository === repository)
+      .map(api => [api.id, structuredClone(api.remote), harness.userApiUtils.getUserApiState().scripts.get(api.id)])
+    const mixedBefore = createHarness({ initialStored: mixedSerialized() })
+    const localRows = retainedRows(mixedBefore, undefined)
+    const pdoneRows = retainedRows(mixedBefore, REPOSITORY)
+    const ikunRows = retainedRows(mixedBefore, IKUN)
+    assert.strictEqual(localRows.length + pdoneRows.length + ikunRows.length, 3)
+
+    // ikun replace keeps pdone and local sources
+    const ikunReplace = createHarness({ initialStored: mixedSerialized() })
+    const ikunResult = await ikunReplace.userApiUtils.replaceApisFromGitHub(IKUN, makeIkunInput())
+    assert.deepStrictEqual(ikunResult.map(api => api.name), ['Old source', 'Old pdone', 'Ikun 推荐/new-a.js', 'Ikun 其他/new-b.js'])
+    assert.deepStrictEqual(retainedRows(ikunReplace, undefined), localRows)
+    assert.deepStrictEqual(retainedRows(ikunReplace, REPOSITORY), pdoneRows)
+    assert.deepStrictEqual(
+      retainedRows(ikunReplace, IKUN).map(row => row[0]),
+      [
+        'user_api_github_' + sha16(IKUN + '\nnew-a.js'),
+        'user_api_github_' + sha16(IKUN + '\nnew-b.js'),
+      ],
+    )
+    assert.ok(!ikunResult.some(api => api.id === IKUN_OLD_ID))
+
+    // pdone replace keeps ikun and local sources
+    const pdoneReplace = createHarness({ initialStored: mixedSerialized() })
+    const pdoneResult = await pdoneReplace.userApiUtils.replaceApisFromGitHub(REPOSITORY, makeInput())
+    assert.deepStrictEqual(pdoneResult.map(api => api.name), ['Old source', 'Old ikun', 'Source A', 'Source B'])
+    assert.deepStrictEqual(retainedRows(pdoneReplace, undefined), localRows)
+    assert.deepStrictEqual(retainedRows(pdoneReplace, IKUN), ikunRows)
+    assert.ok(!pdoneResult.some(api => api.id === PDONE_OLD_ID))
+
+    // legacy ikun records (old ID formula, lowercase version) are replaced by an ikun update
+    const legacyId = 'user_api_github_' + sha16('v260724/online/old.js')
+    const legacyIkunStored = mixedSerialized()
+    legacyIkunStored[2] = {
+      ...legacyIkunStored[2],
+      id: legacyId,
+      remote: { ...legacyIkunStored[2].remote, version: 'v260724', path: 'v260724/online/old.js', group: 'online' },
+    }
+    const legacyHarness = createHarness({ initialStored: legacyIkunStored })
+    const legacyResult = await legacyHarness.userApiUtils.replaceApisFromGitHub(IKUN, makeIkunInput())
+    assert.ok(!legacyResult.some(api => api.id === legacyId))
+    assert.deepStrictEqual(retainedRows(legacyHarness, undefined), localRows)
+    assert.deepStrictEqual(retainedRows(legacyHarness, REPOSITORY), pdoneRows)
+    assert.strictEqual(retainedRows(legacyHarness, IKUN).length, 2)
+
+    const assertMixedUnchanged = (label, harness) => {
+      assert.deepStrictEqual(harness.getStored(), mixedSerialized(), `${label}: store changed`)
+      assert.strictEqual(harness.storeSets.length, 0, `${label}: store written`)
+      assert.strictEqual(harness.getChangeEvents(), 0, `${label}: change event emitted`)
+    }
+
+    const wrongRepoHarness = createHarness({ initialStored: mixedSerialized() })
+    await assert.rejects(() => wrongRepoHarness.userApiUtils.replaceApisFromGitHub(IKUN, makeInput()))
+    assertMixedUnchanged('rejects items from another repository', wrongRepoHarness)
+    const wrongRepoHarness2 = createHarness({ initialStored: mixedSerialized() })
+    await assert.rejects(() => wrongRepoHarness2.userApiUtils.replaceApisFromGitHub(REPOSITORY, makeIkunInput()))
+    assertMixedUnchanged('rejects ikun items for pdone', wrongRepoHarness2)
+
+    const unknownRepoHarness = createHarness({ initialStored: mixedSerialized() })
+    const unknownInput = makeInput().map(item => ({ ...item, remote: { ...item.remote, repository: 'someone/else' } }))
+    await assert.rejects(() => unknownRepoHarness.userApiUtils.replaceApisFromGitHub('someone/else', unknownInput))
+    await assert.rejects(() => unknownRepoHarness.userApiUtils.replaceApisFromGitHub('someone/else', makeInput()))
+    assertMixedUnchanged('rejects an unknown repository', unknownRepoHarness)
+
+    // imported id colliding with a retained source
+    const collidingStored = mixedSerialized()
+    collidingStored[0].id = 'user_api_github_' + sha16(IKUN + '\nnew-a.js')
+    const retainedCollisionHarness = createHarness({ initialStored: collidingStored })
+    await assert.rejects(
+      () => retainedCollisionHarness.userApiUtils.replaceApisFromGitHub(IKUN, makeIkunInput()),
+      /duplicate GitHub user API ID/,
+    )
+    assert.deepStrictEqual(retainedCollisionHarness.getStored(), collidingStored)
+    assert.strictEqual(retainedCollisionHarness.storeSets.length, 0)
+    assert.strictEqual(retainedCollisionHarness.getChangeEvents(), 0)
+
+    // astral and full-width ikun file names
+    const wideHarness = createHarness()
+    const wideResult = await wideHarness.userApiUtils.replaceApisFromGitHub(IKUN, makeIkunInput([
+      '其他/𝖧౿ᥣᥣ𝗈 Ԝ𝗈𝗋ᥣᑯ260809.js',
+      '其他/(推荐)裤佬SVIP音源（酷狗挂了）.js',
+    ]))
+    assert.strictEqual(wideResult.length, 2)
+
+    // runtime failure rolls back all three kinds
+    const rollbackPrevious = [
+      { id: 'local-id', name: 'Local' },
+      { id: PDONE_OLD_ID, name: 'pdone', remote: makeRemote() },
+      { id: IKUN_OLD_ID, name: 'ikun', remote: makeRemote({ repository: IKUN }) },
+    ]
+    const rollbackScripts = {
+      'local-id': 'script:local-id:old',
+      [PDONE_OLD_ID]: 'script:pdone:old',
+      [IKUN_OLD_ID]: 'script:ikun:old',
+    }
+    const mixedRollbackError = new Error('simulated mixed runtime failure')
+    const mixedRollbackRuntime = createRuntimeHarness({
+      initialApis: rollbackPrevious,
+      initialScripts: rollbackScripts,
+      mergeReal: true,
+      replacementSteps: [[
+        { id: 'new-ikun', name: 'new ikun', remote: makeRemote({ repository: IKUN }) },
+      ]],
+      replacementScripts: [{ 'new-ikun': 'script:new-ikun:new' }],
+      disposeSteps: [mixedRollbackError],
+    })
+    await assert.rejects(
+      () => mixedRollbackRuntime.runtime.replaceApisFromGitHub(IKUN, makeInput()),
+      error => error === mixedRollbackError,
+    )
+    assert.deepStrictEqual(mixedRollbackRuntime.getCurrentState(), {
+      apiList: rollbackPrevious,
+      scripts: new Map(Object.entries(rollbackScripts)),
+    })
 
     console.log('GitHub user API replacement tests passed')
   } finally {

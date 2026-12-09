@@ -60,6 +60,16 @@ const failAt = (
   if (options.failAt == point) throw new Error('injected failure')
 }
 
+/*
+ * BLOCKER before any "clear recent / clear statistics" entry point is wired up (none exists yet):
+ * clears are ordered by wall-clock time through projection_state.visible_after_ms, and retention uses
+ * the same cutoff to decide which sessions are already counted. After the system clock moves
+ * backwards, a later clear is rejected as stale, plays recorded before the clock catches up stay
+ * hidden, and a clear dated before an existing session's start makes playbackCompact fail with
+ * playback_retention_projection_invariant once that session ages out. Fixing this needs ordering that
+ * does not depend on the clock (e.g. a session-id watermark plus a token on clear commands, with a
+ * migration), not a tweak to these checks.
+ */
 export const playbackClearRecent = (value: PlaybackClearRecentCommandV1): void => {
   const input = parsePlaybackClearRecentCommand(value)
   immediate(db => {

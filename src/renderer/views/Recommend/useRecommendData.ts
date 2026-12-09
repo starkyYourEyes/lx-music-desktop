@@ -8,7 +8,12 @@ import { appSetting } from '@renderer/store/setting'
 import { isPrivateFmMode } from '@renderer/store/privateFm/state'
 import { preparePrivateFmQueue } from '@renderer/store/privateFm/action'
 import { loadDailyRecommendSongs } from '@renderer/store/dailyRecommend/action'
-import { useRecommendationPage } from '@renderer/core/features/recommendationAccess'
+import {
+  getRecommendationRevision,
+  isRecommendationRequestCurrent,
+  registerRecommendationCleanup,
+  useRecommendationPage,
+} from '@renderer/core/features/recommendationAccess'
 import {
   EXPLORE_PLAYLIST_LIMIT,
   HOME_RECOMMEND_PLAYLIST_LIMIT,
@@ -30,6 +35,14 @@ const homeRecommendationCache = new Map<string, {
 }>()
 
 const recommendScrollCache = new Map<string, number>()
+
+// The caches outlive the page so that re-entering it does not refetch everything.
+// They are only dropped when NetEase recommendations are turned off.
+registerRecommendationCleanup('neteaseRecommend', () => {
+  recommendPlaylistCache.clear()
+  homeRecommendationCache.clear()
+  recommendScrollCache.clear()
+})
 
 export const useRecommendData = ({
   accountKey,
@@ -58,6 +71,7 @@ export const useRecommendData = ({
   interface AccountRequestContext {
     accountKey: string | null
     accountRevision: number
+    featureRevision: number
     homeRecommendationCacheKey: string
   }
 
@@ -184,6 +198,7 @@ export const useRecommendData = ({
     return {
       accountKey: accountKey.value,
       accountRevision,
+      featureRevision: getRecommendationRevision('neteaseRecommend'),
       homeRecommendationCacheKey: homeRecommendationCacheKey.value,
     }
   }
@@ -209,7 +224,11 @@ export const useRecommendData = ({
   }
 
   const isCurrentAccountRequest = (context: AccountRequestContext) => {
-    return context.accountKey == accountKey.value && context.accountRevision == accountRevision
+    return context.accountKey == accountKey.value &&
+      context.accountRevision == accountRevision &&
+      // Requests still in flight after the page unmounts keep filling the shared cache,
+      // unless recommendations were turned off meanwhile.
+      isRecommendationRequestCurrent('neteaseRecommend', context.featureRevision)
   }
 
   const isCurrentRequestOwner = (context: LoadRequestContext) => {
@@ -450,11 +469,8 @@ export const useRecommendData = ({
     ++accountRevision
     loadRevisions.clear()
     blockingLoadRevisions.clear()
-    recommendPlaylistCache.clear()
-    homeRecommendationCache.clear()
-    recommendScrollCache.clear()
     clearVisibleState()
-  })
+  }, () => {})
 
   return {
     isLoadingPlaylists,

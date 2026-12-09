@@ -93,6 +93,8 @@ declare namespace LX {
       y: number
       w: number
       h: number
+      /** 'center': change the height around a fixed vertical centre; y is then ignored. */
+      anchor?: 'center'
     }
   }
 }

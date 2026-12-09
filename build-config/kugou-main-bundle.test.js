@@ -16,7 +16,7 @@ const compileModule = (filename, source) => {
   return compiled
 }
 
-test('fresh production main bundle executes the compiled Kugou endpoint loader', () => {
+test('fresh production main bundle executes the compiled Kugou endpoint loader', async() => {
   const build = spawnSync(process.execPath, [
     require.resolve('webpack-cli/bin/cli.js'),
     '--config',
@@ -24,7 +24,8 @@ test('fresh production main bundle executes the compiled Kugou endpoint loader',
   ], {
     cwd: root,
     encoding: 'utf8',
-    env: { ...process.env, NODE_ENV: 'production' },
+    // The instrumentation below edits webpack's unminified output.
+    env: { ...process.env, NODE_ENV: 'production', LX_MAIN_UNMINIFIED: '1' },
     timeout: 60_000,
     windowsHide: true,
   })
@@ -80,9 +81,19 @@ test('fresh production main bundle executes the compiled Kugou endpoint loader',
     for (const chunkId of chunkIds) runtime.e(chunkId)
     runtime(applicationModuleId)
 
-    const client = runtime.__kugouBundleTest.createKugouApiClient()
-    assert.equal(typeof client.topPlaylist, 'function')
-    assert.equal(typeof client.recommendSongs, 'function')
+    // No network: the first call only has to get past the endpoint loader and request signing.
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = async() => ({ status: 200, text: async() => '{"status":1,"data":{}}', headers: { get: () => null, getSetCookie: () => [] } })
+    try {
+      const client = runtime.__kugouBundleTest.createKugouApiClient()
+      assert.equal(typeof client.topPlaylist, 'function')
+      assert.equal(typeof client.recommendSongs, 'function')
+      assert.deepEqual(loadedPackageFiles, [], 'creating the client (startup account status) must not load the SDK')
+      await client.topPlaylist({}).catch(() => {})
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+    assert.ok(loadedPackageFiles.some(file => file.endsWith(`${path.sep}util${path.sep}helper.js`)))
     assert.ok(loadedPackageFiles.some(file => file.endsWith(`${path.sep}module${path.sep}top_playlist.js`)))
     assert.ok(loadedPackageFiles.some(file => file.endsWith(`${path.sep}module${path.sep}recommend_songs.js`)))
     assert.equal(require.cache[packageEntry], undefined)

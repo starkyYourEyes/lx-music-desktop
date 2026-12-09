@@ -2,6 +2,7 @@ const path = require('path')
 const { merge } = require('webpack-merge')
 const webpack = require('webpack')
 const CopyWebpackPlugin = require('copy-webpack-plugin')
+const TerserPlugin = require('terser-webpack-plugin')
 
 const baseConfig = require('./webpack.config.base')
 
@@ -9,10 +10,17 @@ const baseConfig = require('./webpack.config.base')
 
 // const buildConfig = require('../webpack-build-config')
 
+// The main process keeps every loaded script's source text in V8 for its whole life, and these
+// chunks contain Chinese text, so V8 stores them as UTF-16: ~8.5 MiB for main + the DB worker.
+// Minified with non-ASCII escaped it is ~2.6 MiB. Function and class names are kept for log stack
+// traces; the emitted source maps (not loaded at runtime) map line/column back to the sources.
+// Tests that instrument the bundle's webpack output build it unminified with LX_MAIN_UNMINIFIED=1.
+const minifyMain = process.env.LX_MAIN_UNMINIFIED != '1'
+
 
 module.exports = merge(baseConfig, {
   mode: 'production',
-  devtool: false,
+  devtool: minifyMain ? 'source-map' : false,
   entry: {
     main: path.join(__dirname, '../../src/main/index.ts'),
     // 'dbService.worker': path.join(__dirname, '../../src/main/worker/dbService/index.ts'),
@@ -43,6 +51,15 @@ module.exports = merge(baseConfig, {
     maxAssetSize: 1024 * 1024 * 20,
   },
   optimization: {
-    minimize: false,
+    minimize: minifyMain,
+    minimizer: [
+      new TerserPlugin({
+        terserOptions: {
+          keep_classnames: true,
+          keep_fnames: true,
+          format: { ascii_only: true, comments: false },
+        },
+      }),
+    ],
   },
 })

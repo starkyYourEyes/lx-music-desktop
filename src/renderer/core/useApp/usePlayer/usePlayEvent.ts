@@ -57,6 +57,7 @@ export const createValidationAwarePlayEventHandlers: CreateValidationAwarePlayEv
   let previousTimeoutMusicId: string | null = null
   let loadingTimer: ReturnType<typeof setTimeout> | null = null
   let nextTimer: ReturnType<typeof setTimeout> | null = null
+  let deferredNextTimer: ReturnType<typeof setTimeout> | null = null
   const clearLoading = () => {
     if (loadingTimer != null) deps.clock.clearTimeout(loadingTimer)
     loadingTimer = null
@@ -65,9 +66,22 @@ export const createValidationAwarePlayEventHandlers: CreateValidationAwarePlayEv
     if (nextTimer != null) deps.clock.clearTimeout(nextTimer)
     nextTimer = null
   }
+  const clearDeferredNext = () => {
+    if (deferredNextTimer != null) deps.clock.clearTimeout(deferredNextTimer)
+    deferredNextTimer = null
+  }
   const scheduleNext = () => {
     clearNext()
     nextTimer = deps.clock.setTimeout(() => { void deps.playNext('error') }, 5_000)
+  }
+  // setStop() reloads the audio element, which queues an 'emptied' event that clears nextTimer.
+  // Arm the advance only after that queued event has been delivered.
+  const scheduleNextAfterStop = () => {
+    clearDeferredNext()
+    deferredNextTimer = deps.clock.setTimeout(() => {
+      deferredNextTimer = null
+      scheduleNext()
+    }, 0)
   }
   const startWatchdog = () => {
     clearLoading()
@@ -129,16 +143,18 @@ export const createValidationAwarePlayEventHandlers: CreateValidationAwarePlayEv
       if (deps.isDocumentHidden()) void deps.playNext('error')
       else {
         deps.setAllStatus(deps.translate('player__error'))
-        scheduleNext()
+        scheduleNextAfterStop()
       }
     },
     musicToggled() {
       retryNum = 0
       previousTimeoutMusicId = null
+      clearDeferredNext()
       clearNext()
       clearLoading()
     },
     dispose() {
+      clearDeferredNext()
       clearNext()
       clearLoading()
     },

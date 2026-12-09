@@ -279,6 +279,40 @@ describe('account repository', () => {
     }
   })
 
+  it('keeps a signed-in account whose routine re-save was interrupted', async() => {
+    const profileRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'lx-account-resave-intent-'))
+    const vault = createVault({
+      'netease-cookie': { status: 'available', value: 'old-cookie' },
+    })
+    const profiles = createProfiles({
+      netease: {
+        provider: 'netease',
+        profileJson: '{"avatarUrl":"","nickname":"Old","userId":1}',
+        updatedAtMs: 1,
+      },
+    })
+    const originalUpsert = profiles.upsertAccountProfile
+    profiles.upsertAccountProfile = async() => { throw new Error('injected profile failure') }
+    const first = createAccountRepository({ vault, profiles, profileRoot })
+    try {
+      await first.hydrate()
+      await assert.rejects(first.save('netease', {
+        cookie: 'refreshed-cookie',
+        profile: { userId: 1, nickname: 'Old', avatarUrl: '' },
+        updatedAtMs: 2,
+      }), /injected profile failure/)
+
+      profiles.upsertAccountProfile = originalUpsert
+      const restarted = createAccountRepository({ vault, profiles, profileRoot })
+      await restarted.hydrate()
+
+      assert.equal(restarted.getStatus('netease').loggedIn, true)
+      assert.equal(restarted.getCookie('netease'), 'refreshed-cookie')
+    } finally {
+      await fsp.rm(profileRoot, { recursive: true, force: true })
+    }
+  })
+
   it('finishes an interrupted logout during next-start reconciliation', async() => {
     const profileRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'lx-account-clear-intent-'))
     const vault = createVault({

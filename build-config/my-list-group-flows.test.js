@@ -173,7 +173,7 @@ const loadMyListRender = () => {
       userLists: [],
       fetchingListStatus: {},
     },
-    '@renderer/store/list/action': { getListMusics: async() => [], removeUserList: async() => {} },
+    '@renderer/store/list/action': { getListMusics: async() => [], getListCovers: async() => ({}), removeUserList: async() => {} },
     '@renderer/store/setting': { appSetting: {} },
     '@renderer/store/platformPlaylists/action': { getPlatformPlaylistGroups: () => ({ value: [] }), retryPlatformUserPlaylistGroup: async() => {} },
     '@common/utils/vueTools': {

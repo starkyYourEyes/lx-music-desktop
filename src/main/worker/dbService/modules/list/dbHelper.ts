@@ -6,6 +6,8 @@ import {
   createListClearStatement,
   createListUpdateStatement,
   createMusicInfoQueryStatement,
+  createFirstMusicMetaQueryStatement,
+  createFirstOrderedMusicMetaQueryStatement,
   createMusicInfoInsertStatement,
   createMusicInfoUpdateStatement,
   createMusicInfoDeleteStatement,
@@ -164,6 +166,17 @@ export const updateMusicInfos = (list: LX.DBService.MusicInfo[]) => {
 export const queryMusicInfoByListId = (listId: string) => {
   const musicInfoQueryStatement = createMusicInfoQueryStatement()
   return musicInfoQueryStatement.all({ listId }) as LX.DBService.MusicInfo[]
+}
+
+/**
+ * 获取列表首曲的 meta（JSON 字符串），列表为空时返回 undefined
+ * @param listId 列表Id
+ */
+export const queryFirstMusicMetaByListId = (listId: string): string | undefined => {
+  const ordered = createFirstOrderedMusicMetaQueryStatement().get({ listId }) as { meta: string } | undefined
+  if (ordered) return ordered.meta
+  const row = createFirstMusicMetaQueryStatement().get({ listId }) as { meta: string } | undefined
+  return row?.meta
 }
 
 /**

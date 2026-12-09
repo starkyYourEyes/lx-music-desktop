@@ -638,6 +638,52 @@ describe('WebDAV credential cutover', () => {
     assert.equal(requests, 1)
   })
 
+  it('tests the saved vault credential when the settings page sends empty fields after saving', async() => {
+    const { testWebDAV } = require('../../src/main/modules/webdav.ts')
+    const controlled = createVault({ version: 1, username: 'vault-user', password: 'VAULT_PASS_SENTINEL' })
+    global.lx.credentialVault = controlled.vault
+    const requests = []
+    requestImpl = async(url, options) => {
+      requests.push({ url, authorization: options.headers.Authorization })
+      return emptyPropfindResponse()
+    }
+
+    // SettingWebDAV.vue clears its fields once credentials are saved, then "test connection" sends them empty.
+    assert.equal(await testWebDAV({ url: 'https://settings.example.test/dav', username: '', password: '' }), true)
+
+    assert.equal(requests.length, 1)
+    assert.match(String(requests[0].url), /^https:\/\/settings\.example\.test\/dav/)
+    assert.equal(requests[0].authorization, `Basic ${Buffer.from('vault-user:VAULT_PASS_SENTINEL').toString('base64')}`)
+    assert.deepEqual(controlled.writes, [])
+
+    // A half-filled form is still a transient credential and must not be mixed with the saved one.
+    for (const input of [
+      { url: 'https://settings.example.test/dav', username: 'typed-user', password: '' },
+      { url: 'https://settings.example.test/dav', username: '', password: 'TYPED_PASS_SENTINEL' },
+    ]) {
+      await assert.rejects(testWebDAV(input), error => error.message == 'Invalid WebDAV test config')
+    }
+    // The saved credential is never sent to an address that carries its own userinfo.
+    await assert.rejects(
+      testWebDAV({ url: 'https://URL_USER_SENTINEL:URL_PASS_SENTINEL@example.test/dav', username: '', password: '' }),
+      error => error.message == 'Invalid WebDAV test config' && !JSON.stringify(error).includes('VAULT_PASS_SENTINEL'),
+    )
+    assert.equal(requests.length, 1)
+    // The saved credential belongs to the saved address and is never sent to another one.
+    await assert.rejects(
+      testWebDAV({ url: 'https://other.example.test/dav', username: '', password: '' }),
+      error => error.message == 'Invalid WebDAV test config',
+    )
+    assert.equal(requests.length, 1)
+
+    global.lx.credentialVault = createVault(null).vault
+    await assert.rejects(
+      testWebDAV({ url: 'https://settings.example.test/dav', username: '', password: '' }),
+      /WebDAV config is incomplete/,
+    )
+    assert.equal(requests.length, 1)
+  })
+
   it('does not let ordinary list params override vault credentials at runtime', async() => {
     const { listWebDAVMusics } = require('../../src/main/modules/webdav.ts')
     const { vault } = createVault({ version: 1, username: 'vault-user', password: 'VAULT_PASS_SENTINEL' })

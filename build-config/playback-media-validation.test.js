@@ -195,7 +195,7 @@ test('player reasons flow through production playback session factories', async(
       cacheMode: 'bypass',
     },
     {
-      sourceIds: ['primary'],
+      sourceIds: ['primary', 'fallback'],
       requestedQuality: 'flac',
       cacheMode: 'bypass',
     },
@@ -320,6 +320,96 @@ test('loadedmetadata seek is one-shot and generation guarded across replacement'
   harness.emitLoadedmetadata(currentResource)
   harness.emitLoadedmetadata(currentResource)
   assert.deepEqual(harness.currentTimeWrites, [7])
+})
+
+test('a song change that never reaches setMusicUrl releases the old resolution without expiring its candidates', async() => {
+  const clock = createFakeClock(0)
+  const durableRows = new Map([['song_128k', { url: 'https://cached', reportedQuality: null }]])
+  const label = key => `${key.sourceTrackId}_${key.quality}`
+  const sessions = []
+  const harness = createPlayerHarness({
+    clock,
+    createResolveSession() {
+      const session = createSessionHarness({
+        clock,
+        sourceIds: ['primary', 'fallback'],
+        cacheMode: 'lookup',
+        cacheRead: async key => durableRows.get(label(key)) ?? null,
+        cacheDelete: async key => { durableRows.delete(label(key)) },
+        urls: { primary: 'https://primary', fallback: 'https://fallback' },
+      })
+      sessions.push(session)
+      return session
+    },
+  })
+
+  const resolving = harness.setMusicUrl(onlineMusic, { reason: 'initial' })
+  // The current song moves on before its URL is requested (e.g. a confirmation that was then dismissed).
+  harness.setCurrentMusicInfo(songB)
+  await resolving
+  for (let index = 0; index < 4; index++) {
+    clock.advance(10_000)
+    await harness.flush()
+  }
+
+  const [stale] = sessions
+  assert.deepEqual(harness.setResourceUrls, [])
+  assert.deepEqual(stale.cacheRemoved, [])
+  assert.deepEqual(stale.requestedSourceIds, [])
+  assert.deepEqual(stale.leaseEvents, [
+    'retain:primary', 'retain:fallback', 'release:primary', 'release:fallback',
+  ])
+  assert.equal(harness.isValidating(), false)
+  assert.equal(harness.finalResolutionFailureCount, 0)
+  assert.equal(harness.visibleErrorCount, 0)
+})
+
+test('stopping while a song resolves cancels it without expiring candidates or tombstoning cache', async() => {
+  const clock = createFakeClock(0)
+  const durableRows = new Map([['song_128k', { url: 'https://cached', reportedQuality: null }]])
+  const label = key => `${key.sourceTrackId}_${key.quality}`
+  const sessions = []
+  const harness = createPlayerHarness({
+    clock,
+    createResolveSession() {
+      const session = createSessionHarness({
+        clock,
+        sourceIds: ['primary', 'fallback'],
+        cacheMode: 'lookup',
+        cacheRead: async key => durableRows.get(label(key)) ?? null,
+        cacheDelete: async key => { durableRows.delete(label(key)) },
+        urls: { primary: 'https://primary', fallback: 'https://fallback' },
+      })
+      sessions.push(session)
+      return session
+    },
+  })
+
+  const resolving = harness.setMusicUrl(onlineMusic, { reason: 'initial' })
+  // A sleep timer fires (or the output device is removed) before the cached URL arrives.
+  harness.setPlayedStop(true)
+  await resolving
+  for (let index = 0; index < 4; index++) {
+    clock.advance(10_000)
+    await harness.flush()
+  }
+
+  const [stopped] = sessions
+  assert.deepEqual(harness.setResourceUrls, [])
+  assert.deepEqual(stopped.cacheRemoved, [])
+  assert.deepEqual(stopped.requestedSourceIds, [])
+  assert.deepEqual(stopped.leaseEvents, [
+    'retain:primary', 'retain:fallback', 'release:primary', 'release:fallback',
+  ])
+  assert.equal(harness.isValidating(), false)
+  assert.equal(harness.finalResolutionFailureCount, 0)
+  assert.equal(harness.visibleErrorCount, 0)
+
+  // Playing again starts a fresh resolution that still finds the cached URL.
+  await harness.setMusicUrl(onlineMusic, { reason: 'initial' })
+  assert.equal(sessions.length, 2)
+  assert.deepEqual(harness.setResourceUrls, ['https://cached'])
+  assert.equal(harness.currentResource().origin, 'cache')
 })
 
 test('playback cancellation clears the resource context before late media events', async() => {

@@ -45,6 +45,7 @@ const userApiTypes = readSource('src/common/types/user_api.d.ts')
 const mainHandler = readSource('src/main/modules/winMain/rendererEvent/userApi.ts')
 const rendererIpc = readSource('src/renderer/utils/ipc.ts')
 const userApiModal = readSource('src/renderer/views/Setting/components/UserApiModal.vue')
+const settingSource = readSource('src/renderer/views/Setting/components/SettingSource.vue')
 const baseCheckbox = readSource('src/renderer/components/base/Checkbox.vue')
 const locales = ['zh-cn', 'zh-tw', 'en-us'].map(locale => ({
   locale,
@@ -55,16 +56,16 @@ const checkboxTemplate = extractBetween(baseCheckbox, '<template', '</template>'
 const style = extractBetween(userApiModal, '<style', '</style>', 'style')
 const githubTestMethod = extractBracedBlock(
   userApiModal,
-  'async handleGitHubTest()',
+  'async handleGitHubTest(repository)',
   'GitHub test handler',
 )
 const githubImportMethod = extractBracedBlock(
   userApiModal,
-  'async handleGitHubImport()',
+  'async handleGitHubImport(repository)',
   'GitHub import handler',
 )
 const removeMethod = extractBracedBlock(userApiModal, 'async handleRemove(api)', 'remove handler')
-const apiGroupsMethod = extractBracedBlock(userApiModal, 'apiGroups()', 'API groups computed')
+const apiSectionsMethod = extractBracedBlock(userApiModal, 'apiSections()', 'API sections computed')
 const closeMethod = extractBracedBlock(userApiModal, 'handleClose()', 'close handler')
 const changeAlertMethod = extractBracedBlock(userApiModal, 'handleChangeAllowUpdateAlert(api, enable)', 'update alert handler')
 const modelValueWatcher = extractBracedBlock(userApiModal, 'modelValue(show)', 'modelValue watcher')
@@ -72,8 +73,8 @@ const beforeUnmountHook = extractBracedBlock(userApiModal, 'beforeUnmount()', 'b
 const checkboxToggleMethod = extractBracedBlock(baseCheckbox, 'handleToggle(event)', 'checkbox toggle handler')
 const groupTemplate = extractBetween(
   template,
-  'section(v-for="group in apiGroups"',
-  'div(v-else :class="$style.content")',
+  'section(v-for="section in apiSections"',
+  'div(:class="$style.note")',
   'group template',
 )
 const footerTemplate = extractBetween(
@@ -89,13 +90,13 @@ assert.match(
 )
 assert.match(
   mainHandler,
-  /mainHandle<LX\.UserApi\.GitHubImportItem\[\],/,
+  /mainHandle<LX\.UserApi\.GitHubReplaceParams,/,
 )
-assert.match(mainHandler, /replaceApisFromGitHub\(items\)/)
+assert.match(mainHandler, /replaceApisFromGitHub\(repository, items\)/)
 assert.match(rendererIpc, /export const replaceUserApisFromGitHub/)
 assert.match(
   rendererIpc,
-  /rendererInvoke<LX\.UserApi\.GitHubImportItem\[\],/,
+  /rendererInvoke<LX\.UserApi\.GitHubReplaceParams,/,
 )
 assert.match(
   rendererIpc,
@@ -151,13 +152,13 @@ assert.match(
 )
 assertInOrder(githubTestMethod, [
   'const viewGeneration = this.githubViewGeneration',
-  'getGitHubUserApiSnapshot()',
+  'getGitHubUserApiSnapshot(repository)',
   'if (!this.isGitHubViewCurrent(viewGeneration)) return',
-  "this.githubStatus = this.$t('user_api__github_test_success'",
+  "this.githubStatus = this.formatRepoStatus(repo, this.$t('user_api__github_test_success'",
 ], 'GitHub connection test lifecycle')
 assertInOrder(githubImportMethod, [
   'const viewGeneration = this.githubViewGeneration',
-  'getGitHubUserApiSnapshot()',
+  'getGitHubUserApiSnapshot(repository)',
   'if (!this.isGitHubViewCurrent(viewGeneration)) return',
   'this.$dialog.confirm',
   'if (!this.isGitHubViewCurrent(viewGeneration)) return',
@@ -166,15 +167,15 @@ assertInOrder(githubImportMethod, [
   'return',
   'downloadGitHubUserApiSnapshot(snapshot)',
   'if (!this.isGitHubViewCurrent(viewGeneration)) return',
-  'replaceUserApisFromGitHub(items)',
+  'replaceUserApisFromGitHub(repository, items)',
 ], 'GitHub import flow')
 assertInOrder(githubImportMethod, [
   'const oldCustomIds = new Set(this.apiList.map(api => api.id))',
   'const items = await downloadGitHubUserApiSnapshot(snapshot)',
-  'const { apiList, skipped } = await replaceUserApisFromGitHub(items)',
+  'const { apiList, skipped } = await replaceUserApisFromGitHub(repository, items)',
   'this.reconcileApiList(apiList, oldCustomIds)',
   'if (!this.isGitHubViewCurrent(viewGeneration)) return',
-  "this.githubStatus = this.$t('user_api__github_import_success'",
+  "this.githubStatus = this.formatRepoStatus(repo, this.$t('user_api__github_import_success'",
   'if (skipped.length)',
 ], 'live selected custom source preservation')
 const reconcileMethod = extractBracedBlock(userApiModal, 'reconcileApiList(apiList, previousCustomIds)')
@@ -227,36 +228,59 @@ assertInOrder(changeAlertMethod, [
   'setAllowShowUserApiUpdateAlert(api.id, enable)',
 ], 'update alert guard')
 
-assertInOrder(apiGroupsMethod, [
+assertInOrder(apiSectionsMethod, [
+  'GITHUB_USER_API_REPOS.map(repo => ({',
+  "key: 'repo:' + repo.repository",
   'for (const api of this.apiList)',
-  "const name = api.remote?.group ?? ''",
-  "const key = name ? 'remote:' + name : 'local:'",
-  'if (!groups.has(key)) groups.set(key, { key, name, apis: [] })',
-  'groups.get(key).apis.push(api)',
-  'return [...groups.values()]',
-], 'API grouping')
-assert.doesNotMatch(apiGroupsMethod, /\.sort\s*\(/)
-assert.notEqual('local:', 'remote:' + 'local')
-assert.match(groupTemplate, /section\(v-for="group in apiGroups"/)
-assert.match(groupTemplate, /:key="group\.key"/)
-assert.doesNotMatch(groupTemplate, /:key="group\.name \|\| 'local'"/)
-assert.match(groupTemplate, /span\(:class="\$style\.groupCount"\) {{ group\.apis\.length }}/)
-assert.match(groupTemplate, /ul\(v-show="!collapsedGroups\.has\(group\.key\)"\)/)
+  'byRepository.get(api.remote?.repository)',
+  "const key = 'group:' + section.repo.repository + ':' + name",
+  'section.groups.get(key).apis.push(api)',
+  'return local.apis.length ? [...sections, local] : sections',
+], 'API sectioning')
+assert.doesNotMatch(apiSectionsMethod, /\.sort\s*\(/)
+assert.match(userApiModal, /import\s*{[^}]*GITHUB_USER_API_REPOS[^}]*}\s*from\s*['"]@common\/utils\/githubUserApi['"]/)
+assert.match(groupTemplate, /section\(v-for="section in apiSections"/)
+assert.match(groupTemplate, /:key="section\.key"/)
+assert.match(groupTemplate, /span\(:class="\$style\.groupCount"\) {{ section\.apis\.length }}/)
+assert.match(groupTemplate, /button\(type="button" :class="\$style\.sectionToggle" :aria-expanded="!collapsedGroups\.has\(section\.key\)" @click="toggleGroup\(section\.key\)"\)/)
+assert.doesNotMatch(groupTemplate, /role="button"/)
+{
+  const lines = groupTemplate.split(/\r?\n/)
+  const toggleIndex = lines.findIndex(line => line.includes('$style.sectionToggle'))
+  const actionsIndex = lines.findIndex(line => line.includes('$style.sectionActions'))
+  const toggleIndent = lines[toggleIndex].search(/\S/)
+  assert.equal(lines[actionsIndex].search(/\S/), toggleIndent, 'section actions must be siblings of the toggle')
+  for (let i = toggleIndex + 1; i < actionsIndex; i++) assert.doesNotMatch(lines[i], /base-btn\(/, 'action buttons must not be inside the toggle')
+}
+assert.match(groupTemplate, /div\(v-show="!collapsedGroups\.has\(section\.key\)"/)
+assert.match(groupTemplate, /section\(v-for="group in section\.groups" :key="group\.key"/)
+assert.match(groupTemplate, /ul\(v-show="!section\.repo \|\| !collapsedGroups\.has\(group\.key\)"\)/)
+assert.match(groupTemplate, /button\(v-if="section\.repo" type="button" :class="\$style\.groupHeader"/)
 assert.match(groupTemplate, /li\(v-for="api in group\.apis"/)
-assert.match(groupTemplate, /group\.name \|\| \$t\('user_api__github_local_group'\)/)
+assert.equal(template.match(/li\(v-for=/g).length, 1, 'source rows must be rendered by a single template')
+assert.match(groupTemplate, /\$t\('user_api__github_local_group'\)/)
 assert.match(groupTemplate, /:aria-expanded="!collapsedGroups\.has\(group\.key\)"/)
+assert.match(groupTemplate, /user_api__github_repo_empty/)
 assert.match(groupTemplate, /#icon-down/)
+for (const [method, idleKey, busyKey, actionPrefix] of [
+  ['handleGitHubTest', 'user_api__github_repo_test', 'user_api__github_testing', 'test:'],
+  ['handleGitHubImport', 'user_api__github_repo_update', 'user_api__github_importing', 'import:'],
+]) {
+  const buttonLine = groupTemplate.split(/\r?\n/).find(line => line.includes(`@click="${method}(section.repo.repository)"`))
+  assert.ok(buttonLine, `${method} section button is missing`)
+  assert.match(buttonLine, /:disabled="!!githubAction"/, `${method} section button is not guarded`)
+  assert.ok(buttonLine.includes(`githubAction == '${actionPrefix}' + section.repo.repository`), `${method} busy label is not per repository`)
+  assert.ok(buttonLine.includes(idleKey) && buttonLine.includes(busyKey), `${method} labels are wrong`)
+}
 
 assertInOrder(footerTemplate, [
-  '@click="handleGitHubTest"',
-  '@click="handleGitHubImport"',
   '@click="isShowOnlineImportModal = true"',
   '@click="handleImport"',
 ], 'footer actions')
 const footerButtonLines = footerTemplate
   .split(/\r?\n/)
   .filter(line => line.trimStart().startsWith('base-btn('))
-assert.equal(footerButtonLines.length, 4, 'Footer must contain four action buttons')
+assert.equal(footerButtonLines.length, 2, 'Footer must contain only the two import buttons')
 for (const line of footerButtonLines) {
   assert.match(line, /:disabled="!!githubAction"/, 'Footer action is not guarded')
 }
@@ -293,11 +317,13 @@ assert.match(footerButtonCss, /overflow-wrap:\s*anywhere\s*;/)
 assert.doesNotMatch(userApiModal, /this\.userApi\.list\.length\s*>\s*20/)
 
 const translationKeys = [
-  'user_api__github_test',
+  'user_api__github_repo_test',
+  'user_api__github_repo_update',
   'user_api__github_testing',
-  'user_api__github_import',
   'user_api__github_importing',
   'user_api__github_local_group',
+  'user_api__github_repo_empty',
+  'user_api__github_repo_status',
   'user_api__github_test_success',
   'user_api__github_import_confirm',
   'user_api__github_import_success',
@@ -313,55 +339,61 @@ const translationKeys = [
 
 const expectedTranslations = {
   'zh-cn': [
-    '\u6d4b\u8bd5\u4ed3\u5e93\u8fde\u63a5',
-    '\u6d4b\u8bd5\u4e2d...',
-    '\u83b7\u53d6\u6700\u65b0\u97f3\u6e90',
-    '\u83b7\u53d6\u4e2d...',
-    '\u672c\u5730\u5bfc\u5165',
-    '\u4ed3\u5e93\u8fde\u63a5\u6210\u529f\uff1a{version}\uff0c{count} \u4e2a\u97f3\u6e90\uff0c\u63d0\u4ea4 {commit}',
-    '\u5c06\u6e05\u7a7a\u73b0\u6709 {localCount} \u4e2a\u81ea\u5b9a\u4e49\u6e90\uff0c\u5e76\u5bfc\u5165 {version} \u7684 {remoteCount} \u4e2a\u97f3\u6e90\u3002\u662f\u5426\u7ee7\u7eed\uff1f',
-    '\u5df2\u5bfc\u5165 {version} \u7684 {count} \u4e2a\u97f3\u6e90',
-    'GitHub \u8bf7\u6c42\u6b21\u6570\u5df2\u8fbe\u4e0a\u9650\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5',
-    'GitHub \u8bf7\u6c42\u5931\u8d25\uff1a{message}',
-    '\u4ed3\u5e93\u76ee\u5f55\u6570\u636e\u65e0\u6548\u6216\u4e0d\u5b8c\u6574',
-    '\u4ed3\u5e93\u4e2d\u6ca1\u6709\u53ef\u7528\u7684\u7248\u672c\u76ee\u5f55',
-    '\u4ed3\u5e93\u7684\u97f3\u6e90\u76ee\u5f55\u4e2d\u6ca1\u6709\u53ef\u7528\u7684 latest.js \u97f3\u6e90',
-    '\u8fdc\u7a0b\u97f3\u6e90\u6570\u91cf\u6216\u5927\u5c0f\u8d85\u8fc7\u5b89\u5168\u9650\u5236',
-    '\u8fdc\u7a0b\u97f3\u6e90\u811a\u672c\u65e0\u6548\uff1a{message}',
-    '\u83b7\u53d6 GitHub \u97f3\u6e90\u5931\u8d25\uff1a{message}',
+    '测试',
+    '更新',
+    '测试中...',
+    '更新中...',
+    '本地导入',
+    '尚未获取，点击「更新」导入',
+    '{repo}：{message}',
+    '仓库连接成功：{version}，{count} 个音源，提交 {commit}',
+    '将替换 {repo} 现有的 {localCount} 个音源，导入 {version} 的 {remoteCount} 个音源。其他仓库和本地导入的音源不受影响。是否继续？',
+    '已导入 {version} 的 {count} 个音源',
+    'GitHub 请求次数已达上限，请稍后重试',
+    'GitHub 请求失败：{message}',
+    '仓库目录数据无效或不完整',
+    '仓库中没有可用的版本目录',
+    '仓库中没有可用的 JS 音源',
+    '远程音源数量或大小超过安全限制',
+    '远程音源脚本无效：{message}',
+    '获取 GitHub 音源失败：{message}',
   ],
   'zh-tw': [
-    '\u6e2c\u8a66\u5009\u5eab\u9023\u7dda',
-    '\u6e2c\u8a66\u4e2d...',
-    '\u53d6\u5f97\u6700\u65b0\u97f3\u6e90',
-    '\u53d6\u5f97\u4e2d...',
-    '\u672c\u6a5f\u532f\u5165',
-    '\u5009\u5eab\u9023\u7dda\u6210\u529f\uff1a{version}\uff0c{count} \u500b\u97f3\u6e90\uff0c\u63d0\u4ea4 {commit}',
-    '\u5c07\u6e05\u7a7a\u73fe\u6709 {localCount} \u500b\u81ea\u8a02\u4f86\u6e90\uff0c\u4e26\u532f\u5165 {version} \u7684 {remoteCount} \u500b\u97f3\u6e90\u3002\u662f\u5426\u7e7c\u7e8c\uff1f',
-    '\u5df2\u532f\u5165 {version} \u7684 {count} \u500b\u97f3\u6e90',
-    'GitHub \u8acb\u6c42\u6b21\u6578\u5df2\u9054\u4e0a\u9650\uff0c\u8acb\u7a0d\u5f8c\u91cd\u8a66',
-    'GitHub \u8acb\u6c42\u5931\u6557\uff1a{message}',
-    '\u5009\u5eab\u76ee\u9304\u8cc7\u6599\u7121\u6548\u6216\u4e0d\u5b8c\u6574',
-    '\u5009\u5eab\u4e2d\u6c92\u6709\u53ef\u7528\u7684\u7248\u672c\u76ee\u9304',
-    '\u5009\u5eab\u7684\u97f3\u6e90\u76ee\u9304\u4e2d\u6c92\u6709\u53ef\u7528\u7684 latest.js \u97f3\u6e90',
-    '\u9060\u7aef\u97f3\u6e90\u6578\u91cf\u6216\u5927\u5c0f\u8d85\u904e\u5b89\u5168\u9650\u5236',
-    '\u9060\u7aef\u97f3\u6e90\u8173\u672c\u7121\u6548\uff1a{message}',
-    '\u53d6\u5f97 GitHub \u97f3\u6e90\u5931\u6557\uff1a{message}',
+    '測試',
+    '更新',
+    '測試中...',
+    '更新中...',
+    '本機匯入',
+    '尚未取得，點擊「更新」匯入',
+    '{repo}：{message}',
+    '倉庫連線成功：{version}，{count} 個音源，提交 {commit}',
+    '將替換 {repo} 現有的 {localCount} 個音源，匯入 {version} 的 {remoteCount} 個音源。其他倉庫和本機匯入的音源不受影響。是否繼續？',
+    '已匯入 {version} 的 {count} 個音源',
+    'GitHub 請求次數已達上限，請稍後重試',
+    'GitHub 請求失敗：{message}',
+    '倉庫目錄資料無效或不完整',
+    '倉庫中沒有可用的版本目錄',
+    '倉庫中沒有可用的 JS 音源',
+    '遠端音源數量或大小超過安全限制',
+    '遠端音源腳本無效：{message}',
+    '取得 GitHub 音源失敗：{message}',
   ],
   'en-us': [
-    'Test Repository',
+    'Test',
+    'Update',
     'Testing...',
-    'Get Latest Sources',
-    'Getting Sources...',
+    'Updating...',
     'Local Imports',
+    'Not fetched yet. Click Update to import.',
+    '{repo}: {message}',
     'Repository connected: {version}, {count} sources, commit {commit}',
-    'Replace all {localCount} custom sources with {remoteCount} sources from {version}?',
+    'Replace the {localCount} existing {repo} sources with {remoteCount} sources from {version}? Sources from other repositories and local imports are not affected.',
     'Imported {count} sources from {version}',
     'GitHub rate limit reached. Try again later.',
     'GitHub request failed: {message}',
     'Repository tree data is invalid or incomplete.',
     'No version directory was found.',
-    "No latest.js sources were found in the repository's source directories.",
+    'No source scripts were found in the repository.',
     'The remote source batch exceeds the size or count limit.',
     'Invalid remote source script: {message}',
     'Failed to get GitHub sources: {message}',
@@ -448,6 +480,7 @@ const rendererRuntime = loadTsModule(
   },
 )
 
+const testRepository = 'pdone/lx-music-source'
 let replaceImplementation
 const registeredHandlers = new Map()
 const mainRuntime = loadTsModule(
@@ -473,8 +506,8 @@ const mainRuntime = loadTsModule(
       takeReplacementFailureApiList(err) {
         return err === rollbackLoadError ? canonicalApiList : undefined
       },
-      replaceApisFromGitHub(items) {
-        return replaceImplementation(items)
+      replaceApisFromGitHub(repository, items) {
+        return replaceImplementation(repository, items)
       },
       removeApi() {},
       setApi() {},
@@ -491,7 +524,7 @@ const replaceHandler = registeredHandlers.get(replaceEventName)
 assert.equal(typeof replaceHandler, 'function')
 
 const invokeMainReplacement = async() => structuredClone(await replaceHandler({
-  params: [],
+  params: { repository: testRepository, items: [] },
 }))
 
 ;(async() => {
@@ -503,7 +536,7 @@ const invokeMainReplacement = async() => structuredClone(await replaceHandler({
   }
   rendererResult = { success: false, error: serializedInvalidError }
   await assert.rejects(
-    () => rendererRuntime.replaceUserApisFromGitHub([]),
+    () => rendererRuntime.replaceUserApisFromGitHub(testRepository, []),
     err => {
       assert(err instanceof Error)
       assert.equal(err.message, serializedInvalidError.message)
@@ -518,7 +551,7 @@ const invokeMainReplacement = async() => structuredClone(await replaceHandler({
   const skipped = [{ path: 'invalid.js', reason: 'invalid_metadata' }]
   rendererResult = { success: true, apiList: successList, skipped }
   assert.deepStrictEqual(
-    await rendererRuntime.replaceUserApisFromGitHub([]),
+    await rendererRuntime.replaceUserApisFromGitHub(testRepository, []),
     { apiList: successList, skipped },
   )
 
@@ -527,7 +560,7 @@ const invokeMainReplacement = async() => structuredClone(await replaceHandler({
     error: { message: 'simulated replacement close failure' },
   }
   await assert.rejects(
-    () => rendererRuntime.replaceUserApisFromGitHub([]),
+    () => rendererRuntime.replaceUserApisFromGitHub(testRepository, []),
     err => {
       assert.equal(err.message, 'simulated replacement close failure')
       assert.equal(Object.prototype.hasOwnProperty.call(err, 'code'), false)
@@ -543,7 +576,7 @@ const invokeMainReplacement = async() => structuredClone(await replaceHandler({
     error: { message: rollbackLoadError.message },
   }
   await assert.rejects(
-    () => rendererRuntime.replaceUserApisFromGitHub([]),
+    () => rendererRuntime.replaceUserApisFromGitHub(testRepository, []),
     err => {
       assert.equal(err.message, rollbackLoadError.message)
       assert.deepStrictEqual(err.apiList, canonicalApiList)
@@ -587,6 +620,22 @@ const invokeMainReplacement = async() => structuredClone(await replaceHandler({
     apiList: successList,
     skipped,
   })
+
+  const settingSourceUserApiMap = extractBracedBlock(
+    settingSource,
+    'userApi.list.map(',
+    'setting source user API map',
+  )
+  assert.match(
+    settingSource,
+    /import\s*{[^}]*formatGitHubUserApiName[^}]*}\s*from\s*'@common\/utils\/githubUserApi'/,
+  )
+  assert.match(
+    settingSourceUserApiMap,
+    /const displayName = formatGitHubUserApiName\(api\.name, api\.remote\)/,
+  )
+  assert.match(settingSourceUserApiMap, /name:\s*displayName\b/)
+  assert.match(settingSourceUserApiMap, /label:\s*`\$\{displayName\}/)
 
   console.log('GitHub user API IPC wiring tests passed')
 })().catch(err => {

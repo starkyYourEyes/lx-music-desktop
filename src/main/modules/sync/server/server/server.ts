@@ -48,7 +48,8 @@ const codeTools: {
 
 const checkDuplicateClient = (newSocket: LX.Sync.Server.Socket) => {
   for (const client of [...wss!.clients]) {
-    if (client === newSocket || client.keyInfo.clientId != newSocket.keyInfo.clientId) continue
+    // A client joins wss.clients before its device record has been loaded and saved.
+    if (client === newSocket || client.keyInfo?.clientId != newSocket.keyInfo.clientId) continue
     log.info('duplicate client', client.userInfo.name, client.keyInfo.deviceName)
     client.isReady = false
     for (const name of Object.keys(client.moduleReadys) as Array<keyof LX.Sync.Server.Socket['moduleReadys']>) {
@@ -82,6 +83,8 @@ const handleConnection = async(socket: LX.Sync.Server.Socket, request: IncomingM
   } catch (err) {
     // console.log(err)
     log.warn(err)
+    // Playlist profile sync runs after the client was told sync finished, so a failure must end the connection.
+    socket.close(SYNC_CLOSE_CODE.failed)
     return
   }
   status.devices.push(toPublicDevice(keyInfo))
@@ -142,7 +145,15 @@ const handleStartServer = async(port = 9527, ip = '0.0.0.0') => await new Promis
         msg = SYNC_CODE.idPrefix + getServerId()
         break
       case '/ah':
-        void authCode(req, res, status.code)
+        authCode(req, res, status.code).catch(err => {
+          log.warn('sync pairing request failed', err)
+          if (res.headersSent) {
+            res.end()
+            return
+          }
+          res.writeHead(500)
+          res.end()
+        })
         break
       default:
         code = 401
@@ -256,10 +267,14 @@ const handleStartServer = async(port = 9527, ip = '0.0.0.0') => await new Promis
     }
     socket.broadcast = function(handler) {
       if (!wss) return
-      for (const client of wss.clients) handler(client)
+      // Skip clients whose device record is still being loaded; handlers read client.keyInfo.
+      for (const client of wss.clients) if (client.keyInfo) handler(client)
     }
 
-    void handleConnection(socket, request)
+    handleConnection(socket, request).catch(err => {
+      log.warn('sync connection setup failed', err)
+      if (!socket.isReady) socket.close(SYNC_CLOSE_CODE.failed)
+    })
   })
 
   httpServer.on('upgrade', function upgrade(request, socket, head) {
@@ -283,14 +298,14 @@ const handleStartServer = async(port = 9527, ip = '0.0.0.0') => await new Promis
   const interval = setInterval(() => {
     wss?.clients.forEach(socket => {
       if (socket.isAlive == false) {
-        log.info('alive check false:', socket.userInfo.name, socket.keyInfo.deviceName)
+        log.info('alive check false:', socket.userInfo?.name, socket.keyInfo?.deviceName)
         socket.terminate()
         return
       }
 
       socket.isAlive = false
       socket.ping(noop)
-      if (socket.keyInfo.isMobile) socket.send('ping', noop)
+      if (socket.keyInfo?.isMobile) socket.send('ping', noop)
     })
   }, 30000)
 
@@ -421,7 +436,7 @@ export const getDevices = async() => {
 export const removeDevice = async(clientId: string) => {
   if (wss) {
     for (const client of wss.clients) {
-      if (client.keyInfo.clientId == clientId) client.close(SYNC_CLOSE_CODE.normal)
+      if (client.keyInfo?.clientId == clientId) client.close(SYNC_CLOSE_CODE.normal)
     }
   }
   const userSpace = getUserSpace()

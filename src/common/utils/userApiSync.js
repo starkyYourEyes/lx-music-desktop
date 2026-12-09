@@ -1,7 +1,7 @@
 const crypto = require('node:crypto')
 const zlib = require('node:zlib')
 const { types: { isProxy } } = require('node:util')
-const { GITHUB_USER_API_REPOSITORY, GITHUB_USER_API_BRANCH, getGitHubUserApiSourceGroup } = require('./githubUserApi')
+const { getGitHubUserApiRepo, getGitHubUserApiSourceGroup } = require('./githubUserApi')
 
 const MAX_USER_API_SCRIPT_LENGTH = 10 * 1024 * 1024
 
@@ -15,8 +15,6 @@ const decodeUserApiScript = script => {
 
 const normalizeApiText = value => String(value ?? '')
 
-const LEGACY_GITHUB_REPOSITORY = 'Macrohard0001/lx-ikun-music-sources'
-const GITHUB_VERSION_RXP = /^[vV]\d{6}$/
 const GITHUB_SHA_RXP = /^[0-9a-f]{40}$/i
 const GITHUB_REMOTE_PROPERTIES = [
   'provider',
@@ -90,26 +88,18 @@ const canonicalizeRemote = remote => {
   const path = descriptors.path.value
   const blobSha = descriptors.blobSha.value
   const commitSha = descriptors.commitSha.value
-  const isLegacy = repository === LEGACY_GITHUB_REPOSITORY
   if (typeof provider !== 'string' || provider !== 'github' ||
-    typeof repository !== 'string' || (!isLegacy && repository !== GITHUB_USER_API_REPOSITORY) ||
-    typeof version !== 'string' || (isLegacy ? !GITHUB_VERSION_RXP.test(version) : version !== GITHUB_USER_API_BRANCH) ||
+    typeof repository !== 'string' || !getGitHubUserApiRepo(repository) ||
+    typeof version !== 'string' ||
     typeof group !== 'string' || !group || !isWellFormedUnicode(group) ||
     typeof path !== 'string' || !isWellFormedUnicode(path) ||
     typeof blobSha !== 'string' || !GITHUB_SHA_RXP.test(blobSha) ||
     typeof commitSha !== 'string' || !GITHUB_SHA_RXP.test(commitSha) ||
-    (isLegacy && !path.startsWith(version + '/')) || !/\.js$/i.test(path) || path.includes('\\')) {
+    !/\.js$/i.test(path) || path.includes('\\')) {
     throw new Error('Invalid user API remote metadata')
   }
 
-  const relativeParts = (isLegacy ? path.substring(version.length + 1) : path).split('/')
-  const fileName = relativeParts.at(-1)
-  const expectedGroup = isLegacy
-    ? (relativeParts.length > 1 ? relativeParts[0] : version)
-    : getGitHubUserApiSourceGroup(path)
-  if (!fileName || fileName.length <= 3 ||
-    relativeParts.some(part => !part || part === '.' || part === '..') ||
-    group !== expectedGroup) {
+  if (group !== getGitHubUserApiSourceGroup(repository, version, path)) {
     throw new Error('Invalid user API remote group or path')
   }
 

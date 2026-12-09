@@ -6,6 +6,7 @@ import {
   closeArtifactGuard,
   closeArtifactReservation,
   completeExclusiveArtifact,
+  discardArtifactReservation,
   reserveExclusiveArtifact,
   revalidateImmutableArtifact,
   type ExclusiveArtifactReservation,
@@ -491,8 +492,11 @@ export function completeOnlineBackup(
   reservation: OnlineBackupReservation,
   nativeOptions: { nativeBinding?: string },
   verifier: OnlineBackupVerifier,
+  options: { retainOnFailure?: boolean } = {},
 ): VerifiedOnlineBackupGuard {
   const metadata = reservationMetadata(reservation)
+  // A failed attempt removes its own file, unless a durable record already names it so a later start can resume it.
+  const discardOnFailure = options?.retainOnFailure !== true
   let immutable: ImmutableArtifactGuard | null = null
   try {
     const snapshot = db.serialize()
@@ -502,6 +506,7 @@ export function completeOnlineBackup(
       byteLength: artifactBytes.length,
       read: (offset, maximumBytes) => artifactBytes.subarray(offset, offset + maximumBytes),
     }, {
+      discardOnFailure,
       verifyReadOnly: ({ path: filePath }) => {
         verifySqlite(
           filePath,
@@ -544,6 +549,9 @@ export function completeOnlineBackup(
     })
     return guard
   } catch (error) {
+    if (discardOnFailure && immutable == null) {
+      try { discardArtifactReservation(metadata.artifact) } catch {}
+    }
     try {
       closeOnlineBackupReservation(reservation)
     } catch {}

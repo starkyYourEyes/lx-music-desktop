@@ -202,5 +202,5 @@ test('the fallback add trigger cannot bubble into the document menu-close listen
     __dirname,
     '../src/renderer/views/Setting/components/ApiFallbackSources.vue',
   ), 'utf8')
-  assert.match(component, /@click\.stop="showAddMenu"/)
+  assert.match(component, /@click\.stop="isShowPicker = true"/)
 })

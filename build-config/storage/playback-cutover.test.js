@@ -437,6 +437,75 @@ describe('playback recorder renderer cutover', () => {
     assert.equal(calls.filter(call => call.kind == 'start').length, 1)
   })
 
+  describe('start commands the main process would reject', () => {
+    const { parsePlaybackStartCommand } = loadTsModule(path.join(root, 'src/common/storage/playbackValidation.ts'))
+    // Mirrors the main process: a start command that fails validation is rejected, never acknowledged.
+    const createStrictTransport = calls => {
+      const transport = createTransport(calls)
+      return async command => {
+        if (command.kind == 'start') parsePlaybackStartCommand(command.request)
+        return transport(command)
+      }
+    }
+    const localPayload = meta => ({ id: 'track', source: 'local', name: 'Name', singer: 'Singer', interval: null, meta })
+    const playWith = async({ selections, uuids = [UUID, UUID_2] }) => {
+      const calls = []
+      const recorder = loadRecorder(createStrictTransport(calls))
+      const clock = {
+        now: () => 100,
+        monotonicNow: () => 100,
+        position: () => 0,
+        timers: { setInterval: () => 1, clearInterval: () => {}, setTimeout: () => 2, clearTimeout: () => {} },
+      }
+      let uuidIndex = 0
+      const controller = loadController({
+        recorder,
+        policy: () => ({ recentAllowed: true, statsAllowed: true, privateMode: false }),
+        clock,
+        createUuid: () => uuids[uuidIndex++],
+      })
+      for (const value of selections) {
+        controller.select(value)
+        controller.nativePlaying(1)
+        await settle()
+      }
+      const flushed = await recorder.flush({ timeoutMs: 1_000 })
+      return { flushed, starts: calls.filter(call => call.kind == 'start').map(call => call.request) }
+    }
+
+    it('records a song whose source left the album name undefined', async() => {
+      const { flushed, starts } = await playWith({
+        selections: [selection({ track: track(localPayload({ songId: 'track', filePath: 'D:/music.flac', ext: 'flac' })) })],
+      })
+
+      assert.equal(flushed, true)
+      assert.equal(starts.length, 1)
+      assert.equal(starts[0].track.playablePayload.meta.albumName, '')
+    })
+
+    it('records a song without a replayable payload when its details cannot be repaired', async() => {
+      const { flushed, starts } = await playWith({
+        selections: [selection({ track: track(localPayload({ songId: 'track', albumName: 'Album' })) })],
+      })
+
+      assert.equal(flushed, true)
+      assert.equal(starts.length, 1)
+      assert.equal(starts[0].track.playablePayload, null)
+    })
+
+    it('skips a song whose start command stays invalid and keeps recording later songs', async() => {
+      const { flushed, starts } = await playWith({
+        selections: [
+          selection({ track: { ...track(null), name: 42 } }),
+          selection({ track: track(null) }),
+        ],
+      })
+
+      assert.equal(flushed, true)
+      assert.deepEqual(starts.map(start => start.playbackGroupUuid), [UUID_2])
+    })
+  })
+
   it('uses the emitted selection snapshot instead of stale audio or mutable player globals', async() => {
     const { AppEvent } = require('../../src/renderer/event/appEvent.ts')
     const appEvent = new AppEvent()
@@ -656,6 +725,125 @@ describe('playback recorder renderer cutover', () => {
       'seek-requested', 'rate-changed', 'error', 'skip', 'teardown',
     ])
     assert.equal(flushes.length, 9)
+  })
+
+  it('writes no periodic checkpoints while paused and resumes them once playback resumes', async() => {
+    const calls = []
+    const intervals = []
+    let listeningRefreshes = 0
+    let nowMs = 10_000
+    let positionMs = 0
+    const recorder = loadRecorder(createTransport(calls))
+    const clock = {
+      now: () => nowMs,
+      monotonicNow: () => nowMs,
+      position: () => positionMs,
+      timers: {
+        setInterval(callback, delayMs) { intervals.push({ callback, delayMs }); return intervals.length },
+        clearInterval: () => {},
+        setTimeout: () => 1,
+        clearTimeout: () => {},
+      },
+    }
+    const controller = loadController({
+      recorder,
+      policy: () => ({ recentAllowed: true, statsAllowed: true, privateMode: false }),
+      clock,
+      refreshListening: async() => { listeningRefreshes++ },
+    })
+    const tick = async() => {
+      intervals[0].callback()
+      await recorder.flush()
+      await settle()
+    }
+
+    controller.select(selection())
+    controller.nativePlaying(1)
+    controller.startTimers()
+    nowMs += 5_000
+    positionMs += 5_000
+    controller.pause('user')
+    await recorder.flush()
+    await settle()
+    const callsWhenPaused = calls.length
+    const refreshesWhenPaused = listeningRefreshes
+
+    for (let index = 0; index < 4; index++) {
+      nowMs += 15_000
+      await tick()
+    }
+    assert.equal(calls.length, callsWhenPaused, 'a paused player must not commit periodic checkpoints')
+    assert.equal(listeningRefreshes, refreshesWhenPaused, 'a paused player must not reload listening stats')
+
+    controller.resume('user', 1)
+    nowMs += 15_000
+    positionMs += 15_000
+    await tick()
+    controller.teardown()
+    await recorder.flush()
+    await settle()
+
+    const commits = calls.slice(callsWhenPaused)
+    assert.deepEqual(commits.map(call => call.request.fact?.type ?? null), ['resume', null, null])
+    assert.deepEqual(commits.map(call => call.request.checkpoint.cumulativePlayedMs), [5_000, 20_000, 20_000])
+  })
+
+  it('writes no periodic checkpoints during a long buffering stall and counts none of it as listening', async() => {
+    const calls = []
+    const intervals = []
+    let nowMs = 10_000
+    let positionMs = 0
+    const recorder = loadRecorder(createTransport(calls))
+    const clock = {
+      now: () => nowMs,
+      monotonicNow: () => nowMs,
+      position: () => positionMs,
+      timers: {
+        setInterval(callback, delayMs) { intervals.push({ callback, delayMs }); return intervals.length },
+        clearInterval: () => {},
+        setTimeout: () => 1,
+        clearTimeout: () => {},
+      },
+    }
+    const controller = loadController({
+      recorder,
+      policy: () => ({ recentAllowed: true, statsAllowed: true, privateMode: false }),
+      clock,
+      refreshListening: async() => {},
+    })
+    const tick = async() => {
+      intervals[0].callback()
+      await recorder.flush()
+      await settle()
+    }
+
+    controller.select(selection())
+    controller.nativePlaying(1)
+    controller.startTimers()
+    nowMs += 5_000
+    positionMs += 5_000
+    controller.bufferingStart()
+    await recorder.flush()
+    await settle()
+    const callsWhenStalled = calls.length
+
+    for (let index = 0; index < 4; index++) {
+      nowMs += 15_000
+      await tick()
+    }
+    assert.equal(calls.length, callsWhenStalled, 'a stalled player must not commit periodic checkpoints')
+
+    controller.nativePlaying(1)
+    nowMs += 15_000
+    positionMs += 15_000
+    await tick()
+    controller.teardown()
+    await recorder.flush()
+    await settle()
+
+    const commits = calls.slice(callsWhenStalled)
+    assert.deepEqual(commits.map(call => call.request.checkpoint.cumulativePlayedMs), [20_000, 20_000])
+    assert.deepEqual(commits.map(call => call.request.checkpoint.cumulativeActiveMs), [20_000, 20_000])
   })
 
   it('ignores the redundant natural_end advance after native ended closed the group', async() => {

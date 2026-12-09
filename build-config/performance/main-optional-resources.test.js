@@ -192,3 +192,32 @@ test('main optional retry checks saved policy and clears an old error after succ
   assert.equal(calls, 1)
   assert.equal(api.getOptionalResourceStatus().customTrayMenu.error, undefined)
 })
+
+test('only the two most recently idle backup runtimes wait for the idle timer', async() => {
+  const clock = createFakeClock()
+  const h = createPoolHarness({ clock, autoInit: true, initialConfiguredIds: ['a', 'b', 'c', 'd'] })
+  await h.pool.configureIdlePolicy({ primaryApiId: 'a', idleMinutes: 5 })
+  await h.pool.ensure('a')
+  let sender = 100
+  for (const apiId of ['b', 'c', 'd']) {
+    const bound = await h.bind(apiId, sender += 10, 1)
+    await bound.ensuring
+    await clock.flush()
+  }
+  assert.equal(h.pool.getStatus('a').status, true, 'primary stays pinned')
+  assert.equal(h.pool.getStatus('b').status, false, 'oldest idle backup is released without waiting')
+  assert.equal(h.pool.getStatus('c').status, true)
+  assert.equal(h.pool.getStatus('d').status, true)
+  assert.equal(h.statusEvents.at(-1).apiId, 'b')
+  assert.equal(h.statusEvents.at(-1).status, false)
+
+  h.pool.acquireLease({ apiIds: ['c'], leaseId: 'session' }, 9)
+  const again = await h.bind('b', sender += 10, 2)
+  await again.ensuring
+  await clock.flush()
+  assert.equal(h.pool.getStatus('c').status, true, 'a leased backup is never released early')
+  assert.equal(h.pool.getStatus('d').status, true)
+  assert.equal(h.pool.getStatus('b').status, true)
+  assert.deepEqual(h.clearedSessionIds, [])
+  await h.pool.disposeAll()
+})

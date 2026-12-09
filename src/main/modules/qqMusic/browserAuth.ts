@@ -588,7 +588,8 @@ export const createQQMusicBrowserAuthSession = async({
     let timer: ReturnType<typeof setTimeout> | undefined
     const cleanup = Promise.allSettled([
       Promise.resolve().then(async() => loginSession.clearCache()),
-      Promise.resolve().then(async() => loginSession.clearStorageData({ storages: ['cachestorage'] })),
+      // Electron keeps every partition until exit; clear all storage so this QR's login cookies go with it.
+      Promise.resolve().then(async() => loginSession.clearStorageData()),
       Promise.resolve().then(async() => loginSession.clearCodeCaches({})),
     ]).then(() => true)
     const timeout = new Promise<boolean>(resolve => {

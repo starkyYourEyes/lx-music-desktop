@@ -8,7 +8,8 @@
       :disabled="!playMusicInfo.musicInfo"
       @click="toggleCollect"
     >
-      <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" width="90%" viewBox="0 0 830.33 740.22" space="preserve">
+      <!-- The heart paths span 0 0 444.85 391.2; a larger box shrinks the heart into its top-left. -->
+      <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" width="90%" viewBox="0 0 444.85 391.2" space="preserve">
         <use :xlink:href="isCollected ? '#icon-love-fill' : '#icon-love'" />
       </svg>
     </button>
@@ -285,6 +286,10 @@ export default {
 .favoriteBtn {
   width: 30px;
   border-radius: 50%;
+
+  svg {
+    overflow: visible;
+  }
 }
 
 .active {

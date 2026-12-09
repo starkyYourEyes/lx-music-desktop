@@ -176,11 +176,16 @@ export class UserDataManage {
         const destination = parseOperationKey(intent.key)
         if (destination == null) throw new Error('Invalid sync server operation key')
         if (destination.userName != this.userName) continue
-        await getCredentialVault().remove({
-          kind: 'sync-server-device',
-          userName: this.userName,
-          clientId: destination.clientId,
-        })
+        const ref = { kind: 'sync-server-device' as const, userName: this.userName, clientId: destination.clientId }
+        // A routine re-save (e.g. on reconnect) of a device that is still fully stored must not unpair
+        // it; only roll back a removal or a save that never produced a usable device.
+        if (intent.operation == 'save' &&
+          Object.hasOwn(this.devicesInfo.clients, destination.clientId) &&
+          getCredentialVault().read(ref).status == 'available') {
+          await getOperationJournal().complete(intent.key, intent.revision)
+          continue
+        }
+        await getCredentialVault().remove(ref)
         if (Object.hasOwn(this.devicesInfo.clients, destination.clientId)) {
           const next: SyncServerDevicesFileV2 = {
             ...this.devicesInfo,

@@ -674,6 +674,17 @@ describe('deterministic cache policy', () => {
     assert.deepEqual(await audioCache.audioCacheListFileKeys(), { status: 'hit', value: [] })
   })
 
+  it('rejects an invalid best-complete lookup without disabling the cache', async() => {
+    await createFixture('audio-cache-invalid-best-lookup')
+    const audioCache = require('../../src/main/worker/dbService/modules/audio_cache/index.ts')
+    await assert.rejects(audioCache.audioCacheFindBestComplete({ provider: 'wy', sourceTrackId: '   ' }))
+    await assert.rejects(audioCache.audioCacheFindBestComplete({ provider: 'not-a-source', sourceTrackId: 'song' }))
+    await assert.rejects(audioCache.audioCacheFindBestComplete({ provider: 'wy', sourceTrackId: 'song', nowMs: 1.5 }))
+    await assert.rejects(audioCache.audioCacheGet({ provider: 'wy', sourceTrackId: 'song', quality: '320k', nowMs: -1 }))
+    assert.equal(await cacheDb.getCacheLifecycleState(), 'ready')
+    assert.deepEqual(await audioCache.audioCacheListFileKeys(), { status: 'hit', value: [] })
+  })
+
   it('drops a corrupt audio cache row as a miss and keeps the cache available', async() => {
     await createFixture('audio-cache-corrupt-row')
     const audioCache = require('../../src/main/worker/dbService/modules/audio_cache/index.ts')

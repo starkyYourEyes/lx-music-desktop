@@ -1,16 +1,15 @@
 import { httpFetch } from './request'
 import {
-  GITHUB_USER_API_REPOSITORY,
-  GITHUB_USER_API_BRANCH,
+  getGitHubUserApiRepo,
   createGitHubUserApiError,
   parseGitHubUserApiSnapshot,
+  parseGitHubUserApiRelease,
+  parseGitHubUserApiReleaseArchive,
   buildGitHubUserApiRawUrl,
   buildGitHubUserApiCdnUrl,
   downloadGitHubUserApiScripts,
 } from '@common/utils/githubUserApi'
 
-const branchUrl = `https://api.github.com/repos/${GITHUB_USER_API_REPOSITORY}/branches/${GITHUB_USER_API_BRANCH}`
-const treeUrlPrefix = `https://api.github.com/repos/${GITHUB_USER_API_REPOSITORY}/git/trees/`
 const apiHeaders = { Accept: 'application/vnd.github+json' }
 const commitShaRxp = /^[0-9a-f]{40}$/i
 const retryDelays = [250, 1_000]
@@ -67,27 +66,55 @@ export const createGitHubUserApiClient = (request = httpFetch, delay = wait) => 
     return assertResponse(response, url).body
   }
 
-  const getSnapshot = async() => {
-    const branchData = await requestApi(branchUrl)
+  const getReleaseSnapshot = async(repo, apiPrefix) => {
+    const release = parseGitHubUserApiRelease(repo.repository, await requestApi(`${apiPrefix}/releases/latest`))
+    const commitData = await requestApi(`${apiPrefix}/commits/${encodeURIComponent(release.version)}`)
+    const commitSha = commitData?.sha
+    if (!commitShaRxp.test(commitSha ?? '')) {
+      throw createGitHubUserApiError('GITHUB_INVALID_RESPONSE', 'commit SHA')
+    }
+
+    const response = assertResponse(await requestWithRetry(release.asset.url, {
+      follow_max: 5,
+      timeout: 60_000,
+    }), release.asset.url)
+    const archive = response.raw instanceof Uint8Array ? Buffer.from(response.raw) : null
+    if (!archive) throw createGitHubUserApiError('GITHUB_INVALID_RESPONSE', release.asset.name)
+    return parseGitHubUserApiReleaseArchive(repo.repository, release, commitSha, archive)
+  }
+
+  const getSnapshot = async repository => {
+    const repo = getGitHubUserApiRepo(repository)
+    if (!repo) throw createGitHubUserApiError('GITHUB_INVALID_RESPONSE', 'repository')
+
+    const apiPrefix = `https://api.github.com/repos/${repo.repository}`
+    if (repo.layout == 'release') return getReleaseSnapshot(repo, apiPrefix)
+
+    const branchData = await requestApi(`${apiPrefix}/branches/${repo.branch}`)
     const commitSha = branchData?.commit?.sha
     if (!commitShaRxp.test(commitSha ?? '')) {
       throw createGitHubUserApiError('GITHUB_INVALID_RESPONSE', 'commit SHA')
     }
 
-    const treeUrl = `${treeUrlPrefix}${commitSha}?recursive=1`
+    const treeUrl = `${apiPrefix}/git/trees/${commitSha}?recursive=1`
     const treeData = await requestApi(treeUrl)
-    return parseGitHubUserApiSnapshot(branchData, treeData)
+    return parseGitHubUserApiSnapshot(repo.repository, branchData, treeData)
   }
 
   const downloadSnapshot = snapshot => downloadGitHubUserApiScripts(
     snapshot,
     async file => {
+      // Release snapshots already hold the scripts extracted from the archive.
+      if (getGitHubUserApiRepo(snapshot.repository)?.layout == 'release') {
+        if (typeof file.script != 'string') throw createGitHubUserApiError('GITHUB_INVALID_SCRIPT', file.path)
+        return file.script
+      }
       const requestOptions = {
         format: 'text',
         follow_max: 3,
         timeout: 30_000,
       }
-      const rawUrl = buildGitHubUserApiRawUrl(snapshot.commitSha, file.path)
+      const rawUrl = buildGitHubUserApiRawUrl(snapshot.repository, snapshot.commitSha, file.path)
       let url = rawUrl
       let successfulResponse
       try {
@@ -96,7 +123,7 @@ export const createGitHubUserApiClient = (request = httpFetch, delay = wait) => 
           rawUrl,
         )
       } catch {
-        url = buildGitHubUserApiCdnUrl(snapshot.commitSha, file.path)
+        url = buildGitHubUserApiCdnUrl(snapshot.repository, snapshot.commitSha, file.path)
         successfulResponse = assertResponse(
           await requestWithRetry(url, requestOptions),
           url,
@@ -118,5 +145,5 @@ export const createGitHubUserApiClient = (request = httpFetch, delay = wait) => 
 
 const client = createGitHubUserApiClient()
 
-export const getGitHubUserApiSnapshot = () => client.getSnapshot()
+export const getGitHubUserApiSnapshot = repository => client.getSnapshot(repository)
 export const downloadGitHubUserApiSnapshot = snapshot => client.downloadSnapshot(snapshot)

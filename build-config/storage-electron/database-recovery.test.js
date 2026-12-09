@@ -160,6 +160,33 @@ const backupArtifactNames = root => fs.readdirSync(root)
 const stageArtifactNames = root => backupArtifactNames(root)
   .filter(name => /^\.lx-backup-[0-9a-f]{32}\.stage$/.test(name))
 
+// Simulates a full disk for backup attempts: each new attempt writes a short prefix, then fails with ENOSPC.
+const injectFullDiskBackups = () => {
+  const originalOpenSync = fs.openSync
+  const originalWriteSync = fs.writeSync
+  const attempts = new Map()
+  fs.openSync = function(filePath, flags, ...rest) {
+    const descriptor = originalOpenSync.call(this, filePath, flags, ...rest)
+    if (typeof flags == 'number' && (flags & fs.constants.O_EXCL) != 0 && String(filePath).endsWith('.backup')) {
+      attempts.set(descriptor, 0)
+    } else {
+      attempts.delete(descriptor)
+    }
+    return descriptor
+  }
+  fs.writeSync = function(descriptor, buffer, offset, length, ...rest) {
+    if (!attempts.has(descriptor)) return originalWriteSync.call(this, descriptor, buffer, offset, length, ...rest)
+    const writes = attempts.get(descriptor)
+    attempts.set(descriptor, writes + 1)
+    if (writes == 0) return originalWriteSync.call(this, descriptor, buffer, offset, Math.min(length, 4096), ...rest)
+    throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })
+  }
+  return () => {
+    fs.openSync = originalOpenSync
+    fs.writeSync = originalWriteSync
+  }
+}
+
 const openTracked = (filename, options) => {
   const db = new Database(filename, options)
   databases.push(db)
@@ -404,7 +431,7 @@ describe('guarded online backup', () => {
     guard.close()
   })
 
-  it('rejects mixed or invalid SQLite journal header versions without rewriting the attempt', () => {
+  it('rejects mixed or invalid SQLite journal header versions and removes the unwritten attempt', () => {
     for (const versions of [[2, 1], [3, 3]]) {
       const root = tempDir(`lx-recovery-invalid-header-${versions.join('-')}-`)
       const backupsRoot = path.join(root, 'backups')
@@ -423,37 +450,60 @@ describe('guarded online backup', () => {
       })
 
       assert.throws(() => backup.completeOnlineBackup(source, reservation, {}, () => {}))
-      assert.deepEqual(backupArtifactNames(backupsRoot), [reservation.basename])
-      assert.equal(fs.readFileSync(reservation.path).length, 0)
+      assert.deepEqual(backupArtifactNames(backupsRoot), [])
     }
   })
 
-  it('retains one partial unique attempt on write or verification failure', () => {
-    for (const failure of ['write', 'verification']) {
+  it('removes its own partial attempt on snapshot, disk-full write, or verification failure', () => {
+    for (const failure of ['snapshot', 'disk-full', 'verification']) {
       const root = tempDir(`lx-recovery-partial-${failure}-`)
       const backupsRoot = path.join(root, 'backups')
       const db = createV2Database(':memory:')
       const backup = require('../../src/main/worker/dbService/databaseBackup.ts')
-      const reservation = backup.reserveOnlineBackup({
-        backupsRoot,
-        basenamePrefix: 'lx.data.db.backup',
-        sourceSchemaVersion: 2,
-      })
-      const source = failure == 'write'
+      const source = failure == 'snapshot'
         ? new Proxy(db, { get: (target, property) => property == 'serialize' ? () => 'not bytes' : Reflect.get(target, property) })
         : db
+      const restore = failure == 'disk-full' ? injectFullDiskBackups() : () => {}
+      let reservation
+      try {
+        reservation = backup.reserveOnlineBackup({
+          backupsRoot,
+          basenamePrefix: 'lx.data.db.backup',
+          sourceSchemaVersion: 2,
+        })
+        assert.throws(
+          () => backup.completeOnlineBackup(source, reservation, {}, () => {
+            if (failure == 'verification') throw new Error('injected verification failure')
+          }),
+        )
+      } finally {
+        restore()
+      }
 
-      assert.throws(
-        () => backup.completeOnlineBackup(source, reservation, {}, () => {
-          if (failure == 'verification') throw new Error('injected verification failure')
-        }),
-      )
-
-      assert.deepEqual(backupArtifactNames(backupsRoot), [reservation.basename])
-      assert.equal(fs.lstatSync(reservation.path, { bigint: true }).nlink, 1n)
+      assert.deepEqual(backupArtifactNames(backupsRoot), [], `${failure} left its attempt behind`)
       assert.throws(() => fs.fstatSync(reservation.descriptor), error => error?.code == 'EBADF')
       assert.throws(() => fs.fstatSync(reservation.root.descriptor), error => error?.code == 'EBADF')
     }
+  })
+
+  it('retains a failed attempt that a durable record already names for resumption', () => {
+    const root = tempDir('lx-recovery-partial-retained-')
+    const backupsRoot = path.join(root, 'backups')
+    const db = createV2Database(':memory:')
+    const backup = require('../../src/main/worker/dbService/databaseBackup.ts')
+    const reservation = backup.reserveOnlineBackup({
+      backupsRoot,
+      basenamePrefix: 'lx.data.db.backup',
+      sourceSchemaVersion: 2,
+    })
+
+    assert.throws(() => backup.completeOnlineBackup(db, reservation, {}, () => {
+      throw new Error('injected verification failure')
+    }, { retainOnFailure: true }))
+
+    assert.deepEqual(backupArtifactNames(backupsRoot), [reservation.basename])
+    assert.ok(fs.statSync(reservation.path).size > 0)
+    assert.throws(() => fs.fstatSync(reservation.descriptor), error => error?.code == 'EBADF')
   })
 
   it('does not overwrite or choose an occupied artifact', () => {
@@ -1064,6 +1114,57 @@ describe('database startup orchestration', () => {
       .filter(name => name.endsWith('.backup'))
     assert.equal(attempts.length, 1)
     assert.equal(fs.readFileSync(path.join(paths.backupsRoot, attempts[0]), 'utf8'), 'replacement')
+    // A failed revalidation removes nothing, so the file still at the backup path stays reported.
+    assert.equal(result.backupPath, path.join(paths.backupsRoot, attempts[0]))
+  })
+
+  it('does not report a completed backup that vanished before the migration commit', async() => {
+    const paths = makePaths('lx-recovery-final-backup-vanished-')
+    createV2Database(paths.databasePath).close()
+    const actualBackup = require('../../src/main/worker/dbService/databaseBackup.ts')
+    const dbService = loadDbServiceWithBoundaries({
+      backupModule: {
+        ...actualBackup,
+        completeOnlineBackup(...args) {
+          const guard = actualBackup.completeOnlineBackup(...args)
+          return Object.freeze({
+            ...guard,
+            revalidate() {
+              if (fs.existsSync(guard.path)) fs.unlinkSync(guard.path)
+              guard.revalidate()
+            },
+          })
+        },
+      },
+    })
+
+    const result = await dbService.init(initOptions(paths))
+
+    assert.equal(result.status, 'recovery')
+    assert.equal(result.reason, 'backup_failed')
+    assert.equal(readSchemaVersion(paths.databasePath), 2)
+    assert.deepEqual(backupArtifactNames(paths.backupsRoot), [])
+    assert.equal(result.backupPath, null)
+  })
+
+  it('does not accumulate partial pre-migration backups when every startup hits a full disk', async() => {
+    const paths = makePaths('lx-recovery-full-disk-backup-')
+    createV2Database(paths.databasePath).close()
+    const restore = injectFullDiskBackups()
+    try {
+      for (let startup = 0; startup < 2; startup++) {
+        const dbService = loadDbServiceWithBoundaries()
+        const result = await dbService.init(initOptions(paths))
+        dbService.close()
+        assert.equal(result.status, 'recovery')
+        assert.equal(result.reason, 'backup_failed')
+      }
+    } finally {
+      restore()
+    }
+
+    assert.deepEqual(backupArtifactNames(paths.backupsRoot), [])
+    assert.equal(readSchemaVersion(paths.databasePath), 2)
   })
 
   it('retains existedBeforeOpen across cached init and schema publication', async() => {
@@ -1152,9 +1253,10 @@ describe('database startup orchestration', () => {
       `).run('legacy_data_v1.cross_artifact_complete', phase3.phase3ManifestSha256(manifest), 1, manifestJson)
 
       cacheDb = require('../../src/main/worker/dbService/cacheDb.ts')
+      const { CACHE_SCHEMA_VERSION } = require('../../src/main/worker/dbService/cacheMigrate.ts')
       assert.deepEqual(await cacheDb.openCacheDatabase(), {
         status: 'created',
-        schemaVersion: 2,
+        schemaVersion: CACHE_SCHEMA_VERSION,
         diagnostic: null,
       })
       const emptySha256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
@@ -1354,6 +1456,44 @@ describe('database startup orchestration', () => {
     assert.equal(dbService.getAppDB().pragma('foreign_keys', { simple: true }), 1)
     assert.equal(dbService.getAppDB().pragma('journal_mode', { simple: true }), 'wal')
     assert.equal(fs.existsSync(path.join(paths.dataPath, 'activity.db')), false)
+  })
+
+  describe('a database file left by an interrupted first bootstrap', () => {
+    for (const [name, prepare] of [
+      ['an empty file', databasePath => { fs.writeFileSync(databasePath, '', { mode: 0o600 }) }],
+      ['a WAL database without schema objects', databasePath => {
+        const db = new Database(databasePath)
+        db.pragma('journal_mode = WAL')
+        db.close()
+      }],
+    ]) {
+      it(`bootstraps ${name} instead of entering recovery`, async() => {
+        const paths = makePaths('lx-recovery-interrupted-bootstrap-')
+        prepare(paths.databasePath)
+        const dbService = require('../../src/main/worker/dbService/db.ts')
+
+        const result = await dbService.init(initOptions(paths))
+
+        assert.equal(result.status, 'ready')
+        assert.equal(result.schemaVersion, currentSchemaVersion)
+      })
+    }
+
+    it('still enters recovery for a database that has tables but no schema version', async() => {
+      const paths = makePaths('lx-recovery-unversioned-tables-')
+      const db = new Database(paths.databasePath)
+      db.exec('CREATE TABLE "user_data" ("value" TEXT)')
+      db.prepare('INSERT INTO "user_data" ("value") VALUES (?)').run('keep me')
+      db.close()
+      const dbService = require('../../src/main/worker/dbService/db.ts')
+
+      const result = await dbService.init(initOptions(paths))
+      dbService.close?.()
+
+      assert.notEqual(result.status, 'ready')
+      const reopened = openTracked(paths.databasePath, { readonly: true })
+      assert.equal(reopened.prepare('SELECT "value" FROM "user_data"').get().value, 'keep me')
+    })
   })
 
   it('passes the startup packaged binding into read-only backup verification', async() => {
@@ -1639,7 +1779,7 @@ describe('database startup orchestration', () => {
     })
   })
 
-  it('kills migration-after-invalid-backup by preserving the failed candidate and v2 source', async() => {
+  it('kills migration-after-invalid-backup by removing the failed candidate and preserving the v2 source', async() => {
     const paths = makePaths('lx-recovery-invalid-candidate-')
     createV2Database(paths.databasePath).close()
     const actualBackup = require('../../src/main/worker/dbService/databaseBackup.ts')
@@ -1657,8 +1797,8 @@ describe('database startup orchestration', () => {
     const result = await dbService.init(initOptions(paths))
 
     assert.equal(result.reason, 'backup_failed')
-    assert.equal(fs.existsSync(result.backupPath), true)
-    assert.equal(fs.lstatSync(result.backupPath, { bigint: true }).nlink, 1n)
+    assert.equal(result.backupPath, null)
+    assert.deepEqual(backupArtifactNames(paths.backupsRoot), [])
     const readonly = openTracked(paths.databasePath, { readonly: true, fileMustExist: true })
     assert.equal(readonly.prepare("SELECT field_value FROM db_info WHERE field_name = 'version'").get().field_value, '2')
     assert.equal(readonly.prepare("SELECT 1 FROM sqlite_master WHERE name = 'schema_migrations'").get(), undefined)

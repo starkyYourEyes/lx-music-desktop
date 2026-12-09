@@ -12,6 +12,7 @@ import {
 import { requestMsg } from '@renderer/utils/message'
 import { getApiById, supportQuality, isPersistentMusicUrlApi } from '@renderer/utils/musicSdk/api-source'
 import { getMusicUrlCacheKey } from '../utils'
+import { getKnownSourceCapabilities, rememberSourceCapabilities } from './knownCapabilities'
 
 export interface PlaybackSourceAdapter {
   retainSources: (apiIds: readonly string[], sessionId: string) => void
@@ -49,6 +50,9 @@ export interface PlaybackSourceAdapterDependencies {
   isCustomApi: (apiId: string) => boolean
   canCacheMusicUrl?: (apiId: string) => boolean
   ensureUserApi: (apiId: string) => Promise<LX.UserApi.UserApiEnsureResult>
+  /** Capabilities a custom source declared before; lets a session skip it without starting its runtime. */
+  getKnownCapabilities?: (apiId: string) => LX.Playback.SourceCapabilities | undefined
+  rememberCapabilities?: (apiId: string, capabilities: LX.Playback.SourceCapabilities) => void
   requestUserApi: (params: LX.UserApi.UserApiRequestParams) => Promise<LX.UserApi.UserApiRequestResult>
   cancelUserApi: (params: LX.UserApi.UserApiRequestCancelParams) => void
   acquireRuntime: (params: LX.UserApi.UserApiRuntimeLeaseParams) => void
@@ -282,6 +286,8 @@ export const createPlaybackSourceAdapter = (
           apiId,
         })
       }
+      const known = deps.getKnownCapabilities?.(apiId)
+      if (known) return known
       const result = await deps.ensureUserApi(apiId)
       if (!result.ok) {
         throw createPlaybackSourceError({
@@ -309,6 +315,7 @@ export const createPlaybackSourceAdapter = (
           apiId,
         })
       }
+      deps.rememberCapabilities?.(apiId, { sources })
       return { sources }
     },
     async authorizeMusicUrl(request) {
@@ -340,6 +347,8 @@ export const playbackSourceAdapter = createPlaybackSourceAdapter({
   isCustomApi: apiId => /^user_api/.test(apiId),
   canCacheMusicUrl: isPersistentMusicUrlApi,
   ensureUserApi,
+  getKnownCapabilities: getKnownSourceCapabilities,
+  rememberCapabilities: rememberSourceCapabilities,
   requestUserApi: sendUserApiRequest,
   cancelUserApi: userApiRequestCancel,
   acquireRuntime: acquireUserApiRuntime,

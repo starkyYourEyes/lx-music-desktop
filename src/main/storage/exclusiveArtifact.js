@@ -55,6 +55,13 @@ const validateArtifact = (artifact, metadata) => {
   }
 }
 
+// Unlinks the attempt only while the held descriptor proves the pathname still names the file this
+// reservation created; anything that replaced it is left alone.
+const removeOwnedAttempt = (artifact, metadata) => {
+  validateArtifact(artifact, metadata)
+  fs.unlinkSync(artifact.path)
+}
+
 const randomToken = randomBytes => {
   const token = (randomBytes ?? crypto.randomBytes)(16)
   if (!Buffer.isBuffer(token) || token.length != 16) throw artifactError('artifact_invalid')
@@ -180,6 +187,9 @@ const completeExclusiveArtifact = (reservation, source, options = {}) => {
     metadata.complete = true
     return guard
   } catch (error) {
+    if (options?.discardOnFailure === true) {
+      try { removeOwnedAttempt(reservation, metadata) } catch {}
+    }
     try { closeDescriptor(metadata) } catch {}
     throw verifiedFailure(error)
   } finally {
@@ -192,6 +202,19 @@ const completeExclusiveArtifact = (reservation, source, options = {}) => {
 const closeArtifactReservation = reservation => {
   const metadata = artifactMetadata(reservation)
   closeDescriptor(metadata)
+}
+
+// A closed reservation can no longer prove which file its pathname names, so it is left in place.
+const discardArtifactReservation = reservation => {
+  const metadata = artifactMetadata(reservation)
+  if (metadata.complete) throw artifactError('artifact_invalid')
+  if (metadata.closed) return false
+  try {
+    removeOwnedAttempt(reservation, metadata)
+  } finally {
+    closeDescriptor(metadata)
+  }
+  return true
 }
 
 const revalidateImmutableArtifact = guard => {
@@ -210,6 +233,7 @@ module.exports = {
   reserveExclusiveArtifact,
   completeExclusiveArtifact,
   closeArtifactReservation,
+  discardArtifactReservation,
   revalidateImmutableArtifact,
   closeArtifactGuard,
 }

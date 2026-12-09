@@ -50,9 +50,11 @@ const isContained = candidate => {
   return relative != '' && !relative.startsWith(`..${path.sep}`) && relative != '..' && !path.isAbsolute(relative)
 }
 
+// Same volume as the configured root (was a hard-coded 'D:\\', which only held on one Windows machine).
+const allowedVolume = path.parse(allowedRoot).root.toUpperCase()
 for (const name of ['TEMP', 'TMP', 'LX_PROFILE_ROOT', 'LX_DATA_ROOT', 'LX_DATABASE_ROOT']) {
   const value = process.env[name]
-  if (typeof value != 'string' || !path.isAbsolute(value) || path.parse(value).root.toUpperCase() != 'D:\\' || !isContained(path.resolve(value))) {
+  if (typeof value != 'string' || !path.isAbsolute(value) || path.parse(value).root.toUpperCase() != allowedVolume || !isContained(path.resolve(value))) {
     throw new Error('invalid_child_storage_root')
   }
 }

@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict')
+const { createHash } = require('node:crypto')
 const path = require('node:path')
 const test = require('node:test')
 const actualZlib = require('node:zlib')
@@ -6,6 +7,7 @@ const loadTsModule = require('../../scripts/test-utils/load-ts-module')
 const githubUserApi = require('../../src/common/utils/githubUserApi')
 
 const REPOSITORY = 'pdone/lx-music-source'
+const IKUN = 'Macrohard0001/lx-ikun-music-sources'
 const VERSION = 'main'
 const COMMIT_SHA = 'a'.repeat(40)
 
@@ -132,7 +134,7 @@ const createReplacementHarness = items => {
 
 test('mixed GitHub batch keeps valid scripts in order and reports every invalid path', async() => {
   const { utils } = createUtilsHarness()
-  const result = await utils.prepareApisFromGitHub([
+  const result = await utils.prepareApisFromGitHub(REPOSITORY, [
     githubItem('valid-a.js', validScript('A'), 'b'),
     githubItem('invalid-b.js', 'console.log("missing metadata")', 'c'),
     githubItem('valid-c.js', validScript('C'), 'd'),
@@ -154,12 +156,12 @@ test('mixed GitHub replacement commits valid scripts and returns skipped paths',
     githubItem('valid-c.js', validScript('C'), 'd'),
   ])
   try {
-    const result = await harness.module.replaceApisFromGitHub(harness.items)
+    const result = await harness.module.replaceApisFromGitHub(REPOSITORY, harness.items)
 
-    assert.deepEqual(result.apiList.map(api => api.name), ['A', 'C'])
+    assert.deepEqual(result.apiList.map(api => api.name), ['Old source', 'A', 'C'])
     assert.deepEqual(result.skipped, ['invalid-b/latest.js'])
     assert.equal(harness.commitCount, 1)
-    assert.deepEqual(harness.currentState.apiList.map(api => api.name), ['A', 'C'])
+    assert.deepEqual(harness.currentState.apiList.map(api => api.name), ['Old source', 'A', 'C'])
   } finally {
     harness.restore()
   }
@@ -172,7 +174,7 @@ test('all-invalid GitHub batch rejects before replacement commits', async() => {
   ])
   try {
     await assert.rejects(
-      () => harness.module.replaceApisFromGitHub(harness.items),
+      () => harness.module.replaceApisFromGitHub(REPOSITORY, harness.items),
       error => error.code == 'GITHUB_INVALID_SCRIPT' &&
         error.detail.includes('invalid-a/latest.js') &&
         error.detail.includes('invalid-b/latest.js'),
@@ -191,9 +193,50 @@ test('compression failure still aborts the whole batch', async() => {
   const { utils } = createUtilsHarness({ compressionError })
 
   await assert.rejects(
-    () => utils.prepareApisFromGitHub([
+    () => utils.prepareApisFromGitHub(REPOSITORY, [
       githubItem('valid.js', validScript('A')),
     ]),
     error => error === compressionError,
   )
+})
+
+const sha = value => createHash('sha256').update(value).digest('hex').substring(0, 16)
+test('pdone ids keep the existing formula', () => {
+  const { utils } = createUtilsHarness()
+  assert.deepEqual(utils.createGitHubUserApiIds('pdone/lx-music-source', 'main', ['fish/latest.js']),
+    ['user_api_github_' + sha('fish/latest.js')])
+})
+test('ikun ids ignore version and group folders', () => {
+  const { utils } = createUtilsHarness()
+  const [a] = utils.createGitHubUserApiIds(IKUN, 'V260817', ['V260817/推荐/a.js'])
+  const [b] = utils.createGitHubUserApiIds(IKUN, 'V260901', ['V260901/其他/a.js'])
+  assert.equal(a, b)
+  assert.equal(a, 'user_api_github_' + sha(IKUN + '\na.js'))
+})
+test('release ids ignore version and group folders like ikun', () => {
+  const { utils } = createUtilsHarness()
+  const GUOYUE = 'guoyue2010/lxmusic-'
+  const [a] = utils.createGitHubUserApiIds(GUOYUE, 'V261205', ['V261205/一般/a.js'])
+  const [b] = utils.createGitHubUserApiIds(GUOYUE, 'V261208', ['V261208/优质/a.js'])
+  assert.equal(a, b)
+  assert.equal(a, 'user_api_github_' + sha(GUOYUE + '\na.js'))
+})
+test('graded rank and grade prefixes stay out of ikun ids', () => {
+  const { utils } = createUtilsHarness()
+  const [a] = utils.createGitHubUserApiIds(IKUN, 'V261204', ['V261204/B级/045_[B]星海音乐源_v3.2.15.js'])
+  const [b] = utils.createGitHubUserApiIds(IKUN, 'V261220', ['V261220/A级/004_[A]星海音乐源_v3.2.15.js'])
+  assert.equal(a, b)
+  assert.equal(a, 'user_api_github_' + sha(IKUN + '\n星海音乐源_v3.2.15.js'))
+  // A name that only looks numbered keeps its prefix.
+  const [plain] = utils.createGitHubUserApiIds(IKUN, 'V261204', ['V261204/A级/2024_音源.js'])
+  assert.equal(plain, 'user_api_github_' + sha(IKUN + '\n2024_音源.js'))
+})
+test('ikun duplicate file names fall back to the relative path', () => {
+  const { utils } = createUtilsHarness()
+  const ids = utils.createGitHubUserApiIds(IKUN, 'V260506', ['V260506/甲/a.js', 'V260506/乙/a.js', 'V260506/乙/b.js'])
+  assert.deepEqual(ids, [
+    'user_api_github_' + sha(IKUN + '\n甲/a.js'),
+    'user_api_github_' + sha(IKUN + '\n乙/a.js'),
+    'user_api_github_' + sha(IKUN + '\nb.js'),
+  ])
 })

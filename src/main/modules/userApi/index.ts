@@ -1,5 +1,5 @@
 import { log } from '@common/utils'
-import { sendShowUpdateAlert, sendStatusChange } from '@main/modules/winMain'
+import { sendShowUpdateAlert, sendStatusChange, sendUserApiListChange } from '@main/modules/winMain'
 import {
   clearRuntimeSession,
   createRuntimeWindow,
@@ -23,6 +23,7 @@ import {
   getUserApiSyncData as handleGetUserApiSyncData,
   importApi as handleImportApi,
   notifyUserApiChanged,
+  mergeGitHubUserApiState,
   prepareApisFromGitHub,
   prepareUserApisFromSync,
   setAllowShowUpdateAlert as saveAllowShowUpdateAlert,
@@ -167,12 +168,14 @@ export interface GitHubUserApiReplacement {
 }
 
 export const replaceApisFromGitHub = async(
+  repository: string,
   items: LX.UserApi.GitHubImportItem[],
 ): Promise<GitHubUserApiReplacement> => {
   return runUserApiTask(async() => {
     const previousState = cloneUserApiState(getUserApiState())
     const previousIds = new Set(previousState.apiList.map(api => api.id))
-    const { state: nextState, skipped } = await prepareApisFromGitHub(items)
+    const { state: importedState, skipped } = await prepareApisFromGitHub(repository, items)
+    const nextState = mergeGitHubUserApiState(previousState, repository, importedState)
     const apiList = commitUserApiState(nextState)
     const failureApiList = cloneUserApiList(apiList)
     const removedIds = getRemovedUserApiIds(previousIds, apiList)
@@ -234,6 +237,8 @@ export const overwriteUserApisFromSync = async(data: LX.Sync.UserApi.Data): Prom
       throw err
     }
     removeUnavailablePlaybackSources(removedIds)
+    // The window did not ask for this change, so it would keep showing the old list.
+    sendUserApiListChange(failureApiList)
   })
 }
 

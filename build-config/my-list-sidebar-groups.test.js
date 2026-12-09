@@ -84,7 +84,7 @@ const loadSidebarRender = (overrides = {}) => {
     './components/ListSortModal.vue': {},
     './components/ListUpdateModal.vue': {},
     '@renderer/store/list/state': { allMusicList: new Map(), loveList: { id: 'love', name: 'Love' }, userLists: [], fetchingListStatus: {} },
-    '@renderer/store/list/action': { getListMusics: async() => [], removeUserList: async() => {} },
+    '@renderer/store/list/action': { getListMusics: async() => [], getListCovers: async() => ({}), removeUserList: async() => {} },
     '@renderer/store/setting': { appSetting: {} },
     '@renderer/store/platformPlaylists/action': { getPlatformPlaylistGroups: () => ({ value: [] }), retryPlatformUserPlaylistGroup: async() => {} },
     '@common/utils/vueTools': { computed: () => ({ value: {} }), onBeforeUnmount: () => {}, ref: value => ({ value }), watch: () => {} },
@@ -233,11 +233,10 @@ test('background playlists preload Favorites artwork without redirecting other p
     '@common/utils/vueRouter': { useRouter: () => ({ replace: async route => navigations.push(route) }) },
     '@renderer/store/list/state': { allMusicList, loveList: { id: 'love', name: 'Love' }, userLists, fetchingListStatus: {} },
     '@renderer/store/list/action': {
-      getListMusics: async id => {
-        loaded.push(id)
-        const musics = [{ meta: { picUrl: `https://example.com/${id}.jpg` } }]
-        allMusicList.set(id, musics)
-        return musics
+      getListMusics: async() => { throw new Error('sidebar covers must not load whole lists') },
+      getListCovers: async ids => {
+        loaded.push(...ids)
+        return Object.fromEntries(ids.map(id => [id, `https://example.com/${id}.jpg`]))
       },
       removeUserList: async() => {},
     },

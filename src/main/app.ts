@@ -127,8 +127,12 @@ export const applyElectronEnvParams = () => {
   if (global.envParams.cmdParams.dha) app.disableHardwareAcceleration()
   if (global.envParams.cmdParams.dhmkh) app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling')
 
-  // fix linux transparent fail. https://github.com/electron/electron/issues/25153#issuecomment-843688494
-  if (process.platform == 'linux') app.commandLine.appendSwitch('use-gl', 'desktop')
+  // Legacy workaround for black transparent windows on Linux
+  // (https://github.com/electron/electron/issues/25153#issuecomment-843688494).
+  // On current Electron the desktop GL backend fails to initialise, so the GPU
+  // process exits and every animation is rasterised/composited on the CPU.
+  // Transparency works with the default backend now, so this is opt-in only.
+  if (process.platform == 'linux' && global.envParams.cmdParams.ugd) app.commandLine.appendSwitch('use-gl', 'desktop')
 
   // https://github.com/electron/electron/issues/22691
   app.commandLine.appendSwitch('wm-window-animations-disabled')
@@ -231,7 +235,9 @@ export const listenerAppEvent = (startApp: () => void) => {
     global.envParams.workAreaSize = primaryDisplay.workAreaSize
     global.envParams.screenSize = primaryDisplay.size
   }
-  app.on('ready', () => {
+  // bootstrap.ts awaits storage migrations before loading this module, so 'ready' has usually
+  // fired already and app.on('ready') would never run: whenReady() also resolves after the fact.
+  void app.whenReady().then(() => {
     screen.on('display-metrics-changed', initScreenParams)
     initScreenParams()
   })

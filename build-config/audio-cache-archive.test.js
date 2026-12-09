@@ -143,6 +143,34 @@ describe('audio cache auto-archive to download directory (Mode C)', () => {
     assert.equal(recorded[0].metadata.quality, 'flac')
   })
 
+  for (const ext of ['m4a', 'ogg']) {
+    it(`archives a cached .${ext} file under its own extension, never as .mp3`, async() => {
+      const { createAudioCacheArchiver } = loadArchiveModule()
+      const copiedTo = []
+      const postProcessed = []
+      const recorded = []
+      const archiver = createAudioCacheArchiver({
+        isAutoArchiveEnabled: () => true,
+        getSavePath: () => '/downloads',
+        getFileNameFormat: () => '歌手 - 歌名',
+        getSkipExistFile: () => false,
+        getFileStats: async() => ({ size: 2048 }),
+        joinPath: (...p) => path.join(...p),
+        copyCompleteToDownload: async input => { copiedTo.push(input.targetPath); return true },
+        postProcessDownload: async item => { postProcessed.push(item.metadata.filePath) },
+        recordCompletedDownload: async item => { recorded.push(item) },
+        getCompletedStatusText: () => 'Completed',
+      })
+
+      const outcome = await archiver.archiveCompletedEntry({ ...sampleEvent, quality: '128k', ext })
+      assert.equal(outcome, 'copied')
+      const expectedPath = path.join('/downloads', `My Artist - My Song.${ext}`)
+      assert.deepEqual(copiedTo, [expectedPath])
+      assert.deepEqual(postProcessed, [expectedPath])
+      assert.equal(recorded[0].metadata.ext, ext)
+    })
+  }
+
   it('respects download.skipExistFile and skips overwriting existing files', async() => {
     const fixture = createTestStorageRoot('audio-archive-skip')
     cleanups.push(() => fixture.cleanup())

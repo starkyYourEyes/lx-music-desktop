@@ -1,23 +1,18 @@
 <template lang="pug">
 dt#local_music {{ $t('setting__local_music_webdav') }}
 SettingGroup(:title="$t('local_music__folders')" title-id="local_music_dirs")
-  .setting-block
-    .p
-      | {{ $t('local_music__scan_folders') }}
-      base-btn.btn.gap-left(min @click="handleAddLocalMusicDir") {{ $t('local_music__add_folder') }}
-    .p(v-if="!localMusicDirs.length")
-      span.auto-hidden {{ $t('local_music__no_folders') }}
-    .p(v-for="dir in localMusicDirs" :key="dir")
-      span.auto-hidden(:title="dir") {{ dir }}
-      base-btn.btn.gap-left(min @click="handleRemoveLocalMusicDir(dir)") {{ $t('local_music__remove_folder') }}
+  SettingRow(:label="$t('local_music__scan_folders')" :description="localMusicDirs.length ? undefined : $t('local_music__no_folders')")
+    template(#control)
+      base-btn(min @click="handleAddLocalMusicDir") {{ $t('local_music__add_folder') }}
+    template(v-if="localMusicDirs.length" #default)
+      div(v-for="dir in localMusicDirs" :key="dir" :class="$style.dirItem")
+        span.setting-path(:title="dir") {{ dir }}
+        base-btn(min @click="handleRemoveLocalMusicDir(dir)") {{ $t('local_music__remove_folder') }}
 SettingWebDAV
 SettingGroup(:title="$t('local_music__webdav_source')" title-id="local_music_webdav")
-  .setting-block
-    .p
-      | {{ $t('local_music__upload_dir') }}
-      input.input.gap-left(type="text" :value="appSetting['localMusic.webdavDir']" placeholder="local-music" @change="handleLocalMusicWebDAVDirChange")
-    .p
-      span.auto-hidden {{ $t('local_music__webdav_tip') }}
+  SettingRow(:label="$t('local_music__upload_dir')" :description="$t('local_music__webdav_tip')" label-for="setting_local_music_webdav_dir")
+    template(#control)
+      base-input(id="setting_local_music_webdav_dir" :class="$style.field" :model-value="appSetting['localMusic.webdavDir']" placeholder="local-music" @blur="handleLocalMusicWebDAVDirCommit" @submit="handleLocalMusicWebDAVDirCommit")
 </template>
 
 <script>
@@ -30,12 +25,14 @@ import { showSelectDialog } from '@renderer/utils/ipc'
 import { appSetting, updateSetting } from '@renderer/store/setting'
 import SettingWebDAV from './SettingWebDAV.vue'
 import SettingGroup from './common/SettingGroup.vue'
+import SettingRow from './common/SettingRow.vue'
 
 export default {
   name: 'SettingLocalMusic',
   components: {
     SettingWebDAV,
     SettingGroup,
+    SettingRow,
   },
   setup() {
     const localMusicDirs = computed(() => normalizeLocalMusicDirs(appSetting['localMusic.dirs']))
@@ -58,8 +55,11 @@ export default {
       })
     }
 
-    const handleLocalMusicWebDAVDirChange = (event) => {
-      updateSetting({ 'localMusic.webdavDir': normalizeLocalMusicWebDAVDir(event.target.value) })
+    // Blur also catches base-input's right-click paste, which fires no change event.
+    const handleLocalMusicWebDAVDirCommit = (eventOrValue) => {
+      const dir = normalizeLocalMusicWebDAVDir(typeof eventOrValue == 'string' ? eventOrValue : eventOrValue.target.value)
+      if (dir === appSetting['localMusic.webdavDir']) return
+      updateSetting({ 'localMusic.webdavDir': dir })
     }
 
     return {
@@ -67,8 +67,28 @@ export default {
       localMusicDirs,
       handleAddLocalMusicDir,
       handleRemoveLocalMusicDir,
-      handleLocalMusicWebDAVDirChange,
+      handleLocalMusicWebDAVDirCommit,
     }
   },
 }
 </script>
+
+<style lang="less" module>
+.field {
+  width: 320px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.dirItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+
+  > :first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+</style>

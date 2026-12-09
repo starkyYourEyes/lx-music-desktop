@@ -40,6 +40,7 @@ export function completeExclusiveArtifact(
   source: BoundedByteSource,
   options?: {
     chunkBytes?: number
+    discardOnFailure?: boolean
     verifyReadOnly?: (input: {
       path: string
       readDescriptor: number
@@ -50,5 +51,6 @@ export function completeExclusiveArtifact(
 ): ImmutableArtifactGuard
 
 export function closeArtifactReservation(reservation: ExclusiveArtifactReservation): void
+export function discardArtifactReservation(reservation: ExclusiveArtifactReservation): boolean
 export function revalidateImmutableArtifact(guard: ImmutableArtifactGuard): void
 export function closeArtifactGuard(guard: ImmutableArtifactGuard): void

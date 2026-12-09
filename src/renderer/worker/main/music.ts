@@ -75,6 +75,10 @@ const openOwnedChild = async(current: OwnedDirectory): Promise<Readonly<{
     const opened = await handle.stat({ bigint: true })
     if (!opened.isDirectory() || !sameIdentity(opened, current.childIdentity)) throw invalidRoot()
     await assertOwnedDirectory(current)
+    // Linux pins creation to the open directory through /proc/self/fd. Elsewhere creation goes by
+    // pathname inside the validated per-user child; the identity checks around the open still refuse
+    // to write into a swapped directory, so a race only an attacker running as this user could win
+    // leaves at most an empty file behind.
     const accessPath = process.platform == 'linux' ? `/proc/self/fd/${handle.fd}` : current.childPath
     return Object.freeze({ handle, accessPath })
   } catch (error) {
@@ -118,7 +122,6 @@ const createArtworkFile = async(data: Uint8Array): Promise<string> => {
   const contentHash = crypto.createHash('sha256').update(data).digest('hex')
   const expectedSize = BigInt(data.byteLength)
   try {
-    if (process.platform != 'linux') throw new Error('local_artwork_secure_creation_unavailable')
     for (let attempt = 0; attempt < 8; attempt++) {
       await assertOwnedDirectory(current)
       const outputName = attempt == 0

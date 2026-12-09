@@ -3,7 +3,7 @@
     <div :class="$style.header">
       <div :class="$style.heading">
         <h2>{{ webDAVList.name }}</h2>
-        <p>{{ list.length }} 首歌曲</p>
+        <p>{{ musicCount }} 首歌曲</p>
       </div>
       <button
         type="button"
@@ -28,14 +28,16 @@ import { fetchingListStatus, webDAVList } from '@renderer/store/list/state'
 import MusicList from '@renderer/views/List/MusicList/index.vue'
 
 const musicList = ref(null)
-const list = ref([])
+// Only the count is shown here; MusicList renders the songs, so no second copy of the list is kept.
+const musicCount = ref(0)
 
 const updateList = async() => {
-  list.value = [...await getListMusics(webDAVList.id)]
+  musicCount.value = (await getListMusics(webDAVList.id)).length
 }
 
+// The refresh announces the new list through myListUpdate, which updates the count.
 const handleRefresh = async() => {
-  list.value = [...await refreshWebDAVList()]
+  await refreshWebDAVList()
 }
 
 const handleShowMenu = () => {}

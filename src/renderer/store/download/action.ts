@@ -65,6 +65,8 @@ interface TaskRun {
   start: Promise<void>
   finishing?: Promise<void>
   refreshing: Set<Promise<void>>
+  /** The user started the task again while this cancelled run was still settling. */
+  restartRequested: boolean
 }
 const taskRuns = new Map<string, TaskRun>()
 const releaseTask = (run: TaskRun) => {
@@ -72,6 +74,10 @@ const releaseTask = (run: TaskRun) => {
   taskRuns.delete(run.info.id)
   runingTask.delete(run.info.id)
   run.release()
+  if (run.restartRequested && run.info.status == DOWNLOAD_STATUS.PAUSE && canStartDownload()) {
+    setStatus(run.info, DOWNLOAD_STATUS.WAITING)
+    void checkStartTask()
+  }
 }
 
 // const initDownloadList = (list: LX.Download.ListItem[]) => {
@@ -228,12 +234,17 @@ const saveMeta = async(downloadInfo: LX.Download.ListItem) => {
  */
 const downloadLyric = async(downloadInfo: LX.Download.ListItem) => {
   if (!appSetting['download.isDownloadLrc']) return
+  // Like saveMeta, a lyric that cannot be fetched (e.g. instrumental tracks without a timed lyric)
+  // only skips the .lrc file; write failures below still fail the task.
   await getLyricInfo({
     musicInfo: downloadInfo.metadata.musicInfo,
     isRefresh: false,
     allowToggleSource: appSetting['download.isUseOtherSource'],
+  }).catch(err => {
+    console.log(err)
+    return null
   }).then(async lrcs => {
-    if (lrcs.lyric) {
+    if (lrcs?.lyric) {
       lrcs.lyric = fixKgLyric(lrcs.lyric)
       const info = {
         filePath: downloadInfo.metadata.filePath.substring(0, downloadInfo.metadata.filePath.lastIndexOf('.')) + '.lrc',
@@ -428,6 +439,7 @@ const startTask = async(downloadInfo: LX.Download.ListItem) => {
     started: false,
     start: Promise.resolve(),
     refreshing: new Set(),
+    restartRequested: false,
   }
   setStatus(downloadInfo, DOWNLOAD_STATUS.RUN)
   runingTask.set(downloadInfo.id, downloadInfo)
@@ -443,7 +455,9 @@ const startTask = async(downloadInfo: LX.Download.ListItem) => {
 const getStartTask = (list: LX.Download.ListItem[]): LX.Download.ListItem | null => {
   let downloadCount = 0
   const waitList = list.filter(item => {
-    if (item.status == DOWNLOAD_STATUS.WAITING) return true
+    // A task whose cancelled run has not settled yet cannot be started (startTask returns early),
+    // so picking it would make checkStartTask loop on it without ever yielding.
+    if (item.status == DOWNLOAD_STATUS.WAITING) return !taskRuns.has(item.id)
     if (item.status == DOWNLOAD_STATUS.RUN) ++downloadCount
     return false
   })
@@ -516,9 +530,16 @@ export const startDownloadTasks = async(list: LX.Download.ListItem[]) => {
   for (const downloadInfo of list) {
     switch (downloadInfo.status) {
       case DOWNLOAD_STATUS.PAUSE:
-      case DOWNLOAD_STATUS.ERROR:
-        if (runingTask.size < appSetting['download.maxDownloadNum']) await startTask(downloadInfo)
+      case DOWNLOAD_STATUS.ERROR: {
+        const settlingRun = taskRuns.get(downloadInfo.id)
+        if (settlingRun) {
+          // startTask cannot begin until the cancelled run is released; releaseTask queues it then.
+          settlingRun.restartRequested = true
+          setStatus(downloadInfo, DOWNLOAD_STATUS.WAITING)
+        } else if (runingTask.size < appSetting['download.maxDownloadNum']) await startTask(downloadInfo)
         else setStatus(downloadInfo, DOWNLOAD_STATUS.WAITING)
+        break
+      }
       default:
         break
     }
@@ -535,6 +556,7 @@ export const pauseDownloadTasks = async(list: LX.Download.ListItem[], remove = f
   for (const downloadInfo of list) {
     const run = taskRuns.get(downloadInfo.id)
     if (run) {
+      run.restartRequested = false
       if (run.finishing) {
         pauses.push(run.finishing)
         continue
@@ -585,6 +607,7 @@ registerDownloadController({
       if (task.status == DOWNLOAD_STATUS.WAITING) setStatus(task, DOWNLOAD_STATUS.PAUSE)
     }
     for (const run of taskRuns.values()) {
+      run.restartRequested = false
       // A pending URL is not permission to start a new transfer after this transition.
       if (!run.started) {
         run.cancelled = true

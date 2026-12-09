@@ -2,28 +2,40 @@
 material-modal(:show="modelValue" :bg-close="!githubAction" :close-btn="!githubAction" teleport="#view" @close="handleClose")
   main.scroll(:class="$style.main")
     h2 {{ $t('user_api__title') }}
-    div.scroll(v-if="apiList.length" :class="$style.content")
-      section(v-for="group in apiGroups" :key="group.key" :class="$style.group")
-        button(type="button" :class="$style.groupHeader" :aria-expanded="!collapsedGroups.has(group.key)" @click="toggleGroup(group.key)")
-          span(:class="$style.groupName") {{ group.name || $t('user_api__github_local_group') }}
-          span(:class="$style.groupCount") {{ group.apis.length }}
-          svg(:class="[$style.groupIcon, { [$style.collapsed]: collapsedGroups.has(group.key) }]" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024")
-            use(xlink:href="#icon-down")
-        ul(v-show="!collapsedGroups.has(group.key)")
-          li(v-for="api in group.apis" :key="api.id" :class="[$style.listItem, {[$style.active]: appSetting['common.apiSource'] == api.id}]")
-            div(:class="$style.listLeft")
-              h3
-                | {{ api.name }}
-                span(v-if="api.version") {{ /^\d/.test(api.version) ? `v${api.version}` : api.version }}
-                span(v-if="api.author") {{ api.author }}
-              p {{ api.description }}
-              div
-                base-checkbox(:id="`user_api_${api.id}`" v-model="api.allowShowUpdateAlert" :class="$style.checkbox" :disabled="!!githubAction" :label="$t('user_api__allow_show_update_alert')" @change="handleChangeAllowUpdateAlert(api, $event)")
-            base-btn(:class="$style.listBtn" outline :disabled="!!githubAction" :aria-label="$t('user_api__btn_remove')" @click.stop="handleRemove(api)")
-              svg(v-once version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 212.982 212.982" space="preserve")
-                use(xlink:href="#icon-delete")
-    div(v-else :class="$style.content")
-      div(:class="$style.noitem") {{ $t('user_api__noitem') }}
+    div.scroll(:class="$style.content")
+      section(v-for="section in apiSections" :key="section.key" :class="$style.section")
+        div(:class="$style.sectionHeader")
+          button(type="button" :class="$style.sectionToggle" :aria-expanded="!collapsedGroups.has(section.key)" @click="toggleGroup(section.key)")
+            span(:class="$style.groupName")
+              | {{ section.repo ? section.repo.label : $t('user_api__github_local_group') }}
+              span(v-if="section.version" :class="$style.sectionVersion") {{ section.version }}
+            span(:class="$style.groupCount") {{ section.apis.length }}
+            svg(:class="[$style.groupIcon, { [$style.collapsed]: collapsedGroups.has(section.key) }]" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024")
+              use(xlink:href="#icon-down")
+          div(v-if="section.repo" :class="$style.sectionActions")
+            base-btn(:class="$style.sectionBtn" outline :disabled="!!githubAction" @click="handleGitHubTest(section.repo.repository)") {{ $t(githubAction == 'test:' + section.repo.repository ? 'user_api__github_testing' : 'user_api__github_repo_test') }}
+            base-btn(:class="$style.sectionBtn" outline :disabled="!!githubAction" @click="handleGitHubImport(section.repo.repository)") {{ $t(githubAction == 'import:' + section.repo.repository ? 'user_api__github_importing' : 'user_api__github_repo_update') }}
+        div(v-show="!collapsedGroups.has(section.key)" :class="$style.sectionBody")
+          p(v-if="section.repo && !section.apis.length" :class="$style.sectionEmpty") {{ $t('user_api__github_repo_empty') }}
+          section(v-for="group in section.groups" :key="group.key" :class="$style.group")
+            button(v-if="section.repo" type="button" :class="$style.groupHeader" :aria-expanded="!collapsedGroups.has(group.key)" @click="toggleGroup(group.key)")
+              span(:class="$style.groupName") {{ group.name }}
+              span(:class="$style.groupCount") {{ group.apis.length }}
+              svg(:class="[$style.groupIcon, { [$style.collapsed]: collapsedGroups.has(group.key) }]" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024")
+                use(xlink:href="#icon-down")
+            ul(v-show="!section.repo || !collapsedGroups.has(group.key)")
+              li(v-for="api in group.apis" :key="api.id" :class="[$style.listItem, {[$style.active]: appSetting['common.apiSource'] == api.id}]")
+                div(:class="$style.listLeft")
+                  h3
+                    | {{ formatUserApiName(api.name) }}
+                    span(v-if="api.version") {{ /^\d/.test(api.version) ? `v${api.version}` : api.version }}
+                    span(v-if="api.author") {{ api.author }}
+                  p {{ api.description }}
+                  div
+                    base-checkbox(:id="`user_api_${api.id}`" v-model="api.allowShowUpdateAlert" :class="$style.checkbox" :disabled="!!githubAction" :label="$t('user_api__allow_show_update_alert')" @change="handleChangeAllowUpdateAlert(api, $event)")
+                base-btn(:class="$style.listBtn" outline :disabled="!!githubAction" :aria-label="$t('user_api__btn_remove')" @click.stop="handleRemove(api)")
+                  svg(v-once version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 212.982 212.982" space="preserve")
+                    use(xlink:href="#icon-delete")
     div(:class="$style.note")
       p(:class="[$style.ruleLink]")
         | {{ $t('user_api__readme') }}
@@ -31,8 +43,6 @@ material-modal(:show="modelValue" :bg-close="!githubAction" :close-btn="!githubA
       p {{ $t('user_api__note') }}
     div(v-if="githubStatus" :class="$style.githubStatus" role="status" aria-live="polite") {{ githubStatus }}
     div(:class="$style.footer")
-      base-btn(:class="$style.footerBtn" :disabled="!!githubAction" @click="handleGitHubTest") {{ $t(githubAction == 'test' ? 'user_api__github_testing' : 'user_api__github_test') }}
-      base-btn(:class="$style.footerBtn" :disabled="!!githubAction" @click="handleGitHubImport") {{ $t(githubAction == 'import' ? 'user_api__github_importing' : 'user_api__github_import') }}
       base-btn(:class="$style.footerBtn" :disabled="!!githubAction" @click="isShowOnlineImportModal = true") {{ $t('user_api__btn_import_online') }}
       base-btn(:class="$style.footerBtn" :disabled="!!githubAction" @click="handleImport") {{ $t('user_api__btn_import') }}
       //- base-btn(:class="$style.footerBtn" @click="handleExport") {{ $t('user_api__btn_export') }}
@@ -41,6 +51,7 @@ material-modal(:show="modelValue" :bg-close="!githubAction" :close-btn="!githubA
 
 <script>
 import { importUserApi, removeUserApi, replaceUserApisFromGitHub, showSelectDialog, setAllowShowUserApiUpdateAlert } from '@renderer/utils/ipc'
+import { GITHUB_USER_API_REPOS, formatUserApiName, getGitHubUserApiRepo } from '@common/utils/githubUserApi'
 import { getGitHubUserApiSnapshot, downloadGitHubUserApiSnapshot } from '@renderer/utils/githubUserApi'
 import { readFile } from '@common/utils/nodejs'
 import { openUrl } from '@common/utils/electron'
@@ -87,15 +98,32 @@ export default {
     }
   },
   computed: {
-    apiGroups() {
-      const groups = new Map()
+    apiSections() {
+      const sections = GITHUB_USER_API_REPOS.map(repo => ({
+        key: 'repo:' + repo.repository,
+        repo,
+        version: '',
+        apis: [],
+        groups: new Map(),
+      }))
+      const byRepository = new Map(sections.map(section => [section.repo.repository, section]))
+      const localApis = []
+      const local = { key: 'local:', repo: null, version: '', apis: localApis, groups: [{ key: 'local:', name: '', apis: localApis }] }
       for (const api of this.apiList) {
-        const name = api.remote?.group ?? ''
-        const key = name ? 'remote:' + name : 'local:'
-        if (!groups.has(key)) groups.set(key, { key, name, apis: [] })
-        groups.get(key).apis.push(api)
+        const section = byRepository.get(api.remote?.repository)
+        if (!section) {
+          local.apis.push(api)
+          continue
+        }
+        section.apis.push(api)
+        if (!section.version && section.repo.layout != 'latest' && api.remote.version) section.version = api.remote.version
+        const name = api.remote.group ?? ''
+        const key = 'group:' + section.repo.repository + ':' + name
+        if (!section.groups.has(key)) section.groups.set(key, { key, name, apis: [] })
+        section.groups.get(key).apis.push(api)
       }
-      return [...groups.values()]
+      for (const section of sections) section.groups = [...section.groups.values()]
+      return local.apis.length ? [...sections, local] : sections
     },
   },
   watch: {
@@ -110,6 +138,7 @@ export default {
     this.githubViewGeneration++
   },
   methods: {
+    formatUserApiName,
     async importUserApi(script) {
       return importUserApi(script).then(({ apiList }) => {
         userApi.list = apiList
@@ -155,42 +184,50 @@ export default {
     isGitHubViewCurrent(viewGeneration) {
       return this.modelValue && this.githubViewGeneration == viewGeneration
     },
-    async handleGitHubTest() {
+    formatRepoStatus(repo, message) {
+      return this.$t('user_api__github_repo_status', { repo: repo.label, message })
+    },
+    async handleGitHubTest(repository) {
       if (this.githubAction) return
-      const action = 'test'
+      const repo = getGitHubUserApiRepo(repository)
+      if (!repo) return
+      const action = 'test:' + repository
       this.githubAction = action
       const viewGeneration = this.githubViewGeneration
-      this.githubStatus = this.$t('user_api__github_testing')
+      this.githubStatus = this.formatRepoStatus(repo, this.$t('user_api__github_testing'))
       try {
-        const snapshot = await getGitHubUserApiSnapshot()
+        const snapshot = await getGitHubUserApiSnapshot(repository)
         if (!this.isGitHubViewCurrent(viewGeneration)) return
-        this.githubStatus = this.$t('user_api__github_test_success', {
+        this.githubStatus = this.formatRepoStatus(repo, this.$t('user_api__github_test_success', {
           version: snapshot.version,
           count: snapshot.files.length,
           commit: snapshot.commitSha.substring(0, 7),
-        })
+        }))
       } catch (err) {
         if (!this.isGitHubViewCurrent(viewGeneration)) return
         const message = this.formatGitHubError(err)
-        this.githubStatus = message
+        this.githubStatus = this.formatRepoStatus(repo, message)
         void dialog(message)
       } finally {
         if (this.githubAction == action) this.githubAction = ''
       }
     },
-    async handleGitHubImport() {
+    async handleGitHubImport(repository) {
       if (this.githubAction) return
-      const action = 'import'
+      const repo = getGitHubUserApiRepo(repository)
+      if (!repo) return
+      const action = 'import:' + repository
       this.githubAction = action
       const viewGeneration = this.githubViewGeneration
       const oldCustomIds = new Set(this.apiList.map(api => api.id))
-      this.githubStatus = this.$t('user_api__github_importing')
+      this.githubStatus = this.formatRepoStatus(repo, this.$t('user_api__github_importing'))
       try {
-        const snapshot = await getGitHubUserApiSnapshot()
+        const snapshot = await getGitHubUserApiSnapshot(repository)
         if (!this.isGitHubViewCurrent(viewGeneration)) return
         const confirmed = await this.$dialog.confirm({
           message: this.$t('user_api__github_import_confirm', {
-            localCount: this.apiList.length,
+            repo: repo.label,
+            localCount: this.apiList.filter(api => api.remote?.repository == repository).length,
             version: snapshot.version,
             remoteCount: snapshot.files.length,
           }),
@@ -205,13 +242,13 @@ export default {
 
         const items = await downloadGitHubUserApiSnapshot(snapshot)
         if (!this.isGitHubViewCurrent(viewGeneration)) return
-        const { apiList, skipped } = await replaceUserApisFromGitHub(items)
+        const { apiList, skipped } = await replaceUserApisFromGitHub(repository, items)
         this.reconcileApiList(apiList, oldCustomIds)
         if (!this.isGitHubViewCurrent(viewGeneration)) return
-        this.githubStatus = this.$t('user_api__github_import_success', {
+        this.githubStatus = this.formatRepoStatus(repo, this.$t('user_api__github_import_success', {
           version: snapshot.version,
-          count: apiList.length,
-        })
+          count: apiList.filter(api => api.remote?.repository == repository).length,
+        }))
         if (skipped.length) {
           void dialog(this.$t('user_api__github_skipped_invalid_scripts', {
             count: skipped.length,
@@ -224,7 +261,7 @@ export default {
         }
         if (!this.isGitHubViewCurrent(viewGeneration)) return
         const message = this.formatGitHubError(err)
-        this.githubStatus = message
+        this.githubStatus = this.formatRepoStatus(repo, message)
         void dialog(message)
       } finally {
         if (this.githubAction == action) this.githubAction = ''
@@ -312,6 +349,77 @@ export default {
   margin-top: 15px;
   padding: 0 7px;
 }
+.section {
+  + .section {
+    margin-top: 8px;
+  }
+}
+.sectionHeader {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  border-radius: @radius-border;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  color: var(--color-font);
+  font-size: 14px;
+  transition: background-color 0.2s ease;
+  &:hover,
+  &:focus-within {
+    background-color: var(--color-primary-background-hover);
+  }
+}
+.sectionToggle {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 4px 10px;
+  border: 0;
+  background-color: transparent;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+  font-size: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  > svg {
+    margin-left: auto;
+  }
+}
+.sectionVersion {
+  margin-left: 6px;
+  color: var(--color-font-label);
+  font-size: 12px;
+}
+.sectionActions {
+  grid-column: 2;
+  grid-row: 1;
+  z-index: 1;
+  margin-right: 38px;
+  display: flex;
+  gap: 6px;
+}
+.sectionBtn {
+  min-width: 0;
+  min-height: 26px;
+  padding: 0 10px !important;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.sectionBody {
+  padding-left: 8px;
+}
+.sectionEmpty {
+  padding: 8px 10px;
+  color: var(--color-font-label);
+  font-size: 13px;
+}
 .group {
   + .group {
     margin-top: 8px;
@@ -389,14 +497,6 @@ export default {
     color: var(--color-font-label);
     word-break: break-all;
   }
-}
-.noitem {
-  height: 100px;
-  font-size: 18px;
-  color: var(--color-font-label);
-  display: flex;
-  justify-content: center;
-  align-items: center;
 }
 .listLeft {
   flex: auto;

@@ -96,14 +96,26 @@ export default {
     const t = useI18n()
     const playQualityList = [...TRY_QUALITYS_LIST, '128k'].reverse()
     const audioCacheSizeList = [
-      { value: 512, label: '512 MB' },
       { value: 1024, label: '1 GB' },
       { value: 2048, label: '2 GB' },
       { value: 5120, label: '5 GB' },
       { value: 10240, label: '10 GB' },
+      { value: 20480, label: '20 GB' },
+      { value: 51200, label: '50 GB' },
     ]
     const playQualityOptions = playQualityList.map(item => ({ value: item, label: item, id: `setting_play_quality_${item}` }))
-    const audioCacheSizeOptions = audioCacheSizeList.map(item => ({ value: item.value, label: item.label, id: `setting_play_audio_cache_size_${item.value}` }))
+    const toAudioCacheSizeOption = item => ({ value: item.value, label: item.label, id: `setting_play_audio_cache_size_${item.value}` })
+    // A saved size that is no longer offered (such as the old 512 MB) keeps its own entry, so the
+    // select shows the size the cache really prunes at instead of silently showing another one.
+    const audioCacheSizeOptions = computed(() => {
+      const current = appSetting['player.audioCache.maxSizeMb']
+      const list = [...audioCacheSizeList]
+      if (Number.isFinite(current) && current > 0 && !list.some(item => item.value == current)) {
+        list.push({ value: current, label: current % 1024 == 0 ? `${current / 1024} GB` : `${current} MB` })
+        list.sort((a, b) => a.value - b.value)
+      }
+      return list.map(toAudioCacheSizeOption)
+    })
     const defaultAudioCacheDir = ref('')
     const refreshAudioCacheDir = () => {
       void getAudioCacheStats().then(stats => {

@@ -1,9 +1,9 @@
 import { onBeforeUnmount, watch } from '@common/utils/vueTools'
 import { useI18n } from '@renderer/plugins/i18n'
-import { getUserApiList, onShowUserApiUpdateAlert, onUserApiStatus } from '@renderer/utils/ipc'
+import { getUserApiList, onShowUserApiUpdateAlert, onUserApiListChange, onUserApiStatus } from '@renderer/utils/ipc'
 import { openUrl } from '@common/utils/electron'
 import { qualityList, userApi } from '@renderer/store'
-import { appSetting, updateSetting } from '@renderer/store/setting'
+import { appSetting, setApiSource, updateSetting } from '@renderer/store/setting'
 import { dialog } from '@renderer/plugins/Dialog'
 import { setUserApi } from '@renderer/core/apiSource'
 import apiSourceInfo from '@renderer/utils/musicSdk/api-source-info'
@@ -13,6 +13,7 @@ import {
   requestPrimarySourceAction,
 } from '@renderer/core/music/primarySource'
 import { deriveQualityListFromCapabilities } from '@renderer/core/music/playback/sourceSelectors'
+import { forgetSourceCapabilities, rememberSourceCapabilities } from '@renderer/core/music/playback/knownCapabilities'
 
 const compatibilitySources: Array<LX.OnlineSource | 'local'> = [
   'kw', 'kg', 'tx', 'wy', 'mg', 'local',
@@ -83,6 +84,7 @@ export default () => {
       for (const [apiId, signature] of before) {
         if (after.get(apiId) == signature) continue
         primarySourceCapabilityController.invalidate(apiId)
+        forgetSourceCapabilities(apiId)
         Reflect.deleteProperty(userApi.runtimeStates, apiId)
         Reflect.deleteProperty(userApi.capabilities, apiId)
       }
@@ -93,6 +95,8 @@ export default () => {
     userApi.runtimeStates[runtime.apiId] = runtime
     if (runtime.status && runtime.apiInfo?.sources) {
       userApi.capabilities[runtime.apiId] = { sources: runtime.apiInfo.sources }
+      // Survives idle release of the runtime (status false below); dropped when the script changes.
+      rememberSourceCapabilities(runtime.apiId, { sources: runtime.apiInfo.sources })
     } else if (!runtime.status) {
       primarySourceCapabilityController.invalidate(runtime.apiId)
       Reflect.deleteProperty(userApi.capabilities, runtime.apiId)
@@ -110,6 +114,15 @@ export default () => {
         confirmButtonText: t('ok'),
       })
     }
+  })
+
+  const rUserApiListChange = onUserApiListChange(({ params: list }) => {
+    userApi.list = list
+    const primaryId = appSetting['common.apiSource']
+    const builtinIds = apiSourceInfo.filter(source => !source.disabled).map(source => source.id)
+    if (builtinIds.includes(primaryId) || list.some(api => api.id == primaryId)) return
+    // Same choice as removing the primary source by hand in the source manager.
+    setApiSource(builtinIds[0] ?? list[0]?.id ?? '')
   })
 
   const rUserApiShowUpdateAlert = onShowUserApiUpdateAlert(({ params: { name, log, updateUrl } }) => {
@@ -137,6 +150,7 @@ export default () => {
     stopRegistryReconcile()
     stopRuntimeInvalidation()
     rUserApiStatus()
+    rUserApiListChange()
     rUserApiShowUpdateAlert()
   })
 

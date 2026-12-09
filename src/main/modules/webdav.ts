@@ -2,7 +2,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Readable } from 'node:stream'
+import { Readable } from 'node:stream'
 import { request } from 'undici'
 import { detect } from 'jschardet'
 import iconv from 'iconv-lite'
@@ -19,6 +19,7 @@ import {
 } from '@common/utils/localMusicSettings'
 import {
   createWebDAVFileUrl,
+  getRelativeWebDAVPath,
   normalizeWebDAVRootUrl,
   resolveWebDAVHref,
 } from '@common/utils/webdavUrl'
@@ -29,6 +30,11 @@ const AUDIO_EXTS = new Set(['mp3', 'flac', 'ogg', 'oga', 'wav', 'm4a'])
 const LYRIC_EXTS = new Set(['lrc'])
 const KRC_EXTS = new Set(['krc'])
 const PIC_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp'])
+// The library scan reads tags from the start of each file. Uncapped, music-metadata reads a stream to its
+// end for some durations, ID3v1 trailers and MP4/WAV media data, which downloads the whole library.
+const SCAN_READ_LIMIT = 2 * 1024 * 1024
+// Covers live in the leading tags too, but a single embedded picture can be several megabytes.
+const COVER_READ_LIMIT = 16 * 1024 * 1024
 
 interface WebDAVEntry {
   url: string
@@ -269,6 +275,56 @@ const getEmbeddedLyric = (metadata: IAudioMetadata) => {
   return null
 }
 
+/**
+ * Drops a response body that may not have been read to its end. undici emits an abort error when such a body
+ * is destroyed, and whether its own listener is in place by then depends on timing. Stopping early is intended
+ * here, so that error must not surface as an uncaught exception.
+ */
+const discardBody = (body: { on: (event: 'error', listener: () => void) => unknown, destroy: () => unknown }) => {
+  body.on('error', () => {})
+  body.destroy()
+}
+
+async function * takeBytes(source: AsyncIterable<Buffer>, limit: number, onLimit: () => void) {
+  let remaining = limit
+  for await (const chunk of source) {
+    if (chunk.length >= remaining) {
+      yield chunk.subarray(0, remaining)
+      onLimit()
+      return
+    }
+    remaining -= chunk.length
+    yield chunk
+  }
+}
+
+/** Parses the tags at the start of an audio stream, reading at most `limit` bytes of it. */
+const parseLeadingMetadata = async(
+  body: Readable,
+  limit: number,
+  fileInfo: { mimeType?: string, path: string, size?: number },
+): Promise<IAudioMetadata> => {
+  // Servers may ignore Range, so the limit is also enforced on the body.
+  let limitReached = false
+  let partialMetadata: IAudioMetadata | null = null
+  const limitedBody = Readable.from(takeBytes(body, limit, () => { limitReached = true }), { objectMode: false })
+  try {
+    const { parseStream } = await import('music-metadata')
+    return await parseStream(limitedBody, fileInfo, {
+      // Durations that only the end of the file holds (Ogg, VBR MP3 without a header) stay unknown.
+      duration: false,
+      skipPostHeaders: true,
+      observer: update => { partialMetadata = update.metadata },
+    }).catch((err: unknown) => {
+      // MP4 parsing fails once the limit cuts through its media data; keep the tags read before that.
+      if (limitReached && partialMetadata) return partialMetadata
+      throw err
+    })
+  } finally {
+    limitedBody.destroy()
+  }
+}
+
 const parseWebDAVMusicMeta = async(entry: WebDAVEntry, config: LX.Music.WebDAVConfig): Promise<ParsedWebDAVMusicMeta | null> => {
   let body: Readable | null = null
   try {
@@ -276,18 +332,16 @@ const parseWebDAVMusicMeta = async(entry: WebDAVEntry, config: LX.Music.WebDAVCo
       method: 'GET',
       headers: {
         Authorization: getAuthHeader(config),
+        Range: `bytes=0-${SCAN_READ_LIMIT - 1}`,
       },
     })
     body = resp.body as unknown as Readable
     if (resp.statusCode < 200 || resp.statusCode >= 300) return null
 
-    const { parseStream } = await import('music-metadata')
-    const metadata = await parseStream(body, {
+    const metadata = await parseLeadingMetadata(body, SCAN_READ_LIMIT, {
       mimeType: resp.headers['content-type']?.toString(),
       path: entry.path,
       size: entry.size,
-    }, {
-      duration: true,
     })
 
     return {
@@ -305,7 +359,7 @@ const parseWebDAVMusicMeta = async(entry: WebDAVEntry, config: LX.Music.WebDAVCo
     console.warn('[webdav] metadata request failed')
     return null
   } finally {
-    body?.destroy()
+    if (body) discardBody(body)
   }
 }
 
@@ -363,8 +417,10 @@ const scanMusics = async(rootUrl: string, config: LX.Music.WebDAVConfig) => {
 
   while (queue.length) {
     const currentUrl = queue.shift()!
-    if (visited.has(currentUrl)) continue
-    visited.add(currentUrl)
+    // A server can percent-encode the same folder differently in its own listing, so compare decoded paths.
+    const dirKey = getRelativeWebDAVPath(rootUrl, currentUrl) ?? currentUrl
+    if (visited.has(dirKey)) continue
+    visited.add(dirKey)
     const xml = await propfind(currentUrl, config)
     const entries = parsePropfindResponse(xml, rootUrl, currentUrl)
     for (const entry of entries) {
@@ -510,12 +566,17 @@ const createUploadedWebDAVMusicInfo = (
   }
 }
 
-const requestWebDAVFile = async(musicInfo: LX.Music.MusicInfoWebDAV, filePath: string) => {
+const requestWebDAVFile = async(
+  musicInfo: LX.Music.MusicInfoWebDAV,
+  filePath: string,
+  headers: Record<string, string> = {},
+) => {
   const config = getConfiguredWebDAV()
   assertConfig(config)
   const resp = await request(getWebDAVFileUrl(musicInfo, filePath, config), {
     method: 'GET',
     headers: {
+      ...headers,
       Authorization: getAuthHeader(config),
     },
   })
@@ -577,7 +638,7 @@ const streamWebDAVMusic = async(req: IncomingMessage, res: ServerResponse, token
     if (val != null) responseHeaders[key] = Array.isArray(val) ? val.join(', ') : val.toString()
   }
   res.writeHead(upstream.statusCode, responseHeaders)
-  res.once('close', () => upstream.body.destroy())
+  res.once('close', () => { discardBody(upstream.body) })
   upstream.body.pipe(res)
 }
 
@@ -630,8 +691,21 @@ const ensureServer = async() => {
   return serverStartPromise
 }
 
+// The settings page clears its credential fields once they are saved and never receives the
+// saved password, so a test request with both fields empty means "test the saved credential".
+// That credential is only ever paired with the saved address.
+const resolveWebDAVTestInput = async(input: unknown): Promise<unknown> => {
+  if (!isPlainExactRecord(input, ['url', 'username', 'password']) || input.username !== '' || input.password !== '') return input
+  if (input.url !== global.lx.appSetting['webdav.url']) return input
+  const vault = getCredentialVault()
+  await waitForWebDAVCredentialMutations(vault)
+  const credential = vault.read<WebDAVCredentialPayloadV1>(webDAVCredentialRef)
+  if (credential.status != 'available' && credential.status != 'memory-only') throw new Error('WebDAV config is incomplete')
+  return { url: input.url, username: credential.value.username, password: credential.value.password }
+}
+
 export const testWebDAV = async(input: LX.Music.WebDAVConfig) => {
-  const config = assertWebDAVTestConfig(input)
+  const config = assertWebDAVTestConfig(await resolveWebDAVTestInput(input))
   assertConfig(config)
   await propfind(config.url, config)
   return true
@@ -674,10 +748,10 @@ export const getWebDAVMusicUrl = async(musicInfo: LX.Music.MusicInfoWebDAV) => {
 
 export const getWebDAVMusicPic = async(musicInfo: LX.Music.MusicInfoWebDAV) => {
   if (musicInfo.meta.hasEmbeddedPic == true || musicInfo.meta.picUrl?.endsWith('#embedded-cover') == true) {
-    const resp = await requestWebDAVFile(musicInfo, musicInfo.meta.path)
+    const resp = await requestWebDAVFile(musicInfo, musicInfo.meta.path, { Range: `bytes=0-${COVER_READ_LIMIT - 1}` })
     try {
-      const { parseStream, selectCover } = await import('music-metadata')
-      const metadata = await parseStream(resp.body as unknown as Readable, {
+      const { selectCover } = await import('music-metadata')
+      const metadata = await parseLeadingMetadata(resp.body as unknown as Readable, COVER_READ_LIMIT, {
         mimeType: resp.headers['content-type']?.toString(),
         path: musicInfo.meta.path,
         size: musicInfo.meta.size,
@@ -685,7 +759,7 @@ export const getWebDAVMusicPic = async(musicInfo: LX.Music.MusicInfoWebDAV) => {
       const picture = selectCover(metadata.common.picture)
       if (picture) return `data:${picture.format};base64,${Buffer.from(picture.data).toString('base64')}`
     } finally {
-      resp.body.destroy()
+      discardBody(resp.body)
     }
   }
   if (!musicInfo.meta.picPath) return ''

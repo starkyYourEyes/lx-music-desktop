@@ -23,6 +23,12 @@ declare namespace LX {
     dhmkh?: boolean
 
     /**
+     * （仅 Linux）强制使用 desktop GL 后端，旧版透明窗口变黑的兼容方案。
+     * 新版 Electron 下会导致 GPU 加速失效、CPU 占用升高，仅在透明窗口异常时使用
+     */
+    ugd?: boolean
+
+    /**
      * 设置代理服务器，代理应用的所有流量，例：-proxy-server="127.0.0.1:1081"（不支持设置账号密码，v1.17.0起新增）。注：应用内“设置-网络-代理设置”仅代理接口请求的流量，优先级更高
      */
     'proxy-server'?: string

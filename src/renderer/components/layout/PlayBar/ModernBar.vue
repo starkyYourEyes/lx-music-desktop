@@ -21,12 +21,12 @@
           <span v-if="currentPlaybackQuality" class="badge badge-theme-primary" :class="$style.quality">
             {{ currentPlaybackQuality }}
           </span>
+          <control-btns :class="$style.favoriteControls" show-favorite :show-add-to="false" :show-lyric="false" :show-volume="false" :show-play-mode="false" compact />
         </div>
         <div :class="$style.singer" :title="playbackNotice || status || musicInfo.singer" aria-live="polite" :aria-label="playbackNotice || status || (musicInfo.singer + $t('copy_tip'))" @click="!playbackNotice && !status && handleCopy(musicInfo.singer)">
           {{ playbackNotice || status || musicInfo.singer }}
         </div>
       </div>
-      <control-btns show-favorite :show-add-to="false" :show-lyric="false" :show-volume="false" :show-play-mode="false" compact />
     </div>
 
     <div :class="$style.centerSection">
@@ -79,11 +79,11 @@
         <span>{{ maxPlayTimeStr }}</span>
       </div>
       <play-progress v-else-if="progressStyle == 'mini'" />
+      <control-btns :show-favorite="false" :show-play-mode="false" />
       <button type="button" :class="[$style.partyBtn, {[$style.partyBtnActive]: !!party.room}]" @click="party.isShowModal = true">
         <span :class="$style.partyDot" />
         <span>{{ party.room ? `房间 ${party.room.roomCode}` : '一起听' }}</span>
       </button>
-      <control-btns :show-favorite="false" :show-play-mode="false" />
     </div>
 
     <play-queue v-if="!isPrivateFmMode" v-model:show="isShowPlayQueue" />
@@ -350,7 +350,7 @@ export default {
 .infoContent {
   flex: 0 1 auto;
   min-width: 86px;
-  max-width: min(240px, calc(100% - 108px));
+  max-width: min(270px, calc(100% - 68px));
   display: flex;
   flex-flow: column nowrap;
   justify-content: center;
@@ -360,13 +360,14 @@ export default {
 
 .titleRow {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  gap: 6px;
   width: 100%;
   min-width: 0;
 }
 
 .title {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   font-size: 14px;
   color: var(--color-font);
@@ -378,6 +379,23 @@ export default {
   flex: none;
   font-size: .8em;
   opacity: .75;
+}
+
+// The heart matches the song title: as tall as its font, on the same line after the quality label.
+.favoriteControls {
+  align-self: center;
+  height: 20px;
+  gap: 6px;
+
+  button {
+    width: 20px;
+    height: 20px;
+
+    svg {
+      width: auto;
+      height: 14px;
+    }
+  }
 }
 
 .singer {

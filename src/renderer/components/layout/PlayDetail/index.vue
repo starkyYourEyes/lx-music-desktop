@@ -1,7 +1,9 @@
 <template lang="pug">
 transition(enter-active-class="animated slideInRight" leave-active-class="animated slideOutDown" @after-enter="handleAfterEnter" @after-leave="handleAfterLeave")
-  div(v-if="isShowPlayerDetail" :class="[$style.container, { fullscreen: isFullscreen }]" @contextmenu="handleContextMenu")
+  div(v-if="isShowPlayerDetail" :class="[$style.container, { fullscreen: isFullscreen, [$style.hasPalette]: !!paletteStyle }]" :style="paletteStyle" @contextmenu="handleContextMenu")
     div(v-if="!appSetting['performance.simplifyVisuals']" :class="$style.bg")
+    //- cover-tinted ambience: two static gradients, no blur filter, no running animation
+    div(v-if="!appSetting['performance.simplifyVisuals']" :class="$style.ambient" aria-hidden="true")
     //- div(:class="$style.bg" :style="bgStyle")
     //- div(:class="$style.bg2")
     ControlBtnsLeftHeader(v-if="appSetting['common.controlBtnPosition'] == 'left'")
@@ -10,6 +12,14 @@ transition(enter-active-class="animated slideInRight" leave-active-class="animat
       Turntable(v-if="!appSetting['performance.simplifyVisuals']" :class="$style.turntable")
       section(:class="$style.lyricPanel")
         header(:class="$style.trackHeader")
+          div(v-if="sourceLabel || currentPlaybackQuality" :class="$style.trackTags")
+            span(v-if="isPlay" :class="[$style.trackTag, $style.trackTagState, $style.trackTagPlaying]")
+              i(:class="$style.eq" aria-hidden="true")
+                b
+                b
+                b
+            span(v-if="sourceLabel" :class="$style.trackTag") {{ sourceLabel }}
+            span(v-if="currentPlaybackQuality" :class="[$style.trackTag, $style.trackTagAccent]") {{ currentPlaybackQuality }}
           h1(:title="musicInfo.name") {{ musicInfo.name || 'LX Music' }}
           div(:class="$style.trackMeta")
             span(v-if="musicInfo.singer" :title="musicInfo.singer") {{ musicInfo.singer }}
@@ -28,13 +38,16 @@ transition(enter-active-class="animated slideInRight" leave-active-class="animat
 <script>
 import { computed, ref, watch } from '@common/utils/vueTools'
 import { isFeatureEnabled } from '@common/performance/featurePolicy'
-import { isFullscreen } from '@renderer/store'
+import { isFullscreen, sourceNames } from '@renderer/store'
 import {
+  currentPlaybackQuality,
+  isPlay,
   isShowPlayerDetail,
   isShowPlayComment,
   musicInfo,
   playMusicInfo,
 } from '@renderer/store/player/state'
+import { getCoverPalette } from '@renderer/utils/coverColor'
 import {
   setShowPlayerDetail,
   setShowPlayComment,
@@ -51,6 +64,17 @@ import { registerAutoHideMounse, unregisterAutoHideMounse } from './autoHideMoun
 import { appSetting } from '@renderer/store/setting'
 import { closeWindow, maxWindow, minWindow, setFullScreen } from '@renderer/utils/ipc'
 
+// Register the accent as a typed colour once so a track change cross-fades the
+// tint (a single short repaint) instead of snapping.
+let isAccentPropertyRegistered = false
+const registerAccentProperty = () => {
+  if (isAccentPropertyRegistered) return
+  isAccentPropertyRegistered = true
+  try {
+    window.CSS?.registerProperty?.({ name: '--pd-accent', syntax: '<color>', inherits: true, initialValue: 'transparent' })
+  } catch {}
+}
+
 export default {
   name: 'CorePlayDetail',
   components: {
@@ -65,6 +89,36 @@ export default {
   setup() {
     const visibled = ref(false)
     const visualizationEnabled = computed(() => isFeatureEnabled(appSetting, 'audioVisualization'))
+
+    const sourceLabel = computed(() => {
+      const source = playMusicInfo.musicInfo?.source
+      if (!source || source == 'local') return ''
+      return sourceNames.value[source] ?? ''
+    })
+
+    const palette = ref(null)
+    let paletteRequestId = 0
+    const updatePalette = () => {
+      const requestId = ++paletteRequestId
+      if (!isShowPlayerDetail.value || appSetting['performance.simplifyVisuals'] || !musicInfo.pic) {
+        palette.value = null
+        return
+      }
+      registerAccentProperty()
+      void getCoverPalette(musicInfo.pic).then(result => {
+        if (requestId != paletteRequestId) return
+        palette.value = result
+      })
+    }
+    watch([() => musicInfo.pic, isShowPlayerDetail, () => appSetting['performance.simplifyVisuals']], updatePalette, { immediate: true })
+    const paletteStyle = computed(() => {
+      if (!palette.value) return null
+      return {
+        '--pd-accent': `rgb(${palette.value.accent})`,
+        '--pd-accent-text-light': `rgb(${palette.value.textLight})`,
+        '--pd-accent-text-dark': `rgb(${palette.value.textDark})`,
+      }
+    })
 
     let clickTime = 0
 
@@ -105,6 +159,10 @@ export default {
 
     return {
       visualizationEnabled,
+      sourceLabel,
+      paletteStyle,
+      currentPlaybackQuality,
+      isPlay,
       appSetting,
       playMusicInfo,
       isShowPlayerDetail,
@@ -148,6 +206,31 @@ export default {
 }
 
 .container {
+  // ---- play detail tokens (light theme defaults) ----
+  --pd-accent: var(--color-primary);
+  --pd-glow: color-mix(in srgb, var(--pd-accent) 32%, transparent);
+  --pd-ambient-a: color-mix(in srgb, var(--pd-accent) 22%, transparent);
+  --pd-ambient-b: color-mix(in srgb, var(--pd-accent) 13%, transparent);
+  --pd-ring-track: rgba(0, 0, 0, .08);
+  --pd-text: var(--color-font);
+  --pd-text-sub: var(--color-font-label);
+  --pd-tag-bg: rgba(255, 255, 255, .56);
+  --pd-tag-border: rgba(0, 0, 0, .06);
+  --pd-lrc-color: var(--color-450);
+  --pd-lrc-active: var(--color-primary-dark-200);
+  transition: --pd-accent 800ms ease;
+
+  :global(.theme-dark) & {
+    --pd-glow: color-mix(in srgb, var(--pd-accent) 40%, transparent);
+    --pd-ambient-a: color-mix(in srgb, var(--pd-accent) 28%, transparent);
+    --pd-ambient-b: color-mix(in srgb, var(--pd-accent) 16%, transparent);
+    --pd-ring-track: rgba(255, 255, 255, .1);
+    --pd-tag-bg: rgba(255, 255, 255, .06);
+    --pd-tag-border: rgba(255, 255, 255, .08);
+    --pd-lrc-color: var(--color-500);
+    --pd-lrc-active: var(--color-primary);
+  }
+
   position: absolute;
   display: flex;
   flex-flow: column nowrap;
@@ -179,10 +262,10 @@ export default {
   left: 0;
   background: var(--background-image) var(--background-image-position) no-repeat;
   background-size: var(--background-image-size);
-  // background-size: 110% 110%;
-  // filter: blur(60px);
-  opacity: .82;
-  filter: saturate(.78);
+  // Keep global theme wallpaper very subtle so it never clashes with the
+  // current track's album cover and cover-tinted ambience.
+  opacity: .24;
+  filter: saturate(.35);
   z-index: -1;
   &:before {
     content: '';
@@ -202,6 +285,25 @@ export default {
     background-color: var(--color-main-background);
   }
 }
+.hasPalette {
+  --pd-lrc-active: var(--pd-accent-text-light);
+
+  :global(.theme-dark) & {
+    --pd-lrc-active: var(--pd-accent-text-dark);
+  }
+}
+
+.ambient {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(55% 70% at 20% 52%, var(--pd-ambient-a), transparent 72%),
+    radial-gradient(45% 55% at 92% 8%, var(--pd-ambient-b), transparent 70%),
+    radial-gradient(40% 40% at 70% 100%, var(--pd-ambient-b), transparent 70%);
+}
+
 // .bg2 {
 //   position: absolute;
 //   width: 100%;
@@ -217,11 +319,15 @@ export default {
   min-height: 0;
   overflow: hidden;
   display: flex;
-  gap: clamp(18px, 3vw, 52px);
-  margin: 0 clamp(20px, 4vw, 68px);
+  width: 100%;
+  max-width: 1320px;
+  align-self: center;
+  gap: clamp(20px, 3.2vw, 56px);
+  padding: 0 clamp(20px, 4vw, 68px);
   position: relative;
 
   &.showComment {
+    max-width: 100%;
     gap: 16px;
 
     .turntable {
@@ -279,12 +385,88 @@ export default {
     margin: 0;
     width: 100%;
     overflow: hidden;
-    color: var(--color-font);
+    color: var(--pd-text);
+    letter-spacing: .01em;
     font-size: clamp(22px, 3vw, 34px);
     font-weight: 650;
     line-height: 1.2;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+}
+
+.trackTags {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.trackTag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 9px;
+  border: 1px solid var(--pd-tag-border);
+  border-radius: 999px;
+  color: var(--pd-text-sub);
+  background: var(--pd-tag-bg);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.trackTagAccent {
+  color: var(--pd-lrc-active);
+  border-color: color-mix(in srgb, var(--pd-accent) 38%, transparent);
+  background: color-mix(in srgb, var(--pd-accent) 12%, transparent);
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+
+.trackTagState {
+  padding: 0 7px;
+}
+
+// tiny equalizer: transform-only animation, compositor friendly, paused when idle
+.eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 10px;
+
+  b {
+    width: 2px;
+    height: 100%;
+    border-radius: 1px;
+    background: var(--pd-accent);
+    transform: scaleY(.3);
+    transform-origin: bottom;
+  }
+}
+
+.trackTagPlaying .eq b {
+  animation: eqBounce 1.1s ease-in-out infinite;
+
+  &:nth-child(2) {
+    animation-delay: -.4s;
+  }
+
+  &:nth-child(3) {
+    animation-delay: -.75s;
+  }
+}
+
+@keyframes eqBounce {
+  0%, 100% {
+    transform: scaleY(.3);
+  }
+
+  50% {
+    transform: scaleY(1);
   }
 }
 
@@ -294,7 +476,7 @@ export default {
   width: 100%;
   justify-content: center;
   gap: 18px;
-  color: var(--color-font-label);
+  color: var(--pd-text-sub);
 
   span {
     min-width: 0;
@@ -319,9 +501,9 @@ export default {
 
 .comment {
   position: absolute;
-  right: 0;
+  right: clamp(20px, 4vw, 68px);
   top: 0;
-  width: calc(50% - 12px);
+  width: calc(50% - 12px - clamp(20px, 4vw, 68px));
   height: 100%;
   opacity: 0;
   pointer-events: none;
@@ -331,7 +513,12 @@ export default {
 @media (max-width: 900px) {
   .main {
     gap: 16px;
-    margin: 0 18px;
+    padding: 0 18px;
+  }
+
+  .comment {
+    right: 18px;
+    width: calc(50% - 30px);
   }
 
   .turntable {
@@ -351,7 +538,22 @@ export default {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .container {
+    transition: none;
+  }
+
+  .trackTagPlaying .eq b {
+    animation: none;
+    transform: scaleY(.7);
+  }
+}
+
 @media (max-height: 650px) {
+  .trackTags {
+    display: none;
+  }
+
   .trackHeader {
     gap: 5px;
     padding-top: 0;
@@ -361,7 +563,8 @@ export default {
 
 :global(.fullscreen) {
   .main {
-    margin: 0 clamp(28px, 6vw, 110px);
+    max-width: 1480px;
+    padding: 0 clamp(28px, 6vw, 110px);
   }
 }
 

@@ -901,6 +901,53 @@ describe('sync credential cutover', () => {
     }
   })
 
+  it('keeps a paired server whose routine client re-save was interrupted', async() => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'lx-sync-client-resave-intent-'))
+    const vault = createVault()
+    global.lxDataPath = root
+    global.lx = { credentialVault: vault, appSetting: {} }
+    const info = { clientId: 'client_a', key: 'CLIENT_KEY_SENTINEL', serverName: 'Server' }
+    try {
+      let clientData = freshRequire('../../src/main/modules/sync/client/data.ts')
+      await clientData.setSyncAuthKey('server_a', info)
+      await assert.rejects(clientData.setSyncAuthKey('server_a', info, { failAt: 'after-vault-write' }), /injected failure/i)
+
+      clientData = freshRequire('../../src/main/modules/sync/client/data.ts')
+      const restored = await clientData.getSyncAuthKey('server_a')
+
+      assert.equal(restored?.clientId, 'client_a')
+      assert.equal(restored?.key, 'CLIENT_KEY_SENTINEL')
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps a paired device whose routine server re-save was interrupted', async() => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'lx-sync-server-resave-intent-'))
+    const vault = createVault()
+    global.lxDataPath = root
+    global.lx = {
+      credentialVault: vault,
+      appSetting: { 'sync.server.maxSsnapshotNum': 3, 'list.addMusicLocationType': 'add_start' },
+    }
+    const keyInfo = { clientId: 'device_a', key: 'SERVER_KEY_SENTINEL', deviceName: 'Desktop', isMobile: false }
+    try {
+      let { UserDataManage } = freshRequire('../../src/main/modules/sync/server/user/data.ts')
+      let manager = new UserDataManage('default')
+      await manager.saveClientKeyInfo(keyInfo)
+      await assert.rejects(manager.saveClientKeyInfo({ ...keyInfo, lastConnectDate: 2 }, { failAt: 'after-vault-write' }), /injected failure/i)
+
+      ;({ UserDataManage } = freshRequire('../../src/main/modules/sync/server/user/data.ts'))
+      manager = new UserDataManage('default')
+      const restored = await manager.getClientKeyInfo('device_a')
+
+      assert.equal(restored?.clientId, 'device_a')
+      assert.equal(restored?.key, 'SERVER_KEY_SENTINEL')
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('serializes later client and server removals behind blocked saves', async() => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'lx-sync-overlap-intent-'))
     const vault = createVault()

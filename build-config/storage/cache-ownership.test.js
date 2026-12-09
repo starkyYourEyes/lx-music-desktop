@@ -40,6 +40,7 @@ const exactTestFixtureOwners = new Map([
     'build-config/storage-electron/cache-db.test.js',
     'build-config/storage-electron/cache-lifecycle.test.js',
     'build-config/storage-electron/cache-policy.test.js',
+    'build-config/storage-electron/database-artifact-retention.test.js',
     'build-config/storage-electron/database-recovery.test.js',
     'build-config/storage-electron/migration-runner.test.js',
     'build-config/storage-electron/non-activity-repository.test.js',

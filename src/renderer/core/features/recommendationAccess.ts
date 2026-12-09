@@ -37,12 +37,14 @@ export const registerRecommendationCleanup = (feature: RecommendationFeature, cl
   return () => { cleanups.get(feature)!.delete(cleanup) }
 }
 
-export const useRecommendationPage = (feature: RecommendationFeature, clear: () => void) => {
+// `clear` runs when the feature is turned off; `dispose` runs when the page unmounts.
+// Pages that keep a cross-visit cache pass a `dispose` that leaves it intact.
+export const useRecommendationPage = (feature: RecommendationFeature, clear: () => void, dispose: () => void = clear) => {
   const unregister = registerRecommendationCleanup(feature, clear)
   if (getCurrentScope()) {
     onScopeDispose(() => {
       unregister()
-      clear()
+      dispose()
     })
   }
   return () => isRecommendationEnabled(feature)

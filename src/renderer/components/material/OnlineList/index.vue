@@ -32,10 +32,10 @@
                 </div>
                 <div class="list-item-cell auto name">
                   <material-music-title-cell :music-info="item" :title="item.name" :artist="item.singer" :artwork-size="artworkSize">
+                    <span v-if="sourceTag" class="no-select badge badge-theme-tertiary">{{ item.source }}</span>
                     <span v-if="item.meta._qualitys?.flac24bit" class="no-select badge badge-theme-primary">{{ $t('tag__lossless_24bit') }}</span>
                     <span v-else-if="item.meta._qualitys?.ape || item.meta._qualitys?.flac || item.meta._qualitys?.wav" class="no-select badge badge-theme-primary">{{ $t('tag__lossless') }}</span>
                     <span v-else-if="item.meta._qualitys?.['320k']" class="no-select badge badge-theme-secondary">{{ $t('tag__high_quality') }}</span>
-                    <span v-if="sourceTag" class="no-select badge badge-theme-tertiary">{{ item.source }}</span>
                   </material-music-title-cell>
                 </div>
                 <div class="list-item-cell" style="flex: 0 0 22%;"><span class="select" :aria-label="item.meta.albumName">{{ item.meta.albumName }}</span></div>
@@ -77,10 +77,10 @@
                 </div>
                 <div class="list-item-cell auto name">
                   <material-music-title-cell :music-info="item" :title="item.name" :artist="item.singer" :artwork-size="artworkSize">
+                    <span v-if="sourceTag" class="no-select badge badge-theme-tertiary">{{ item.source }}</span>
                     <span v-if="item.meta._qualitys?.flac24bit" class="no-select badge badge-theme-primary">{{ $t('tag__lossless_24bit') }}</span>
                     <span v-else-if="item.meta._qualitys?.ape || item.meta._qualitys?.flac || item.meta._qualitys?.wav" class="no-select badge badge-theme-primary">{{ $t('tag__lossless') }}</span>
                     <span v-else-if="item.meta._qualitys?.['320k']" class="no-select badge badge-theme-secondary">{{ $t('tag__high_quality') }}</span>
-                    <span v-if="sourceTag" class="no-select badge badge-theme-tertiary">{{ item.source }}</span>
                   </material-music-title-cell>
                 </div>
                 <div class="list-item-cell" style="flex: 0 0 27%;"><span class="select" :aria-label="item.meta.albumName">{{ item.meta.albumName }}</span></div>
@@ -208,7 +208,7 @@ export default {
   },
   emits: ['show-menu', 'play-list', 'togglePage', 'list-add', 'upload-webdav'],
   setup(props, { emit }) {
-    const actionButtonsVisible = appSetting['list.actionButtonsVisible']
+    const actionButtonsVisible = computed(() => appSetting['list.actionButtonsVisible'])
     const rightClickSelectedIndex = ref(-1)
     const dom_listContent = ref(null)
     const listRef = ref(null)

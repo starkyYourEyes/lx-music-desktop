@@ -29,7 +29,19 @@ const roots = []
 const children = new Set()
 const exitedChildren = new WeakSet()
 const closedChildren = new WeakSet()
+const childStderr = new WeakMap()
 const startedAtMs = Date.parse('2026-08-01T00:00:00.000Z')
+
+// Keep the tail of the child's stderr so an early exit reports why, not just that it happened.
+const captureStderr = child => {
+  childStderr.set(child, '')
+  child.stderr?.setEncoding('utf8')
+  child.stderr?.on('data', chunk => { childStderr.set(child, (childStderr.get(child) + chunk).slice(-4_096)) })
+}
+const describeExit = child => {
+  const stderr = (childStderr.get(child) ?? '').trim()
+  return `child_exited_before_message (exitCode=${child.exitCode}, signal=${child.signalCode})${stderr ? `\n${stderr}` : ''}`
+}
 
 const waitForMessage = (child, predicate, timeoutMs = 3_000) => new Promise((resolve, reject) => {
   let timer
@@ -46,7 +58,11 @@ const waitForMessage = (child, predicate, timeoutMs = 3_000) => new Promise((res
     if (matches) finish(resolve)(value)
   }
   const onError = finish(reject)
-  const onExit = finish(() => reject(new Error('child_exited_before_message')))
+  // stderr is only complete once the stdio streams close, which can trail 'exit'.
+  const onExit = finish(() => {
+    if (closedChildren.has(child)) reject(new Error(describeExit(child)))
+    else child.once('close', () => reject(new Error(describeExit(child))))
+  })
   child.on('message', onMessage)
   child.on('error', onError)
   child.on('exit', onExit)
@@ -126,6 +142,7 @@ const spawnRecorder = async(root, options = {}) => {
     },
     stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
   })
+  captureStderr(child)
   child.once('exit', () => exitedChildren.add(child))
   child.once('close', () => closedChildren.add(child))
   children.add(child)

@@ -11,6 +11,8 @@ import {
 } from './cacheMigrate'
 import { inspectCacheSchema, verifyCacheSchema, verifyCacheSchemaV1, verifyCacheSchemaV2 } from './cacheSchemaContract'
 import { getDatabaseInitialization } from './db'
+import { applyConnectionMemoryLimits } from './memoryPragmas'
+import { pruneCorruptArtifacts } from './artifactRetention'
 import { getCachePhasePrerequisite } from './modules/phase3'
 import {
   closeDirectDirectory,
@@ -956,6 +958,9 @@ export const createCacheDatabaseService = (
       }
       closeSqliteGuardDescriptor(fileSystem, guardDescriptor)
       guardDescriptor = null
+      // First statement on this connection: only after the target and ownership checks above, so
+      // SQLite never reads or recovers sidecars of an unvalidated file.
+      applyConnectionMemoryLimits(db)
       if (prepared.existed) {
         const verification = recognizedVersion == 1
           ? verifyCacheSchemaV1(db)
@@ -1084,8 +1089,9 @@ export const createCacheDatabaseService = (
     try {
       invalidateRepositories()
     } catch {}
+    const preserveId = randomUUID()
     try {
-      preserveCacheArtifacts(root, first.snapshots, fileSystem, pathModule, randomUUID())
+      preserveCacheArtifacts(root, first.snapshots, fileSystem, pathModule, preserveId)
     } catch (error) {
       const diagnostic = classifyCacheError(error, 'cache_delete_failed')
       setUnavailable(diagnostic)
@@ -1102,7 +1108,20 @@ export const createCacheDatabaseService = (
       setUnavailable(diagnostic)
       return { status: 'unavailable', schemaVersion: null, diagnostic }
     }
-    return installConnection(replacement.connection, 'recreated')
+    const recreated = installConnection(replacement.connection, 'recreated')
+    // Recovery is over: the set just preserved can no longer be restored, so older sets may go. It
+    // never fails the open; see artifactRetention.
+    try {
+      pruneCorruptArtifacts({
+        root: root.path,
+        rootIdentity: root.identity,
+        databaseName: 'cache.db',
+        currentPreserveId: preserveId,
+        fsApi: fileSystem,
+        pathApi: pathModule,
+      })
+    } catch {}
+    return recreated
   }
 
   const closeActiveConnection = (): CacheDiagnosticCode | null => {

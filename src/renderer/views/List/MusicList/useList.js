@@ -1,4 +1,4 @@
-import { watch, ref, onBeforeUnmount } from '@common/utils/vueTools'
+import { watch, shallowRef, computed, onBeforeUnmount } from '@common/utils/vueTools'
 import { useMusicRowMetrics } from '@renderer/components/material/useMusicRowMetrics'
 
 const useKeyEvent = ({ handleSelectAllData, listRef }) => {
@@ -44,24 +44,25 @@ const useKeyEvent = ({ handleSelectAllData, listRef }) => {
 }
 
 export default ({ listRef, list }) => {
-  const selectedList = ref([])
+  const selectedList = shallowRef([])
+  const selectedIdSet = computed(() => new Set(selectedList.value.map(item => item.id)))
 
   let lastSelectIndex = -1
   const { listItemHeight, artworkSize } = useMusicRowMetrics()
 
   const removeAllSelect = () => {
+    if (!selectedList.value.length) return
     selectedList.value = []
   }
   const handleSelectAllData = () => {
-    removeAllSelect()
     selectedList.value = [...list.value]
   }
   const keyEvent = useKeyEvent({ listRef, handleSelectAllData })
 
   const handleSelectData = clickIndex => {
+    if (clickIndex < 0 || clickIndex >= list.value.length) return
     if (keyEvent.isShiftDown) {
-      if (selectedList.value.length) {
-        removeAllSelect()
+      if (selectedList.value.length && lastSelectIndex > -1) {
         if (lastSelectIndex != clickIndex) {
           let _lastSelectIndex = lastSelectIndex
           let isNeedReverse = false
@@ -71,21 +72,26 @@ export default ({ listRef, list }) => {
             clickIndex = temp
             isNeedReverse = true
           }
-          selectedList.value = list.value.slice(_lastSelectIndex, clickIndex + 1)
-          if (isNeedReverse) selectedList.value.reverse()
+          const nextSelection = list.value.slice(_lastSelectIndex, clickIndex + 1)
+          if (isNeedReverse) nextSelection.reverse()
+          selectedList.value = nextSelection
+        } else {
+          removeAllSelect()
         }
       } else {
-        selectedList.value.push(list.value[clickIndex])
+        selectedList.value = [list.value[clickIndex]]
         lastSelectIndex = clickIndex
       }
     } else if (keyEvent.isModDown) {
       lastSelectIndex = clickIndex
-      let item = list.value[clickIndex]
-      let index = selectedList.value.indexOf(item)
+      const item = list.value[clickIndex]
+      const index = selectedList.value.indexOf(item)
       if (index < 0) {
-        selectedList.value.push(item)
+        selectedList.value = [...selectedList.value, item]
       } else {
-        selectedList.value.splice(index, 1)
+        const nextSelection = [...selectedList.value]
+        nextSelection.splice(index, 1)
+        selectedList.value = nextSelection
       }
     } else if (selectedList.value.length) {
       removeAllSelect()
@@ -96,6 +102,7 @@ export default ({ listRef, list }) => {
 
   return {
     selectedList,
+    selectedIdSet,
     listItemHeight,
     artworkSize,
     removeAllSelect,

@@ -1,11 +1,12 @@
 import path from 'node:path'
-import { BrowserWindow } from 'electron'
+import { BrowserWindow, screen } from 'electron'
 import { debounce, getPlatform, isLinux, isWin } from '@common/utils'
-import { initWindowSize, minHeight, minWidth } from './utils'
+import { getLyricWindowBounds, initWindowSize, minHeight, minWidth } from './utils'
 import { mainSend } from '@common/mainIpc'
 import { encodePath } from '@common/utils/electron'
 import { getFeatureMode } from '@common/performance/featurePolicy'
 import { reportOptionalResourceState } from '@main/services/optionalResources'
+import { setX11SkipTaskbar } from '@main/utils/x11WindowState'
 
 // require('./event')
 // require('./rendererEvent')
@@ -14,6 +15,32 @@ let browserWindow: Electron.BrowserWindow | null = null
 let isWinBoundsUpdateing = false
 let isMainWindowFullscreen = false
 let isWindowReady = false
+/**
+ * The bounds last asked for. Under fractional scaling the window reads back a few pixels off
+ * (450 wide becomes 455), so building each request from getBounds() grows the window a little
+ * on every lyric line and every drag step. Requests build on these instead.
+ */
+let intendedBounds: Electron.Rectangle | null = null
+/**
+ * The vertical centre that auto-height keeps fixed, kept unrounded: rounding it to the window's
+ * whole-pixel top on every height change would walk it a pixel per odd change.
+ */
+let anchorCenterY: number | null = null
+// Larger than any rounding difference: beyond it the window was resized natively (Windows).
+const BOUNDS_ROUNDING_TOLERANCE = 8
+
+const isNearBounds = (a: Electron.Rectangle, b: Electron.Rectangle) => (
+  Math.abs(a.x - b.x) <= BOUNDS_ROUNDING_TOLERANCE && Math.abs(a.y - b.y) <= BOUNDS_ROUNDING_TOLERANCE &&
+  Math.abs(a.width - b.width) <= BOUNDS_ROUNDING_TOLERANCE && Math.abs(a.height - b.height) <= BOUNDS_ROUNDING_TOLERANCE
+)
+/** The intended bounds while the window still matches them, otherwise the window's real bounds. */
+const resolveBounds = (actual: Electron.Rectangle): Electron.Rectangle => {
+  if (!intendedBounds || !isNearBounds(intendedBounds, actual)) {
+    intendedBounds = { ...actual }
+    anchorCenterY = null
+  }
+  return { ...intendedBounds }
+}
 
 const hasDisplayDemand = () => global.lx.appSetting['desktopLyric.enable'] &&
   !(isMainWindowFullscreen && global.lx.appSetting['desktopLyric.fullscreenHide'])
@@ -38,6 +65,8 @@ const winEvent = () => {
     if (browserWindow !== win) return
     browserWindow = null
     isWindowReady = false
+    intendedBounds = null
+    anchorCenterY = null
     alwaysOnTopTools.clearLoop()
     reportOptionalResourceState('desktopLyric', { loaded: false, active: false })
   })
@@ -46,7 +75,7 @@ const winEvent = () => {
     // bounds = browserWindow.getBounds()
     // console.log('move', isWinBoundsUpdateing)
     if (isWinBoundsUpdateing) {
-      const bounds = browserWindow!.getBounds()
+      const bounds = resolveBounds(browserWindow!.getBounds())
       saveBoundsConfig({
         'desktopLyric.x': bounds.x,
         'desktopLyric.y': bounds.y,
@@ -68,7 +97,7 @@ const winEvent = () => {
     // bounds = browserWindow.getBounds()
     // console.log(bounds)
     isWinBoundsUpdateing = true
-    const bounds = browserWindow!.getBounds()
+    const bounds = resolveBounds(browserWindow!.getBounds())
     saveBoundsConfig({
       'desktopLyric.x': bounds.x,
       'desktopLyric.y': bounds.y,
@@ -83,6 +112,10 @@ const winEvent = () => {
   // browserWindow.on('focus', () => {
   //   browserWindow.webContents.send('focus')
   // })
+
+  // Electron's skipTaskbar does nothing on Linux, which put the lyric window in the dock beside the
+  // main window. A window manager drops the state when a window is hidden, so set it on every show.
+  if (isLinux) browserWindow.on('show', () => { applyLinuxSkipTaskbar(win) })
 
   browserWindow.once('ready-to-show', () => {
     if (browserWindow !== win || win.isDestroyed()) return
@@ -121,6 +154,8 @@ export const createWindow = () => {
     'desktopLyric.height': winSize.height,
   })
 
+  intendedBounds = { ...winSize }
+  anchorCenterY = null
   const { shouldUseDarkColors, theme } = global.lx.theme
 
   /**
@@ -222,7 +257,34 @@ export const getBounds = (): Electron.Rectangle => {
 export const setBounds = (bounds: Electron.Rectangle) => {
   if (!browserWindow) return
   isWinBoundsUpdateing = true
+  intendedBounds = { ...bounds }
+  anchorCenterY = null
   browserWindow.setBounds(bounds)
+}
+
+/**
+ * Apply a renderer request. Its w/h are the window's measured size plus the change it wants,
+ * so only that change is carried over to the intended bounds, never the measured rounding.
+ * With anchor 'center' the height changes around a fixed vertical centre and options.y is ignored.
+ */
+export const updateBounds = (options: LX.DesktopLyric.NewBounds) => {
+  if (!browserWindow) return
+  const actual = browserWindow.getBounds()
+  const base = resolveBounds(actual)
+  const w = base.width + options.w - actual.width
+  const h = base.height + options.h - actual.height
+  if (options.anchor != 'center') {
+    setBounds(getLyricWindowBounds(base, { x: options.x, y: options.y, w, h }))
+    return
+  }
+  const centerY = anchorCenterY ?? base.y + base.height / 2
+  let y = Math.round(centerY - h / 2)
+  // Near a screen edge, keep the grown window on screen ourselves: the window manager would push
+  // it back instead, and the centre would be lost. The centre is kept so it returns on shrinking.
+  const area = screen.getDisplayMatching(base).workArea
+  if (h <= area.height) y = Math.min(Math.max(y, area.y), area.y + area.height - h)
+  setBounds(getLyricWindowBounds(base, { x: options.x, y: y - base.y, w, h }))
+  anchorCenterY = centerY
 }
 
 
@@ -231,9 +293,17 @@ export const setIgnoreMouseEvents = (ignore: boolean, options?: Electron.IgnoreM
   browserWindow.setIgnoreMouseEvents(ignore, options)
 }
 
+const applyLinuxSkipTaskbar = (win: Electron.BrowserWindow) => {
+  if (win.isDestroyed()) return
+  const handle = win.getNativeWindowHandle()
+  if (handle.length < 4) return
+  void setX11SkipTaskbar(handle.readUInt32LE(0), !global.lx.appSetting['desktopLyric.isShowTaskbar'])
+}
+
 export const setSkipTaskbar = (skip: boolean) => {
   if (!browserWindow) return
   browserWindow.setSkipTaskbar(skip)
+  if (isLinux && browserWindow.isVisible()) applyLinuxSkipTaskbar(browserWindow)
 }
 
 export const setAlwaysOnTop = (flag: boolean, level?: 'normal' | 'floating' | 'torn-off-menu' | 'modal-panel' | 'main-menu' | 'status' | 'pop-up-menu' | 'screen-saver' | undefined, relativeLevel?: number | undefined) => {

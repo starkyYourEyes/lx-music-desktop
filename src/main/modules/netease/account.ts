@@ -132,15 +132,16 @@ export const createNeteaseAccountService = ({
     sourceCookie: string,
     generation: number,
     canReplaceSourceAccount = false,
+    isRequesterCurrent: () => boolean = () => true,
   ): Promise<LX.Netease.AccountStatus> => {
     if (!cookie) return { isLoggedIn: false, profile: null }
 
-    const isCurrentRefresh = () => canReplaceSourceAccount
+    const isCurrentRefresh = () => isRequesterCurrent() && (canReplaceSourceAccount
       ? isCurrentGeneration(generation) && (() => {
         const currentCookie = accounts.getCookie('netease') ?? ''
         return currentCookie == sourceCookie || !currentCookie
       })()
-      : isCurrentAccount(sourceCookie, generation)
+      : isCurrentAccount(sourceCookie, generation))
 
     const result = await api.login_status(webQuery(cookie))
     if (!isCurrentRefresh()) return getLoggedOutStatus()
@@ -187,8 +188,9 @@ export const createNeteaseAccountService = ({
   }
 
   const createLoginQr = async(): Promise<LX.Netease.LoginQr> => {
+    // Only the QR revision changes here: bumping accountGeneration would cancel an in-flight
+    // logout or status refresh of the saved account, which a new QR code must not affect.
     const revision = ++qrRevision
-    ++accountGeneration
     qrSession = null
     const keyResult = await api.login_qr_key(webQuery(getDeviceCookie()))
     if (revision != qrRevision) throw new Error('二维码已更新，请使用最新二维码')
@@ -222,6 +224,8 @@ export const createNeteaseAccountService = ({
       sourceAccount.cookie,
       generation,
       true,
+      // A newer QR code or a logout supersedes this scan even while its profile is confirming.
+      () => qrSession === session,
     )
     if (qrSession === session) qrSession = null
     return { code, message, ...status }

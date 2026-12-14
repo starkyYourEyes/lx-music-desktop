@@ -19,11 +19,6 @@ export const sync = async(socket: LX.Sync.Server.Socket) => {
     await modules.dislike.sync(socket).catch(_ => _)
   }
   if (disconnected) throw new Error('disconnected')
-  if (enabledFeatures.userApi) {
-    socket.feature.userApi = enabledFeatures.userApi
-    await modules.userApi.sync(socket).catch(_ => _)
-  }
-  if (disconnected) throw new Error('disconnected')
   await socket.remote.finished()
   if (enabledFeatures.listProfile && socket.moduleReadys.list) {
     socket.feature.listProfile = enabledFeatures.listProfile

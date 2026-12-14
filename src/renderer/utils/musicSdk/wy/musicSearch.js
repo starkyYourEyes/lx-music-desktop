@@ -1,32 +1,41 @@
-// import { httpFetch } from '../../request'
-// import { weapi } from './utils/crypto'
 import { sizeFormate, formatPlayTime } from '../../index'
-// import musicDetailApi from './musicDetail'
 import { eapiRequest } from './utils/index'
+
+// Song search caps each response at 20 even when the caller requests a larger page.
+const maxRequestSize = 20
 
 export default {
   limit: 30,
   total: 0,
   page: 0,
   allPage: 1,
-  musicSearch(str, page, limit) {
-    // const searchRequest = eapiRequest('/api/cloudsearch/pc', {
-    //   s: str,
-    //   type: 1, // 1: 单曲, 10: 专辑, 100: 歌手, 1000: 歌单, 1002: 用户, 1004: MV, 1006: 歌词, 1009: 电台, 1014: 视频
-    //   limit,
-    //   total: page == 1,
-    //   offset: limit * (page - 1),
-    // })
-    const searchRequest = eapiRequest('/api/search/song/list/page', {
-      keyword: str,
-      needCorrect: '1',
-      channel: 'typing',
-      offset: limit * (page - 1),
-      scene: 'normal',
-      total: page == 1,
-      limit,
-    })
-    return searchRequest.promise.then(({ body }) => body)
+  async musicSearch(str, page, limit) {
+    const offset = limit * (page - 1)
+    const songs = []
+    for (let start = 0; start < limit; start += maxRequestSize) {
+      const size = Math.min(maxRequestSize, limit - start)
+      const response = await eapiRequest('/api/search/song/get', {
+        keyword: str, scene: 'normal', offset: offset + start, limit: size,
+      }).promise.catch(() => null)
+      const body = response?.body
+      if (body?.code !== 200 || !body.data) break
+      const { resources, totalCount, hasMore } = body.data
+      if (!Array.isArray(resources)) {
+        if (totalCount === 0) return { songs, total: 0 }
+        break
+      }
+      for (const item of resources) {
+        if (item.resourceType === 'song' && item.baseInfo) songs.push(item.baseInfo)
+      }
+      if (!hasMore || start + size >= limit) return { songs, total: totalCount }
+    }
+
+    // Fetch the whole page from one catalog if any chunk failed.
+    const { body } = await eapiRequest('/api/cloudsearch/pc', {
+      s: str, type: 1, limit, total: true, offset,
+    }).promise
+    if (body?.code !== 200 || !body.result) return null
+    return { songs: body.result.songs || [], total: body.result.songCount }
   },
   getSinger(singers) {
     let arr = []
@@ -36,22 +45,19 @@ export default {
     return arr.join('、')
   },
   handleResult(rawList) {
-    // console.log(rawList)
-    if (!rawList) return []
     return rawList.map(item => {
-      item = item.baseInfo.simpleSongData
       const types = []
       const _types = {}
       let size
 
-      if (item.privilege.maxBrLevel == 'hires') {
+      if (item.privilege?.maxBrLevel == 'hires') {
         size = item.hr ? sizeFormate(item.hr.size) : null
         types.push({ type: 'flac24bit', size })
         _types.flac24bit = {
           size,
         }
       }
-      switch (item.privilege.maxbr) {
+      switch (item.privilege?.maxbr) {
         case 999000:
           size = item.sq ? sizeFormate(item.sq.size) : null
           types.push({ type: 'flac', size })
@@ -95,14 +101,10 @@ export default {
     if (++retryNum > 3) return Promise.reject(new Error('try max num'))
     if (limit == null) limit = this.limit
     return this.musicSearch(str, page, limit).then(result => {
-      // console.log(result)
-      if (!result || result.code !== 200) return this.search(str, page, limit, retryNum)
-      let list = this.handleResult(result.data.resources || [])
-      // console.log(list)
+      if (!result) return this.search(str, page, limit, retryNum)
+      const list = this.handleResult(result.songs)
 
-      if (list == null) return this.search(str, page, limit, retryNum)
-
-      this.total = result.data.totalCount || 0
+      this.total = result.total || 0
       this.page = page
       this.allPage = Math.ceil(this.total / this.limit)
 
@@ -113,7 +115,6 @@ export default {
         total: this.total,
         source: 'wy',
       }
-      // return result.data
     })
   },
 }

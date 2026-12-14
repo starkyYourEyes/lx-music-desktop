@@ -1,38 +1,30 @@
-/* eslint-disable n/no-deprecated-api */
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { test } = require('node:test')
-const typescript = require('typescript')
+const load = require('../scripts/test-utils/load-ts-module')
 
 const root = path.resolve(__dirname, '..')
-const previousLoader = require.extensions['.ts']
-require.extensions['.ts'] = (mod, filename) => {
-  const source = fs.readFileSync(filename, 'utf8')
-  const output = typescript.transpileModule(source, {
-    compilerOptions: { module: typescript.ModuleKind.CommonJS, target: typescript.ScriptTarget.ES2020, esModuleInterop: true },
-    fileName: filename,
-  }).outputText
-  mod._compile(output, filename)
-}
-
-const { createNeteaseUserPlaylistService } = require(path.join(root, 'src/main/modules/netease/userPlaylists.ts'))
-require.extensions['.ts'] = previousLoader
+const client = load(path.join(root, 'src/main/modules/netease/client.ts'), {
+  '../platformRuntime': {},
+  '@main/storage/settings/neteaseInstallId': {},
+})
+const { createNeteaseUserPlaylistService } = load(path.join(root, 'src/main/modules/netease/userPlaylists.ts'), { './client': client })
 
 const createService = ({ responses, cookie = 'MUSIC_U=fixture', profile = { userId: 42, nickname: 'User', avatarUrl: '' } }) => {
   const calls = []
-  const api = {
-    user_playlist: async params => {
-      calls.push(params)
+  const transport = {
+    weapi: async(path, data, cookie) => {
+      calls.push({ path, data, cookie })
       const response = responses.shift()
       if (response instanceof Error) throw response
-      return response
+      return { status: 200, setCookie: [], ...response }
     },
   }
   return {
     calls,
     service: createNeteaseUserPlaylistService({
-      api,
+      client: transport,
       getCookie: () => cookie,
       getProfile: () => profile,
     }),
@@ -95,8 +87,8 @@ test('normalizes created and collected playlists across pages without duplicate 
     },
   ])
   assert.deepEqual(calls, [
-    { cookie: 'MUSIC_U=fixture', uid: 42, limit: 1000, offset: 0 },
-    { cookie: 'MUSIC_U=fixture', uid: 42, limit: 1000, offset: 2 },
+    { path: '/weapi/user/playlist', data: { uid: '42', limit: 1000, offset: 0, includeVideo: true }, cookie: 'MUSIC_U=fixture' },
+    { path: '/weapi/user/playlist', data: { uid: '42', limit: 1000, offset: 2, includeVideo: true }, cookie: 'MUSIC_U=fixture' },
   ])
 })
 
@@ -134,8 +126,15 @@ test('disabled kinds skip requests and malformed or stuck pages fail without an 
   const page = { body: { code: 200, more: true, playlist: [{ id: 1, creator: { userId: 42 } }] } }
   const repeated = createService({ responses: [page, page] })
   await assert.rejects(repeated.service.getUserPlaylists(), /pagination did not advance/)
-  const createdOnly = createService({ responses: [{ body: { code: 200, playlist: [
-    { id: 1, creator: { userId: 42 } }, { id: 2, creator: { userId: 9 } },
-  ] } }] })
+  const createdOnly = createService({
+    responses: [{
+      body: {
+        code: 200,
+        playlist: [
+          { id: 1, creator: { userId: 42 } }, { id: 2, creator: { userId: 9 } },
+        ],
+      },
+    }],
+  })
   assert.deepEqual((await createdOnly.service.getUserPlaylists(['created'])).map(list => list.kind), ['created'])
 })

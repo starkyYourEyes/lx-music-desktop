@@ -1,5 +1,5 @@
 import { log } from '@common/utils'
-import { sendShowUpdateAlert, sendStatusChange, sendUserApiListChange } from '@main/modules/winMain'
+import { sendShowUpdateAlert, sendStatusChange } from '@main/modules/winMain'
 import {
   clearRuntimeSession,
   createRuntimeWindow,
@@ -20,12 +20,10 @@ import {
   commitUserApiState,
   getUserApis,
   getUserApiState,
-  getUserApiSyncData as handleGetUserApiSyncData,
   importApi as handleImportApi,
   notifyUserApiChanged,
   mergeGitHubUserApiState,
   prepareApisFromGitHub,
-  prepareUserApisFromSync,
   setAllowShowUpdateAlert as saveAllowShowUpdateAlert,
   type UserApiState,
 } from './utils'
@@ -151,10 +149,6 @@ const applyRuntimeChanges = async(
 export const getApiList = async(): Promise<LX.UserApi.UserApiInfo[]> => runUserApiTask(async() =>
   cloneUserApiList(getUserApis()))
 
-export const getUserApiSyncData = async(): Promise<LX.Sync.UserApi.Data> => runUserApiTask(
-  handleGetUserApiSyncData,
-)
-
 export const importApi = async(script: string): Promise<LX.UserApi.ImportUserApi> => {
   return runUserApiTask(async() => ({
     apiInfo: await handleImportApi(script),
@@ -205,40 +199,6 @@ export const replaceApisFromGitHub = async(
       'cleanup playback fallbacks after GitHub config failure:',
     )
     return { apiList, skipped }
-  })
-}
-
-export const overwriteUserApisFromSync = async(data: LX.Sync.UserApi.Data): Promise<void> => {
-  return runUserApiTask(async() => {
-    const previousState = cloneUserApiState(getUserApiState())
-    const previousIds = new Set(previousState.apiList.map(api => api.id))
-    const nextState = await prepareUserApisFromSync(data)
-    const apiList = commitUserApiState(nextState)
-    const failureApiList = cloneUserApiList(apiList)
-    const removedIds = getRemovedUserApiIds(previousIds, apiList)
-    try {
-      await applyRuntimeChanges(
-        getUserApiRuntimePool(),
-        getChangedUserApiIds(previousState, nextState),
-        removedIds,
-      )
-    } catch (err) {
-      try {
-        commitUserApiState(previousState)
-      } catch (rollbackErr) {
-        log.error('rollback user APIs after sync runtime lifecycle error:', rollbackErr)
-        reconcileRetainedUserApiState(
-          err,
-          failureApiList,
-          removedIds,
-          'cleanup playback fallbacks after sync rollback failure:',
-        )
-      }
-      throw err
-    }
-    removeUnavailablePlaybackSources(removedIds)
-    // The window did not ask for this change, so it would keep showing the old list.
-    sendUserApiListChange(failureApiList)
   })
 }
 

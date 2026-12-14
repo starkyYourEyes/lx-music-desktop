@@ -1,7 +1,6 @@
 import { userApis as defaultUserApis } from './config'
 import { STORE_NAMES } from '@common/constants'
 import getStore from '@main/utils/store'
-import { assertUserApiSyncData, createUserApiSyncData } from '@common/utils/userApiSync'
 import { log } from '@common/utils'
 import {
   createGitHubUserApiError,
@@ -395,34 +394,6 @@ export const setAllowShowUpdateAlert = (id: string, enable: boolean) => {
 
 export const getScript = async(id: string) => {
   return inflateScript(scripts.get(id) ?? '')
-}
-
-export const getUserApiSyncData = async(): Promise<LX.Sync.UserApi.Data> => {
-  return createUserApiSyncData(getUserApis(), getScript, {
-    onScriptError(err: Error, api: LX.UserApi.UserApiInfo) {
-      log.error(`skip invalid user api sync script: ${api.id}`, err)
-    },
-  })
-}
-
-export const prepareUserApisFromSync = async(
-  data: LX.Sync.UserApi.Data,
-): Promise<UserApiState> => {
-  assertUserApiSyncData(data)
-  const nextUserApis: LX.UserApi.UserApiInfo[] = []
-  const nextScripts = new Map<string, string>()
-  for (const api of data.apis) {
-    const { script, scriptEncoding, ...info } = api
-    nextUserApis.push({
-      ...info,
-      allowShowUpdateAlert: info.allowShowUpdateAlert ?? false,
-    })
-    nextScripts.set(api.id, await deflateScript(script))
-  }
-  return {
-    apiList: nextUserApis,
-    scripts: nextScripts,
-  }
 }
 
 export const mergeGitHubUserApiState = (

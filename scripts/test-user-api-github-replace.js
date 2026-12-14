@@ -62,13 +62,11 @@ const createRuntimeHarness = (options = {}) => {
   let changeEvents = 0
   let replacementCall = 0
   let stateReads = 0
-  let syncCall = 0
   let commitCall = 0
   const stableApi = {
     id: 'stable-id',
   }
   const replacementSteps = options.replacementSteps ?? [[stableApi]]
-  const syncSteps = options.syncSteps ?? []
   const commitSteps = options.commitSteps ?? []
   let currentState = {
     apiList: options.initialApis ?? [stableApi],
@@ -174,19 +172,6 @@ const createRuntimeHarness = (options = {}) => {
         notifyUserApiChanged() {
           changeEvents++
         },
-        async prepareUserApisFromSync(data) {
-          actions.push('sync')
-          const step = syncSteps[syncCall++] ?? data.apis
-          const apiList = await runStep(step)
-          return {
-            apiList,
-            scripts: new Map(apiList.map(api => [
-              api.id,
-              currentState.scripts.get(api.id) ?? `script:${api.id}:sync`,
-            ])),
-          }
-        },
-        async getUserApiSyncData() {},
         async replaceApisFromGitHub() {
           const state = await prepareReplacement()
           const apiList = commitState(state)
@@ -202,7 +187,7 @@ const createRuntimeHarness = (options = {}) => {
         getUserApiRuntimePool: () => runtimePool,
         initializeUserApiRuntimePool: () => runtimePool,
       },
-      '@main/modules/winMain': { sendUserApiListChange() {} },
+      '@main/modules/winMain': {},
       '@common/utils': {
         log: {
           error(...args) {
@@ -380,10 +365,6 @@ const createHarness = (options = {}) => {
       './config': { userApis: defaultUserApis },
       '@common/constants': { STORE_NAMES: { USER_API: 'userApi' } },
       '@main/utils/store': () => store,
-      '@common/utils/userApiSync': {
-        assertUserApiSyncData() {},
-        createUserApiSyncData() {},
-      },
       '@common/utils': { log: { error: (...args) => logErrors.push(args) } },
       '@common/utils/githubUserApi': githubUserApi,
       'node:zlib': zlib,
@@ -504,6 +485,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
     const next = await harness.userApiUtils.replaceApisFromGitHub(REPOSITORY, input)
 
     assert.strictEqual(next.length, 2)
+    assert.strictEqual(await harness.userApiUtils.getScript(next[0].id), input[0].script)
     assert.match(next[0].id, /^user_api_github_[0-9a-f]{16}$/)
     assert.strictEqual(
       next[0].id,
@@ -535,9 +517,11 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
 
     const persistedRemoteApis = oldSerialized()
     persistedRemoteApis[0].remote = makeRemote()
+    persistedRemoteApis[0].script = validScript('Uncompressed source')
     const coldLoadAliasHarness = createHarness({ initialStored: persistedRemoteApis })
     const coldStoredBeforeMutation = structuredClone(coldLoadAliasHarness.getStored())
     const coldLoadedApis = coldLoadAliasHarness.userApiUtils.getUserApis()
+    assert.strictEqual(await coldLoadAliasHarness.userApiUtils.getScript(coldLoadedApis[0].id), persistedRemoteApis[0].script)
     coldLoadedApis[0].remote.group = 'mutated-after-cold-load'
     assert.deepStrictEqual(
       coldLoadAliasHarness.getStored(),
@@ -828,42 +812,6 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
     assert.strictEqual(githubRollbackRuntime.getChangeEvents(), 0)
     assert.deepStrictEqual(githubRollbackRuntime.getConfigUpdates(), [])
 
-    const syncLifecycleError = new Error('simulated sync disposal failure')
-    const syncPreviousApis = [
-      { id: 'removed-id', name: 'Removed before failure' },
-      { id: 'untouched-id', name: 'Untouched before failure' },
-    ]
-    const syncRollbackRuntime = createRuntimeHarness({
-      initialApis: syncPreviousApis,
-      initialScripts: {
-        'removed-id': 'script:removed-id:old',
-        'untouched-id': 'script:untouched-id:old',
-      },
-      fallbackSources: ['removed-id', 'untouched-id'],
-      syncSteps: [[{ id: 'untouched-id', name: 'Untouched after commit' }]],
-      disposeSteps: [syncLifecycleError],
-    })
-    await assert.rejects(
-      () => syncRollbackRuntime.runtime.overwriteUserApisFromSync({ apis: [] }),
-      error => {
-        assert.strictEqual(error, syncLifecycleError)
-        return true
-      },
-    )
-    assert.deepStrictEqual(syncRollbackRuntime.getCurrentState(), {
-      apiList: syncPreviousApis,
-      scripts: new Map([
-        ['removed-id', 'script:removed-id:old'],
-        ['untouched-id', 'script:untouched-id:old'],
-      ]),
-    })
-    assert.deepStrictEqual(syncRollbackRuntime.actions, [
-      'sync',
-      'dispose:removed-id:true',
-    ])
-    assert.strictEqual(syncRollbackRuntime.getChangeEvents(), 0)
-    assert.deepStrictEqual(syncRollbackRuntime.getConfigUpdates(), [])
-
     const deleteLifecycleError = new Error('simulated direct deletion disposal failure')
     const deletePreviousApis = [
       { id: 'removed-id', name: 'Removed before failure' },
@@ -897,73 +845,6 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
     ])
     assert.strictEqual(deleteRollbackRuntime.getChangeEvents(), 0)
     assert.deepStrictEqual(deleteRollbackRuntime.getConfigUpdates(), [])
-
-    const syncRollbackCommitError = new Error('simulated sync rollback commit failure')
-    const syncSecondaryLifecycleError = new Error('simulated sync lifecycle failure')
-    const syncRetainedApis = [{
-      id: 'untouched-id',
-      name: 'Sync retained source',
-      remote: makeRemote(),
-    }]
-    const expectedSyncFailureApiList = structuredClone(syncRetainedApis)
-    const syncSecondaryFailureRuntime = createRuntimeHarness({
-      initialApis: [
-        { id: 'removed-id', name: 'Removed before sync failure' },
-        { id: 'untouched-id', name: 'Untouched before sync failure' },
-      ],
-      initialScripts: {
-        'removed-id': 'script:removed-id:old',
-        'untouched-id': 'script:untouched-id:old',
-      },
-      fallbackSources: ['removed-id', 'untouched-id'],
-      syncSteps: [syncRetainedApis],
-      disposeSteps: [syncSecondaryLifecycleError],
-      commitSteps: [undefined, syncRollbackCommitError],
-    })
-    await assert.rejects(
-      () => syncSecondaryFailureRuntime.runtime.overwriteUserApisFromSync({ apis: [] }),
-      error => {
-        assert.strictEqual(error, syncSecondaryLifecycleError)
-        return true
-      },
-    )
-    assert.deepStrictEqual(syncSecondaryFailureRuntime.getCurrentState(), {
-      apiList: syncRetainedApis,
-      scripts: new Map([['untouched-id', 'script:untouched-id:old']]),
-    })
-    assert.deepStrictEqual(syncSecondaryFailureRuntime.actions, [
-      'sync',
-      'dispose:removed-id:true',
-    ])
-    assert.deepStrictEqual(syncSecondaryFailureRuntime.getConfigUpdates(), [{
-      'common.apiFallbackSources': ['untouched-id'],
-    }])
-    assert.strictEqual(syncSecondaryFailureRuntime.getChangeEvents(), 1)
-    assert.strictEqual(syncSecondaryFailureRuntime.getStoreCommits(), 1)
-    assert.strictEqual(syncSecondaryFailureRuntime.logErrors.length, 1)
-    const syncReadsBeforeRecovery = syncSecondaryFailureRuntime.getStateReads()
-    assert.deepStrictEqual(
-      await syncSecondaryFailureRuntime.runtime.removeApi(['missing-id']),
-      syncRetainedApis,
-    )
-    assert.strictEqual(
-      syncSecondaryFailureRuntime.getStateReads(),
-      syncReadsBeforeRecovery + 1,
-    )
-    const activeSyncList = syncSecondaryFailureRuntime.getCurrentApiList()
-    activeSyncList[0].name = 'Mutated retained sync source'
-    activeSyncList[0].remote.group = 'mutated-sync-group'
-    activeSyncList.push({ id: 'added-after-sync-failure' })
-    assert.deepStrictEqual(
-      syncSecondaryFailureRuntime.runtime
-        .takeReplacementFailureApiList(syncSecondaryLifecycleError),
-      expectedSyncFailureApiList,
-    )
-    assert.strictEqual(
-      syncSecondaryFailureRuntime.runtime
-        .takeReplacementFailureApiList(syncSecondaryLifecycleError),
-      undefined,
-    )
 
     const deleteRollbackCommitError = new Error('simulated deletion rollback commit failure')
     const deleteSecondaryLifecycleError = new Error('simulated deletion lifecycle failure')
@@ -1141,7 +1022,6 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
       replacementSteps: [[{ id: 'stable-id' }]],
       replacementScripts: [{ 'stable-id': 'script:stable-id:new' }],
       invalidateSteps: [() => lifecycleGate.promise],
-      syncSteps: [[{ id: 'sync-id' }]],
     })
     const lifecycleFirstWrite = lifecycleSerializedRuntime.runtime
       .replaceApisFromGitHub(REPOSITORY, makeInput())
@@ -1151,7 +1031,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
     })
     await waitForAsyncTurn()
     const lifecycleSecondWrite = lifecycleSerializedRuntime.runtime
-      .overwriteUserApisFromSync({ apis: [] })
+      .removeApi(['stable-id'])
     await waitForAsyncTurn()
     assert.deepStrictEqual(lifecycleSerializedRuntime.actions, [
       'replace',
@@ -1163,9 +1043,9 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
     assert.deepStrictEqual(lifecycleSerializedRuntime.getCommittedApiIds(), [
       ['stable-id'],
       ['stable-id'],
-      ['sync-id'],
+      [],
     ])
-    assert.deepStrictEqual(await lifecycleSerializedRuntime.runtime.getApiList(), [{ id: 'sync-id' }])
+    assert.deepStrictEqual(await lifecycleSerializedRuntime.runtime.getApiList(), [])
 
     const secondLifecycleGate = createDeferred()
     const firstParallelLifecycleError = new Error('simulated first parallel lifecycle failure')
@@ -1182,7 +1062,6 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
         'untouched-id': 'script:untouched-id:old',
       }],
       invalidateSteps: [firstParallelLifecycleError, () => secondLifecycleGate.promise],
-      syncSteps: [[{ id: 'sync-after-settlement' }]],
     })
     const parallelFirstWrite = parallelLifecycleRuntime.runtime
       .replaceApisFromGitHub(REPOSITORY, makeInput())
@@ -1192,7 +1071,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
     })
     await waitForAsyncTurn()
     const parallelSecondWrite = parallelLifecycleRuntime.runtime
-      .overwriteUserApisFromSync({ apis: [] })
+      .removeApi(['first-id'])
     await waitForAsyncTurn()
     assert.deepStrictEqual(parallelLifecycleRuntime.actions, [
       'replace',
@@ -1207,7 +1086,7 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
     assert.deepStrictEqual(parallelLifecycleRuntime.getCommittedApiIds(), [
       ['first-id', 'second-id', 'untouched-id'],
       ['first-id', 'second-id', 'untouched-id'],
-      ['sync-after-settlement'],
+      ['second-id', 'untouched-id'],
     ])
 
     const compensationError = new Error('simulated lifecycle compensation commit failure')
@@ -1424,25 +1303,23 @@ const completionTimeout = setTimeout(() => { console.error('GitHub replacement t
     const serializedRuntime = createRuntimeHarness({
       initialApis: [],
       replacementSteps: [() => firstPreparation.promise],
-      syncSteps: [[{ id: 'sync-id' }]],
     })
     const firstWrite = serializedRuntime.runtime.replaceApisFromGitHub(REPOSITORY, makeInput())
     await waitForAsyncTurn()
-    const secondWrite = serializedRuntime.runtime.overwriteUserApisFromSync({ apis: [] })
+    const secondWrite = serializedRuntime.runtime.removeApi(['github-id'])
     await waitForAsyncTurn()
     assert.deepStrictEqual(serializedRuntime.actions, ['replace'])
     firstPreparation.resolve([{ id: 'github-id' }])
     await Promise.all([firstWrite, secondWrite])
     assert.deepStrictEqual(serializedRuntime.actions, [
       'replace',
-      'sync',
       'dispose:github-id:true',
     ])
     assert.deepStrictEqual(serializedRuntime.getCommittedApiIds(), [
       ['github-id'],
-      ['sync-id'],
+      [],
     ])
-    assert.deepStrictEqual(await serializedRuntime.runtime.getApiList(), [{ id: 'sync-id' }])
+    assert.deepStrictEqual(await serializedRuntime.runtime.getApiList(), [])
 
     // per-repository replacement
     const retainedRows = (harness, repository) => harness.userApiUtils.getUserApis()

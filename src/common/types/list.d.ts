@@ -1,16 +1,9 @@
 declare namespace LX {
-  type PlatformPlaylistProvider = 'netease' | 'qq_music' | 'kugou'
-  type PlatformPlaylistKind = 'created' | 'collected'
-
-  interface PlatformPlaylistSummary {
-    provider: PlatformPlaylistProvider
-    kind: PlatformPlaylistKind
-    id: string
-    sourceListId: string
-    name: string
-    coverUrl: string
-    accountKey: string
-  }
+  /* eslint-disable @typescript-eslint/consistent-type-imports -- A top-level import would turn this global declaration into a module. */
+  type PlatformPlaylistProvider = import('../platform-api/types').PlatformPlaylistProvider
+  type PlatformPlaylistKind = import('../platform-api/types').PlatformPlaylistKind
+  type PlatformPlaylistSummary = import('../platform-api/types').PlatformPlaylistSummary
+  /* eslint-enable @typescript-eslint/consistent-type-imports */
 
   namespace List {
     interface UserListInfo {
@@ -35,6 +28,7 @@ declare namespace LX {
       kind?: PlatformPlaylistKind
       accountKey?: string
       lastSyncAt?: number
+      liked?: boolean
     }
 
     interface MyDefaultListInfo {

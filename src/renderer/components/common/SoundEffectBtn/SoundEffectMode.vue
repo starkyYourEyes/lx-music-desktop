@@ -1,5 +1,5 @@
 <template>
-  <section :class="$style.mode">
+  <section :class="[$style.mode, { [$style.compact]: compact }]">
     <div :class="$style.options" role="group" :aria-label="$t('player__sound_effect_mode')">
       <base-btn
         min
@@ -18,7 +18,7 @@
         {{ $t('player__sound_effect_mode_effects') }}
       </base-btn>
     </div>
-    <p :class="$style.description">
+    <p v-if="!compact" :class="$style.description">
       {{ $t(mode == 'original' ? 'player__sound_effect_mode_original_desc' : 'player__sound_effect_mode_effects_desc') }}
     </p>
   </section>
@@ -26,20 +26,19 @@
 
 <script setup>
 import { computed } from '@common/utils/vueTools'
-import { setMediaDeviceId } from '@renderer/plugins/player'
-import { appSetting, saveMediaDeviceId, updateSetting } from '@renderer/store/setting'
+import { appSetting, updateSetting } from '@renderer/store/setting'
+
+defineProps({
+  compact: {
+    type: Boolean,
+    default: false,
+  },
+})
 
 const mode = computed(() => appSetting['player.soundEffect.mode'])
-let changeRequestId = 0
 
-const handleChange = async(nextMode) => {
-  const requestId = ++changeRequestId
+const handleChange = (nextMode) => {
   if (nextMode == mode.value) return
-  if (nextMode == 'effects' && appSetting['player.mediaDeviceId'] != 'default') {
-    await setMediaDeviceId('default').catch(_ => _)
-    if (requestId != changeRequestId) return
-    saveMediaDeviceId('default')
-  }
   updateSetting({ 'player.soundEffect.mode': nextMode })
 }
 </script>
@@ -53,6 +52,11 @@ const handleChange = async(nextMode) => {
   display: flex;
   justify-content: center;
   gap: 10px;
+}
+
+.compact {
+  flex: none;
+  padding: 0;
 }
 
 .description {

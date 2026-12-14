@@ -11,7 +11,9 @@ import { playNext } from '@renderer/core/player'
 import { playMusicInfo } from '@renderer/store/player/state'
 
 
-export default ({ props, list, selectedList, removeAllSelect }) => {
+// likedCopyProvider：当前账号的平台"我喜欢"复制返回平台，其他列表为 null；
+// removeFromPlatformLikedCopy：从这份复制删歌（平台和本地"我喜欢"一起删）
+export default ({ props, list, selectedList, removeAllSelect, likedCopyProvider, removeFromPlatformLikedCopy }) => {
   const router = useRouter()
   const t = useI18n()
 
@@ -52,7 +54,17 @@ export default ({ props, list, selectedList, removeAllSelect }) => {
   }
 
   const handleRemoveMusic = async(index, single) => {
-    if (props.listId.startsWith('platform:')) return
+    const isPlatformList = props.listId.startsWith('platform:')
+    const provider = isPlatformList ? likedCopyProvider?.value : null
+    if (isPlatformList && !provider) return
+    const remove = songs => {
+      if (!provider) {
+        removeListMusics({ listId: props.listId, ids: songs.map(m => m.id) })
+        return
+      }
+      // 确认框开着时可能退出或切换了账号，这时这份复制已不可删
+      if (likedCopyProvider.value == provider) removeFromPlatformLikedCopy(props.listId, songs)
+    }
     if (selectedList.value.length && !single) {
       const confirm = await (selectedList.value.length > 1
         ? dialog.confirm({
@@ -62,10 +74,10 @@ export default ({ props, list, selectedList, removeAllSelect }) => {
         : Promise.resolve(true)
       )
       if (!confirm) return
-      removeListMusics({ listId: props.listId, ids: selectedList.value.map(m => m.id) })
+      remove([...selectedList.value])
       removeAllSelect()
     } else {
-      removeListMusics({ listId: props.listId, ids: [list.value[index].id] })
+      remove([list.value[index]])
     }
   }
 

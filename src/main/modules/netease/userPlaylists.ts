@@ -1,36 +1,17 @@
-interface NeteaseUserPlaylistApi {
-  user_playlist: (params: Record<string, unknown>) => Promise<any>
-}
+import { getNeteaseUserPlaylistPage } from '@common/platform-api/netease/endpoints'
+import type { NeteaseClient } from '@common/platform-api/netease/request'
+import { parseNeteaseUserPlaylistPage } from '@common/platform-api/netease/userPlaylists'
+import { assertNeteaseResponse, callNetease } from './client'
 
+const playlistError = 'Failed to load user playlists'
 const pageLimit = 1000
 
-const normalizePlaylist = (
-  playlist: any,
-  accountKey: string,
-): LX.Netease.UserPlaylistSummary | null => {
-  const playlistId = playlist?.id ?? playlist?.playlistId
-  if (playlistId == null) return null
-
-  const sourceListId = String(playlistId)
-  if (!sourceListId) return null
-
-  return {
-    provider: 'netease',
-    kind: String(playlist?.creator?.userId ?? playlist?.user?.userId ?? '') == accountKey ? 'created' : 'collected',
-    id: sourceListId,
-    sourceListId,
-    name: playlist?.name ?? '',
-    coverUrl: playlist?.coverImgUrl ?? playlist?.picUrl ?? playlist?.coverUrl ?? '',
-    accountKey,
-  }
-}
-
 export const createNeteaseUserPlaylistService = ({
-  api,
+  client,
   getCookie,
   getProfile,
 }: {
-  api: NeteaseUserPlaylistApi
+  client: NeteaseClient
   getCookie: () => string
   getProfile: () => LX.Netease.Profile | null
 }) => {
@@ -47,27 +28,20 @@ export const createNeteaseUserPlaylistService = ({
     let hasMore = true
 
     while (hasMore) {
-      const result = await api.user_playlist({
-        cookie,
-        uid: profile.userId,
-        limit: pageLimit,
-        offset,
-      })
-      const body = result?.body ?? result
-      if (body?.code != 200) throw new Error(body?.message ?? 'Failed to load user playlists')
-
-      if (!Array.isArray(body?.playlist)) throw new Error('Invalid user playlist response')
-      const page = body.playlist
+      const result = await callNetease(playlistError, () =>
+        getNeteaseUserPlaylistPage(client, { uid: accountKey, limit: pageLimit, offset }, cookie))
+      assertNeteaseResponse(result, playlistError, { requireCode: true })
+      const { rows, more } = parseNeteaseUserPlaylistPage(result.body, accountKey, { aliases: true })
+      if (!rows) throw new Error('Invalid user playlist response')
       const previousSize = playlistIds.size
-      for (const playlist of page) {
-        const normalized = normalizePlaylist(playlist, accountKey)
-        if (!normalized || playlistIds.has(normalized.sourceListId)) continue
-        playlistIds.add(normalized.sourceListId)
-        if (kinds.includes(normalized.kind)) playlists.push(normalized)
+      for (const playlist of rows) {
+        if (!playlist || playlistIds.has(playlist.sourceListId)) continue
+        playlistIds.add(playlist.sourceListId)
+        if (kinds.includes(playlist.kind)) playlists.push(playlist)
       }
 
-      offset += page.length
-      hasMore = body?.more === true && page.length > 0
+      offset += rows.length
+      hasMore = more === true && rows.length > 0
       if (hasMore && playlistIds.size == previousSize) throw new Error('User playlist pagination did not advance')
     }
 

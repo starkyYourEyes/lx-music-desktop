@@ -1,12 +1,14 @@
 // import { getSongListSetting } from '@renderer/utils/data'
 import { deduplicationList, toNewMusicInfo } from '@renderer/utils'
 import musicSdk from '@renderer/utils/musicSdk'
-import { getNeteasePlaylistDetail, getQQMusicPlaylistDetail } from '@renderer/utils/ipc'
+import { getKugouMusicPlaylistDetail, getNeteasePlaylistDetail, getQQMusicPlaylistDetail } from '@renderer/utils/ipc'
+import { getKugouMusicAccountKey } from '@renderer/store/kugouMusic'
 import { getQQMusicAccountKey } from '@renderer/store/qqMusic'
 import { getDailyRecommendPlaylistDetail, loadDailyRecommendSongs } from '@renderer/store/dailyRecommend/action'
 import { DAILY_RECOMMEND_TEMP_LIST_ID } from '@renderer/store/dailyRecommend/state'
 import { getQQDailyRecommendPlaylistDetail } from '@renderer/store/qqDailyRecommend/action'
 import { QQ_DAILY_RECOMMEND_LIST_ID, qqDailyRecommendGeneration } from '@renderer/store/qqDailyRecommend/state'
+import { kugouGlobalCollectionId } from '@common/kugouMusic'
 import { markRaw, markRawList } from '@common/utils/vueTools'
 import { BoundedCache } from '@common/performance/boundedCache'
 import { CACHE_IDLE_TTL, getCacheProfile, registerCacheProfile } from '@common/performance/cacheProfile'
@@ -56,7 +58,12 @@ const shouldUseNeteasePlaylistDetail = (id: string, source: LX.OnlineSource) => 
   return source == 'wy' && !isNeteaseDailyRecommendPlaylist(id, source)
 }
 
+const isKugouCollection = (id: string, source: LX.OnlineSource) => {
+  return source == 'kg' && kugouGlobalCollectionId(id) != null
+}
+
 const getListDetailCachePrefix = (id: string, source: LX.OnlineSource) => {
+  if (isKugouCollection(id, source)) return `kg_sdetail__${getKugouMusicAccountKey() ?? 'guest'}__${source}__${id}__`
   const detailType = isQQDailyRecommendPlaylist(id, source)
     ? `qq_daily_recommend__${getQQMusicAccountKey() ?? 'guest'}__${qqDailyRecommendGeneration.value}`
     : isNeteaseDailyRecommendPlaylist(id, source)
@@ -79,7 +86,7 @@ const normalizeMusicSdkListDetail = (result: ListDetailInfo): ListDetailInfo => 
 }
 
 const normalizeIpcListDetail = (
-  result: LX.Netease.PlaylistDetailInfo | LX.QQMusic.PlaylistDetailInfo,
+  result: LX.Netease.PlaylistDetailInfo | LX.QQMusic.PlaylistDetailInfo | ListDetailInfo,
 ): ListDetailInfo => {
   return {
     ...result,
@@ -96,8 +103,26 @@ const loadMusicSdkListDetail = async(id: string, source: LX.OnlineSource, page: 
   return normalizeMusicSdkListDetail(await musicSdk[source]?.songList.getListDetail(id, page))
 }
 
+const loadKugouPlaylistDetail = async(id: string, source: LX.OnlineSource, page: number) => {
+  if (!isKugouCollection(id, source)) return loadMusicSdkListDetail(id, source, page)
+
+  return getKugouMusicPlaylistDetail(id, page)
+    .then(result => normalizeIpcListDetail({ ...result, id, key: null, desc: null, noItemLabel: '' }))
+    .catch(async err => {
+      // The legacy loader always returns the entire playlist.
+      if (page != 1) throw err
+      console.warn('Load KuGou playlist detail failed, fallback to source sdk:', err)
+      return loadMusicSdkListDetail(id, source, page)
+        .then(result => {
+          if (!result.list.length) throw err
+          return result
+        })
+        .catch(() => { throw err })
+    })
+}
+
 const loadNeteasePlaylistDetail = async(id: string, source: LX.OnlineSource, page: number) => {
-  if (!shouldUseNeteasePlaylistDetail(id, source)) return loadMusicSdkListDetail(id, source, page)
+  if (!shouldUseNeteasePlaylistDetail(id, source)) return loadKugouPlaylistDetail(id, source, page)
 
   return getNeteasePlaylistDetail(id, page)
     .then(normalizeIpcListDetail)
@@ -122,7 +147,6 @@ const loadListDetail = async(id: string, source: LX.OnlineSource, page: number, 
   const key = getListDetailCacheKey(id, source, page)
   const isQQDailyRecommend = isQQDailyRecommendPlaylist(id, source)
   const qqAccountKey = isQQDailyRecommend ? getQQMusicAccountKey() : null
-  const qqPlaylistAccountKey = source == 'tx' && !isQQDailyRecommend ? getQQMusicAccountKey() : null
   if (isRefresh) deleteCacheByPrefix(getListDetailCachePrefix(id, source))
   if (!isRefresh && cache.has(key)) return cache.get(key)
   const cacheGeneration = cache.generation
@@ -143,9 +167,8 @@ const loadListDetail = async(id: string, source: LX.OnlineSource, page: number, 
     qqAccountKey == getQQMusicAccountKey() &&
     qqDailyGeneration == qqDailyRecommendGeneration.value
   )
-  const isCurrentQQPlaylist = source != 'tx' || isQQDailyRecommend ||
-    qqPlaylistAccountKey == getQQMusicAccountKey()
-  if (cacheGeneration == cache.generation && isCurrentQQDailyRecommend && isCurrentQQPlaylist) {
+  const isCurrentPlaylist = isQQDailyRecommend || key == getListDetailCacheKey(id, source, page)
+  if (cacheGeneration == cache.generation && isCurrentQQDailyRecommend && isCurrentPlaylist) {
     cache.set(isQQDailyRecommend ? getListDetailCacheKey(id, source, page) : key, result)
   }
   return result
@@ -318,7 +341,8 @@ export const getAndSetListDetail = async(id: string, source: LX.OnlineSource, pa
   let key = getListDetailCacheKey(id, source, page)
   const qqAccountKey = source == 'tx' ? getQQMusicAccountKey() : null
   const isCurrentRequest = () => key == listDetailInfo.key &&
-    (source != 'tx' || qqAccountKey == getQQMusicAccountKey())
+    (source != 'tx' || qqAccountKey == getQQMusicAccountKey()) &&
+    (source != 'kg' || key == getListDetailCacheKey(id, source, page))
 
   if (!isRefresh && listDetailInfo.key == key && listDetailInfo.list.length) return
 

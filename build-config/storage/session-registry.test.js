@@ -1022,7 +1022,7 @@ test('QQ transient cache:false sessions await readiness and unregister after ide
         return () => {}
       },
     },
-    './auth': { getQQMusicAccountUin: () => null },
+    '@common/platform-api/qq/auth': { getQQMusicAccountUin: () => null },
   })
   const controller = new AbortController()
   const creating = browserAuth.createQQMusicBrowserAuthSession({

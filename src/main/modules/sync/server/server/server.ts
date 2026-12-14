@@ -174,13 +174,11 @@ const handleStartServer = async(port = 9527, ip = '0.0.0.0') => await new Promis
     socket.moduleReadys = {
       list: false,
       dislike: false,
-      userApi: false,
       listProfile: false,
     }
     socket.feature = {
       list: false,
       dislike: false,
-      userApi: false,
     }
     socket.on('pong', () => {
       socket.isAlive = true
@@ -220,7 +218,6 @@ const handleStartServer = async(port = 9527, ip = '0.0.0.0') => await new Promis
     socket.remote = syncRpc.remote
     socket.remoteQueueList = syncRpc.createQueueRemote('list')
     socket.remoteQueueDislike = syncRpc.createQueueRemote('dislike')
-    socket.remoteQueueUserApi = syncRpc.createQueueRemote('userApi')
     socket.remoteQueueListProfile = syncRpc.createQueueRemote('listProfile')
     socket.addEventListener('message', ({ data }) => {
       if (typeof data != 'string') return

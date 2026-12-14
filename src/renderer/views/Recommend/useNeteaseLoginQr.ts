@@ -1,3 +1,5 @@
+import { NETEASE_QR_CODES, isNeteaseQrAuthorized, shouldContinueNeteaseQrPolling } from '@common/platform-api/netease/account'
+import { useI18n } from '@root/lang'
 import { computed, onBeforeUnmount, ref, shallowRef } from '@common/utils/vueTools'
 import {
   checkNeteaseLoginQr,
@@ -7,9 +9,9 @@ import {
   isLoggedIn,
   setNeteaseAccountStatus,
 } from '@renderer/store/netease'
-import { LOGIN_QR_PENDING_CODES } from './constants'
 
 export const useNeteaseLoginQr = (onLoginSuccess: () => Promise<void>) => {
+  const t = useI18n()
   const qrInfo = shallowRef<LX.Netease.LoginQr | null>(null)
   const qrStatusText = ref('正在生成二维码...')
   const isCreatingQr = ref(false)
@@ -64,7 +66,7 @@ export const useNeteaseLoginQr = (onLoginSuccess: () => Promise<void>) => {
     checkingKeys.delete(key)
 
     if (!canPoll(key)) return
-    if (status.code == 803) {
+    if (isNeteaseQrAuthorized(status.code)) {
       clearQrTimer()
       if (!status.isLoggedIn) {
         qrInfo.value = null
@@ -79,18 +81,27 @@ export const useNeteaseLoginQr = (onLoginSuccess: () => Promise<void>) => {
       return
     }
 
-    if (status.code == 800) {
+    if (status.code == NETEASE_QR_CODES.expired) {
       clearQrTimer()
       qrInfo.value = null
       qrStatusText.value = '二维码已过期，请重新获取'
       return
     }
 
-    qrStatusText.value = status.code == 802
+    if (!shouldContinueNeteaseQrPolling(status.code)) {
+      clearQrTimer()
+      qrInfo.value = null
+      qrStatusText.value = typeof status.message == 'string' && status.message
+        ? status.message
+        : t('netease_recommend_qr_login_failed')
+      return
+    }
+
+    qrStatusText.value = status.code == NETEASE_QR_CODES.scanned
       ? '已扫码，请在手机上确认登录'
       : status.message ?? '请使用 WY App 扫码登录'
 
-    if (LOGIN_QR_PENDING_CODES.has(status.code)) scheduleQrCheck(key)
+    scheduleQrCheck(key)
   }
 
   const handleCreateLoginQr = async() => {

@@ -1,27 +1,43 @@
 # Test inventory and commands
 
-Task E inventory: 2026-10-05, Windows, Node 22.19.0, Electron 37.6.1.
+## Test file counts (2026-12-12)
+
+The repository contains 246 test files. `npm test` selects 211 of them after type checking.
+
+| Files | Count | Selection |
+| --- | ---: | --- |
+| Default unit tests | 165 | `discoverUnitTests` in `scripts/run-unit-tests.js` |
+| Default scripts | 46 | Top-level `scripts/test-*.js` files selected by `scripts/run-test-scripts.js` |
+| Electron storage tests | 24 | `build-config/storage-electron/` |
+| Other separate suites | 11 | `separateTests` in `scripts/run-unit-tests.js` |
+
+The three `build-config` groups account for all 200 `*.test.js` files under that directory. These counts describe file discovery. The Task E tables and execution results below record the October 2026 run.
 
 ## Default commands
 
 - `npm run typecheck`: four TypeScript projects, no emit or incremental cache.
 - `npm run test:unit`: discovers all nested build-config Node tests and invokes `node --test --test-concurrency=1`. Explicit build/Electron exclusions live in `scripts/run-unit-tests.js`; failures are never exclusions.
-- `npm run test:scripts`: runs **all** 53 `scripts/test-*.js` in sorted order, each in its own Node process. Continues after failures, prints filenames and returns nonzero if any child fails or cannot start.
+- `npm run test:scripts`: runs **all** `scripts/test-*.js` in sorted order, each in its own Node process. Continues after failures, prints filenames and returns nonzero if any child fails or cannot start.
+- `npm run test:platform-api` runs `build-config/platform-api-copy.test.js`, including the Kugou and NetEase MIT notices and `extraResources` checks. It also checks that the retired NetEase dependency stays out of the manifest, webpack externals, packaging and application code. The default unit runner also selects this file.
 - `npm test`: typecheck, unit tests, then scripts. A failed stage stops subsequent stages; run test:scripts separately to inspect its failures.
 
 The runners allocate an isolated LX_TEST_STORAGE_ROOT. Successful runs remove their owned base; failed runs retain it and print its path. Test processes must not use real account/profile data.
 
 **Repair authorization (2026-10-05):** The user explicitly approved repairing the default-suite failures and five source lint errors. Historical inventory results below describe the pre-repair baseline; they are retained as evidence. Final repair validation is recorded below.
 
-## Inventory method and prerequisites
+## Task E inventory method and prerequisites (2026-10-05)
 
-All 209 pre-existing files were attempted individually: 156 build-config tests and 53 scripts. Of these, 121 build-config tests and all 53 scripts run under Node; 29 require Electron; 6 invoke a build or need packaged artifacts. Two new runner/discovery tests bring the total to 211 and default unit files to 123. All 53 scripts remain selected, including 10 using node:test and 43 direct-assertion scripts.
+The original inventory ran on Windows with Node 22.19.0 and Electron 37.6.1. It covered the files available at the time. Later additions and removals are reflected in the file counts above.
 
 Before execution, child launches, imported test loaders, file writes/removals, and profile selection were inspected. Account/API tests use mocked services and synthetic credentials; project-identity binds loopback only. Storage tests receive fresh direct fixture bases. Electron render helpers set temporary userData paths; safeStorage receives a temporary profile and isolated child APPDATA/LOCALAPPDATA. Child-only HOME/USERPROFILE/TEMP/TMP isolation was used during the inventory; the parent environment and real app were not changed.
 
 Build tests ran from a HEAD archive under .tmp/task-e/work with shared dependencies, protecting the live dist/build. Packaged tests were first attempted without app.asar (prerequisite failure/skips), then rerun using the exact Task D pack:dir app.asar. No installed application or real account was launched. The two portable launcher scenarios were safely left skipped because LX_PORTABLE_ARTIFACT was not supplied. They require a deliberately selected standalone portable artifact and Windows. Existing integration commands are preserved: test:storage:electron, test:packaged-app, test:portable-packaged-bootstrap, test:main-bundle, test:preload, test:audio-quality and test:storage. The test:preload and test:audio-quality commands now allocate their own disposable fixture environment. Direct Node invocations and the other mixed suites need an explicit LX_TEST_STORAGE_ROOT directory; Electron storage also needs Electron-built native dependencies.
 
-For build/Electron tests without a named script, invoke node scripts/run-test-environment.js --test with the file listed below (storage-electron uses ELECTRON_RUN_AS_NODE=1 with the Electron executable). Electron GUI tests require a desktop/display. Kugou main-bundle compiles into dist: run it in an isolated checkout. Never run pack.js against a live output directory; it deletes dist/build.
+For build/Electron tests without a named script, invoke node scripts/run-test-environment.js --test with the file listed below (storage-electron uses ELECTRON_RUN_AS_NODE=1 with the Electron executable). Electron GUI tests require a desktop/display. Never run pack.js against a live output directory; it deletes dist/build.
+
+The desktop Kugou tests now exercise account handling, device identity, and renderer authentication errors with the shared client. The shared library tests cover request signing, transport, recommendations, and playlist pagination. The SDK loader, lazy-loading, and package-file tests were retired with the dependency. The packaged-app suite still checks renderer routing and inspects the bundled client when `build/win-unpacked/resources/app.asar` is available.
+
+The NetEase package loader tests were retired with the dependency. `netease-requests.test.js` covers recommendation activity and `netease-login-session.test.js` covers account and QR login behaviour. `netease-client.test.js` and `netease-parsers.test.js` cover the desktop client and response parsing.
 
 Inventory logs and machine-readable results are retained locally in .tmp/task-e/. No inventory process hit its 180-second cap. Passing file status does not imply every subtest ran; skips are explicit below. The archive package absence is a prerequisite issue, not a product regression. The safeStorage child failure is recorded without claiming a diagnosed cause.
 
@@ -37,8 +53,6 @@ Node = selected by the default commands; Electron and Build/package remain separ
 | build-config/kugou-account-store.test.js | Node | PASS |
 | build-config/kugou-api-adapter.test.js | Node | PASS |
 | build-config/kugou-ipc-contract.test.js | Node | PASS |
-| build-config/kugou-main-bundle.test.js | Build/package | PASS |
-| build-config/kugou-package-files.test.js | Node | PASS |
 | build-config/kugou-packaged-app.test.js | Build/package | FAIL: Missing importSourceList mock; Windows ASAR path separator; extracted-package containment (rerun with Task D app.asar); initial run skipped 2 package cases; rerun exercised both |
 | build-config/kugou-recommend-view.test.js | Node | FAIL: Stale router/sidebar separator assertion |
 | build-config/kugou-user-playlists.test.js | Node | PASS |
@@ -63,7 +77,6 @@ Node = selected by the default commands; Electron and Build/package remain separ
 | build-config/performance/feature-policy.test.js | Node | PASS |
 | build-config/performance/lyric-analyser.test.js | Node | PASS |
 | build-config/performance/main-optional-resources.test.js | Node | PASS |
-| build-config/performance/netease-lazy-api.test.js | Node | PASS |
 | build-config/performance/performance-ipc.test.js | Node | PASS |
 | build-config/performance/recommendation-access.test.js | Node | PASS |
 | build-config/performance/recommendation-route.test.js | Node | PASS |
@@ -129,7 +142,7 @@ Node = selected by the default commands; Electron and Build/package remain separ
 | build-config/storage/atomic-json-file.test.js | Node | PASS |
 | build-config/storage/cache-callsite.test.js | Node | PASS |
 | build-config/storage/cache-manager.test.js | Node | PASS |
-| build-config/storage/cache-ownership.test.js | Node | FAIL: Five existing temporary-root ownership violations (four build/Electron fixtures plus netease/api.ts) |
+| build-config/storage/cache-ownership.test.js | Node | FAIL: Five temporary-root ownership violations at the original inventory (four build/Electron fixtures and the since-retired NetEase loader) |
 | build-config/storage/cache-phase-prerequisite.test.js | Electron | PASS |
 | build-config/storage/canonical-json.test.js | Node | PASS |
 | build-config/storage/credential-cipher.test.js | Node | PASS |
@@ -218,7 +231,6 @@ Node = selected by the default commands; Electron and Build/package remain separ
 | scripts/test-qq-music-home-renderer.js | Node | PASS |
 | scripts/test-qq-music-ipc.js | Node | PASS |
 | scripts/test-qq-music-login.js | Node | PASS |
-| scripts/test-qq-music-love-sync.js | Node | FAIL: Missing @common/utils fixture dependency |
 | scripts/test-qq-music-playlist-detail.js | Node | PASS |
 | scripts/test-qq-music-renderer-account.js | Node | PASS |
 | scripts/test-qq-music-song.js | Node | PASS |
@@ -251,10 +263,10 @@ The PR workflow targets master and runs npm ci, lint, npm test and build, plus t
 
 Original aggregate: npm test exited 1 after successful four-project typecheck; unit test totals 1,394 / pass 1,367 / fail 22 / skipped 5 (11 failing files). Separate test:scripts exited 1 with 36/53 passing (17 failing files). Isolated npm run build passed in 3m42s. Both CI guards passed positive/negative fixture checks using their actual Bash bodies.
 
-## Authorized default-suite repairs
+## Authorized default-suite repairs (2026-10-05)
 
-The default selection remains 123 build-config files and all 53 scripts. No failure was excluded and no skip was added. Real feature policy, lazy setting registration, recommendation routing/guards, repository-based account fixtures, durable Store writes, IPC envelopes, runtime cleanup and retained-retirement retry contracts replace outdated harness assumptions. GitHub replacement tests preserve rollback/error assertions and now explicitly verify fail-closed ensure before successful disposal retry. Attribution and legacy import coverage remain, with narrow audit allowances and negative probes.
+The repairs kept the original default selection and added no skips. Real feature policy, lazy setting registration, recommendation routing/guards, repository-based account fixtures, durable Store writes, IPC envelopes, runtime cleanup and retained-retirement retry contracts replace outdated harness assumptions. GitHub replacement tests preserve rollback/error assertions and now explicitly verify fail-closed ensure before successful disposal retry. Attribution and legacy import coverage remain, with narrow audit allowances and negative probes.
 
 Production fixes: QQ singleton callbacks now use the existing account/profile validator before returning a cookie, preserving malformed and mismatched-account rejection. NetEase's pinned request module receives its anonymous bootstrap token in memory through a module-local require adapter (no shared OS token file or global patch); Store clearInvalidConfig preserves invalid originals in unique adjacent directories and permits a durable replacement while strict mode/read/recovery failures remain errors. Five source lint errors are resolved while preserving the restart factory's exact shared Promise identity.
 
-**Current result: npm test and npm run lint both exit 0.** Default unit result: 1,398 tests, 1,393 pass, 0 fail, 5 unchanged skips; all 53 scripts pass. The four exact final-source noEmit/incremental-false TypeScript checks and targeted final-source lint also pass. Final isolated production build passes in 1m14s. The four affected Electron/build fixture suites pass 30/30 with no skips. See local task-E-repair-report.md for the full attempt ledger, including the first repair aggregate failures and subsequent correction. Historical Electron safeStorage and Kugou packaged-artifact failures remain outside the default-suite repair scope, and PR CI is unverified until pushed. beta-pack.yml remains unchanged with its existing beta-only trigger.
+**Both `npm test` and `npm run lint` exited 0 in the Task E repair run.** Default unit result: 1,398 tests, 1,393 pass, 0 fail, 5 unchanged skips; all 53 scripts pass. The four exact final-source noEmit/incremental-false TypeScript checks and targeted final-source lint also pass. Final isolated production build passes in 1m14s. The four affected Electron/build fixture suites pass 30/30 with no skips. See local task-E-repair-report.md for the full attempt ledger, including the first repair aggregate failures and subsequent correction. Historical Electron safeStorage and Kugou packaged-artifact failures remain outside the default-suite repair scope, and PR CI is unverified until pushed. beta-pack.yml remains unchanged with its existing beta-only trigger.

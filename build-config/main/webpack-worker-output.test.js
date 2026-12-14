@@ -40,9 +40,10 @@ test('production bundle preserves runtime environment and creates the database w
       .map(filename => fs.readFileSync(path.join(outputPath, filename), 'utf8'))
       .join('\n')
 
+    assert.ok(!applicationBundle.includes('@neteasecloudmusicapienhanced/api'))
     assert.match(
       applicationBundle,
-      /runtime = \{ platform: process\.platform, env: process\.env \}/,
+      /inputRuntime = \{ platform: process\.platform, env: process\.env \}/,
     )
     assert.doesNotMatch(
       applicationBundle,

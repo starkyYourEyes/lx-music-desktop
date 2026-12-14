@@ -211,7 +211,6 @@ export const connect = (urlInfo: LX.Sync.Client.UrlInfo, keyInfo: LX.Sync.Client
   client.remoteQueueList = syncRpc.createQueueRemote('list')
   client.remoteQueueDislike = syncRpc.createQueueRemote('dislike')
   client.remoteQueueParty = syncRpc.createQueueRemote('party')
-  client.remoteQueueUserApi = syncRpc.createQueueRemote('userApi')
   client.remoteQueueListProfile = syncRpc.createQueueRemote('listProfile')
 
   client.addEventListener('message', ({ data }) => {
@@ -250,7 +249,6 @@ export const connect = (urlInfo: LX.Sync.Client.UrlInfo, keyInfo: LX.Sync.Client
       list: false,
       dislike: false,
       party: false,
-      userApi: false,
       listProfile: false,
     }
     disconnected = false

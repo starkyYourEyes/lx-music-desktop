@@ -1,37 +1,6 @@
 const assert = require('node:assert')
-const fs = require('node:fs')
-const Module = require('node:module')
 const path = require('node:path')
-const babel = require('@babel/core')
-
-const loadTsModule = (filePath, mocks = {}) => {
-  const filename = path.resolve(filePath)
-  const source = fs.readFileSync(filename, 'utf8')
-  const { code } = babel.transformSync(source, {
-    babelrc: false,
-    configFile: false,
-    filename,
-    presets: [[require.resolve('@babel/preset-typescript'), { allowDeclareFields: true }]],
-    plugins: [require.resolve('@babel/plugin-transform-modules-commonjs')],
-  })
-
-  const loadedModule = new Module(filename, module)
-  loadedModule.filename = filename
-  loadedModule.paths = Module._nodeModulePaths(path.dirname(filename))
-
-  const originalLoad = Module._load
-  Module._load = (request, parent, isMain) => {
-    if (Object.prototype.hasOwnProperty.call(mocks, request)) return mocks[request]
-    if (request == '@renderer/core/features/recommendationAccess') return require('./test-utils/recommendation-access-enabled')
-    return originalLoad(request, parent, isMain)
-  }
-  try {
-    loadedModule._compile(code, filename)
-  } finally {
-    Module._load = originalLoad
-  }
-  return loadedModule.exports
-}
+const loadTsModule = require('./test-utils/load-ts-module')
 
 const ref = value => ({ value })
 const computed = getter => ({
@@ -404,7 +373,7 @@ const createQrHarness = ({ createQr, checkQr }) => {
       isLoggedIn,
       setNeteaseAccountStatus: status => statusUpdates.push(status),
     },
-    './constants': { LOGIN_QR_PENDING_CODES: new Set([801, 802]) },
+    '@root/lang': { useI18n: () => key => require('../src/lang/zh-cn.json')[key] },
   })
   const state = useNeteaseLoginQr(async() => { loginSuccessCount++ })
 
@@ -569,6 +538,48 @@ const testExpiredQrIsReplacedWhenLoginReopens = async() => {
   }
 }
 
+const testUnexpectedQrCodesStopPolling = async() => {
+  for (const message of ['risk control', '', undefined, 123]) {
+    const harness = createQrHarness({
+      createQr: async() => ({ key: 'blocked', qrimg: 'data:image/png;base64,test' }),
+      checkQr: async() => ({ code: 8821, message, isLoggedIn: false, profile: null }),
+    })
+    try {
+      await harness.state.handleCreateLoginQr()
+      harness.fireTimer()
+      await settle()
+      assert.strictEqual(harness.timers.size, 0)
+      assert.strictEqual(harness.state.qrStatusText.value, message === 'risk control' ? message : '二维码登录失败，请重新获取二维码')
+      assert.strictEqual(harness.state.qrInfo.value, null)
+      assert.deepStrictEqual(harness.statusUpdates, [])
+    } finally {
+      harness.restore()
+    }
+  }
+}
+
+const testPendingAndFailedQrChecksKeepPolling = async() => {
+  const checks = [{ code: 801, message: 'waiting' }, { code: 802 }]
+  const harness = createQrHarness({
+    createQr: async() => ({ key: 'pending', qrimg: 'data:image/png;base64,test' }),
+    checkQr: async() => {
+      if (checks.length) return checks.shift()
+      throw new Error('Failed to check login QR status')
+    },
+  })
+  try {
+    await harness.state.handleCreateLoginQr()
+    for (const text of ['waiting', '已扫码，请在手机上确认登录', 'Failed to check login QR status']) {
+      harness.fireTimer()
+      await settle()
+      assert.strictEqual(harness.timers.size, 1)
+      assert.strictEqual(harness.state.qrStatusText.value, text)
+    }
+  } finally {
+    harness.restore()
+  }
+}
+
 const groups = {
   recommend: [
     testSameAccountCacheHitRetainsPendingBackgroundOwnership,
@@ -580,6 +591,8 @@ const groups = {
     testRecommendationCachesAreAccountScopedAcrossRemounts,
   ],
   qr: [
+    testUnexpectedQrCodesStopPolling,
+    testPendingAndFailedQrChecksKeepPolling,
     testProviderSwitchCloseInvalidatesInflightQrCreate,
     testProviderSwitchCloseInvalidatesInflightQrCheck,
     testUnmountInvalidatesInflightQrCreate,

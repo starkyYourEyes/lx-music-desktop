@@ -11,7 +11,7 @@ const isWin = process.platform == 'win32'
 
 const defaultSetting: LX.AppSetting = {
   ...migratePerformanceSettings({}),
-  version: '2.2.0',
+  version: '2.3.0',
 
   'common.windowSizeId': 5,
   'common.fontSize': 16,
@@ -85,6 +85,7 @@ const defaultSetting: LX.AppSetting = {
   'player.soundEffect.panner.soundR': 5,
   'player.soundEffect.panner.speed': 25,
   'player.soundEffect.pitchShifter.playbackRate': 1,
+  'player.soundEffect.panelTab': 'eq',
 
   'playDetail.isZoomActiveLrc': false,
   'playDetail.isShowLyricProgressSetting': false,
@@ -187,8 +188,6 @@ const defaultSetting: LX.AppSetting = {
   'sync.mode': 'server',
   'sync.enable': false,
   'sync.server.port': '23332',
-  'sync.server.allowUserApiPush': false,
-  'sync.server.allowUserApiPull': true,
   'sync.server.maxSsnapshotNum': 5,
   'sync.client.host': '',
 

@@ -5,7 +5,6 @@ const { spawnSync } = require('node:child_process')
 // These suites need Electron, invoke webpack, or inspect/launch packaged artifacts.
 // Baseline failures are NOT exclusions. See build-config/TESTS.md for the inventory.
 const separateTests = new Set([
-  'kugou-main-bundle.test.js',
   'kugou-packaged-app.test.js',
   'main/webpack-worker-output.test.js',
   'packaged-app.test.js',

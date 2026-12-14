@@ -12,7 +12,9 @@ type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string
 const assertStorageRecord: (value: unknown, field: string) => asserts value is Record<string, unknown> = assertRecord
 const assertStorageString: (value: unknown, field: string, minimum: number, maximum: number) => asserts value is string = assertBoundedString
 
-export type PersistedAppSettingV1 = Omit<LX.AppSetting, WebDAVCredentialSettingKey>
+export type PersistedAppSettingV1 = Omit<LX.AppSetting, WebDAVCredentialSettingKey> & {
+  'netease.installId'?: string
+}
 
 export interface SettingsDocumentV1 {
   storageSchemaVersion: 1
@@ -143,6 +145,10 @@ export const replaceOrdinarySettings = (
 ): SettingsDocumentV1 => {
   const currentDocument = parseSettingsDocument(current)
   const persistedSetting = parseReplacementSetting(setting)
+  // This main-process value survives ordinary saves and cannot be set by a settings import.
+  const installId = currentDocument.setting['netease.installId']
+  if (installId === undefined) delete persistedSetting['netease.installId']
+  else persistedSetting['netease.installId'] = installId
   return {
     storageSchemaVersion: STORAGE_SCHEMA_VERSION,
     version: persistedSetting.version,

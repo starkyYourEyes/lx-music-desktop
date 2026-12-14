@@ -56,7 +56,6 @@ export const uploadLocalMusicToWebDAV = async(musicInfo: LX.Music.MusicInfoLocal
     const webDAVMusicInfo = await uploadLocalMusicToWebDAVIpc(toRaw(musicInfo))
     await addListMusics(LIST_IDS.WEBDAV, [webDAVMusicInfo], undefined, {
       skipLocalWebDAVSync: true,
-      skipNeteaseSync: true,
     })
     return webDAVMusicInfo
   } finally {

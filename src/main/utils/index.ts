@@ -66,6 +66,7 @@ const webDAVCredentialSettingKeys = ['webdav.username', 'webdav.password'] as co
 export const sanitizeSettingUpdate = (setting?: Partial<LX.AppSetting>): Partial<LX.AppSetting> | undefined => {
   if (setting == null) return setting
   const sanitized = { ...setting }
+  Reflect.deleteProperty(sanitized, 'netease.installId')
   for (const key of webDAVCredentialSettingKeys) Reflect.deleteProperty(sanitized, key)
   if (Object.hasOwn(sanitized, 'webdav.url')) {
     try {
@@ -250,6 +251,7 @@ export const updateSettingDurable = async(patch: Partial<LX.AppSetting>) => {
   await getStore(STORE_NAMES.APP_SETTINGS).updateDurable(snapshot => {
     const document = parseSettingsDocument(snapshot)
     const current: LX.AppSetting = { ...defaultSetting, ...document.setting }
+    Reflect.deleteProperty(current, 'netease.installId')
     const normalized = normalizePerformancePatch(current, sanitized) as Partial<LX.AppSetting>
     result = normalizePlaybackSettingResult(mergeSetting(current, normalized))
     return { ...snapshot, ...replaceOrdinarySettings(document, result.setting) }

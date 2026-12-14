@@ -7,12 +7,6 @@ SettingGroup(:title="syncEnableServerTitle")
   SettingRow(:label="$t('setting__sync_server_port')" label-id="sync_server_port")
     template(#control)
       base-input(:class="$style.portInput" aria-labelledby="sync_server_port" :model-value="appSetting['sync.server.port']" :disabled="sync.enable" type="number" :placeholder="$t('setting__sync_server_port_tip')" @update:model-value="setSyncServerPort")
-  SettingRow(:label="$t('setting__sync_server_allow_user_api_push')" :description="$t('setting__sync_server_allow_user_api_push_tip')" label-for="setting_sync_allow_user_api_push")
-    template(#control)
-      SettingSwitch(id="setting_sync_allow_user_api_push" :model-value="appSetting['sync.server.allowUserApiPush']" @update:model-value="updateSetting({ 'sync.server.allowUserApiPush': $event })")
-  SettingRow(:label="$t('setting__sync_server_allow_user_api_pull')" :description="$t('setting__sync_server_allow_user_api_pull_tip')" label-for="setting_sync_allow_user_api_pull")
-    template(#control)
-      SettingSwitch(id="setting_sync_allow_user_api_pull" :model-value="appSetting['sync.server.allowUserApiPull']" @update:model-value="updateSetting({ 'sync.server.allowUserApiPull': $event })")
   .setting-block
     base-btn.btn(min :disabled="!sync.server.status.status" @click="refreshSyncCode") {{ $t('setting__sync_server_refresh_code') }}
     base-btn.btn(min @click="isShowDeviceListModal = true") {{ $t('setting__sync_server_show_device_list') }}
@@ -29,7 +23,6 @@ import { debounce } from '@common/utils/common'
 import ServerDeviceListModal from './ServerDeviceListModal.vue'
 import SettingGroup from '../common/SettingGroup.vue'
 import SettingRow from '../common/SettingRow.vue'
-import SettingSwitch from '../common/SettingSwitch.vue'
 
 export default {
   name: 'SettingSyncServer',
@@ -37,7 +30,6 @@ export default {
     ServerDeviceListModal,
     SettingGroup,
     SettingRow,
-    SettingSwitch,
   },
   setup() {
     const t = useI18n()
@@ -70,7 +62,6 @@ export default {
 
     return {
       appSetting,
-      updateSetting,
       sync,
       syncEnableServerTitle,
       setSyncServerPort,

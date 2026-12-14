@@ -93,12 +93,17 @@ for (const kind of ['GuessLike', 'BrushMode']) {
     const constants = { QQ_GUESS_LIKE_TEMP_LIST_ID: 'guess', QQ_BRUSH_MODE_TEMP_LIST_ID: 'brush' }
     const ipc = async continuation => { calls.push(continuation); return [{ id: calls.length == 1 ? 'one' : 'two', meta: {} }] }
     const actions = loadTs(`src/renderer/store/${folder}/action.ts`, {
-      '@common/utils/vueTools': { ...vue, markRawList: list => list }, '@common/constants': { LIST_IDS: { TEMP: 'temp' } },
-      '@renderer/core/player': { playList() {} }, '@renderer/store/list/action': { setTempList: async id => { tempListMeta.id = id } },
-      '@renderer/store/list/state': { tempListMeta }, '@renderer/store/player/action': { clearPlayedList() {} },
-      '@renderer/store/player/state': { playInfo, playMusicInfo }, '@renderer/store/setting': { appSetting: h.settings },
+      '@common/utils/vueTools': { ...vue, markRawList: list => list },
+      '@common/constants': { LIST_IDS: { TEMP: 'temp' } },
+      '@renderer/core/player': { playList() {} },
+      '@renderer/store/list/action': { setTempList: async id => { tempListMeta.id = id } },
+      '@renderer/store/list/state': { tempListMeta },
+      '@renderer/store/player/action': { clearPlayedList() {} },
+      '@renderer/store/player/state': { playInfo, playMusicInfo },
+      '@renderer/store/setting': { appSetting: h.settings },
       '@renderer/utils/ipc': { getQQMusicGuessLikeSongs: ipc, getQQMusicBrushSongs: ipc },
-      '@renderer/views/Recommend/constants': constants, './state': state,
+      '@renderer/views/Recommend/constants': constants,
+      './state': state,
       '@renderer/core/features/recommendationAccess': h.api,
     })
     const enter = actions[brush ? 'enterQQBrushMode' : 'enterQQGuessLikeMode']
@@ -128,9 +133,13 @@ test('NetEase and Kugou pages discard pending responses when disabled', async() 
       const { useRecommendData } = loadTs('src/renderer/views/Recommend/useRecommendData.ts', {
         '@common/utils/vueTools': vue,
         '@renderer/utils/ipc': { getNeteaseRecommendPlaylists: request },
-        '@renderer/store/netease': { isLoggedIn: vue.ref(false) }, '@renderer/store/setting': { appSetting: h.settings },
-        '@renderer/store/privateFm/state': { isPrivateFmMode: vue.ref(false) }, '@renderer/store/privateFm/action': {}, '@renderer/store/dailyRecommend/action': {},
-        './constants': { RECOMMEND_CACHE_TTL: 10000, EXPLORE_PLAYLIST_LIMIT: 30 }, '@renderer/core/features/recommendationAccess': h.api,
+        '@renderer/store/netease': { isLoggedIn: vue.ref(false) },
+        '@renderer/store/setting': { appSetting: h.settings },
+        '@renderer/store/privateFm/state': { isPrivateFmMode: vue.ref(false) },
+        '@renderer/store/privateFm/action': {},
+        '@renderer/store/dailyRecommend/action': {},
+        './constants': { RECOMMEND_CACHE_TTL: 10000, EXPLORE_PLAYLIST_LIMIT: 30 },
+        '@renderer/core/features/recommendationAccess': h.api,
       })
       const page = scope.run(() => useRecommendData({ accountKey: vue.ref('account'), isExploreMode: vue.ref(true), playlistScrollRef: vue.ref(null), onHomeSongsUpdated() {} }))
       const pending = page.loadRecommendPlaylists()
@@ -140,8 +149,10 @@ test('NetEase and Kugou pages discard pending responses when disabled', async() 
       assert.equal(page.recommendPlaylists.value.length, 0)
     } else {
       const { useKugouRecommendData } = loadTs('src/renderer/views/KugouRecommend/useKugouRecommendData.ts', {
-        '@common/utils/vueTools': { ...vue, onBeforeUnmount() {} }, '@common/kugouMusic': { isKugouAuthError: () => false },
-        '@renderer/store/kugouMusic': {}, '@renderer/utils/ipc': { getKugouPublicRecommendation: request },
+        '@common/utils/vueTools': { ...vue, onBeforeUnmount() {} },
+        '@common/kugouMusic': { isKugouAuthError: () => false },
+        '@renderer/store/kugouMusic': {},
+        '@renderer/utils/ipc': { getKugouPublicRecommendation: request },
         '@renderer/core/features/recommendationAccess': h.api,
       })
       const page = scope.run(() => useKugouRecommendData({ accountKey: vue.ref(null) }))
@@ -162,11 +173,16 @@ test('NetEase FM survives disable, stops its session on exit and cannot start a 
   const playInfo = { playerListId: 'temp' }; const playMusicInfo = { musicInfo: { id: 'one' } }; const tempListMeta = { id: '' }
   const requests = []
   const actions = loadTs('src/renderer/store/privateFm/action.ts', {
-    '@common/utils/vueTools': { ...vue, markRawList: value => value }, '@common/constants': { LIST_IDS: { TEMP: 'temp' } },
-    '@renderer/store/player/state': { playInfo, playMusicInfo }, '@renderer/store/player/action': { clearPlayedList() {} },
-    '@renderer/core/player': { playList() {} }, '@renderer/store/list/action': { setTempList: async id => { tempListMeta.id = id } },
-    '@renderer/store/list/state': { tempListMeta }, '@renderer/utils/ipc': { getNeteasePrivateFm: async params => { requests.push(params.continuation); return [{ id: requests.length == 1 ? 'one' : 'two', meta: {} }] } },
-    './state': state, '@renderer/core/features/recommendationAccess': h.api,
+    '@common/utils/vueTools': { ...vue, markRawList: value => value },
+    '@common/constants': { LIST_IDS: { TEMP: 'temp' } },
+    '@renderer/store/player/state': { playInfo, playMusicInfo },
+    '@renderer/store/player/action': { clearPlayedList() {} },
+    '@renderer/core/player': { playList() {} },
+    '@renderer/store/list/action': { setTempList: async id => { tempListMeta.id = id } },
+    '@renderer/store/list/state': { tempListMeta },
+    '@renderer/utils/ipc': { getNeteasePrivateFm: async params => { requests.push(params.continuation); return [{ id: requests.length == 1 ? 'one' : 'two', meta: {} }] } },
+    './state': state,
+    '@renderer/core/features/recommendationAccess': h.api,
   })
   await actions.enterPrivateFmMode()
   h.settings['performance.features.neteaseRecommend'] = 'off'
@@ -185,16 +201,22 @@ test('restored active FM registers its session before asking for continuation', 
   state.isPrivateFmMode.value = true
   state.privateFmQueue.push({ id: 'one', meta: {} })
   const actions = loadTs('src/renderer/store/privateFm/action.ts', {
-    '@common/utils/vueTools': { ...vue, markRawList: value => value }, '@common/constants': { LIST_IDS: { TEMP: 'temp' } },
+    '@common/utils/vueTools': { ...vue, markRawList: value => value },
+    '@common/constants': { LIST_IDS: { TEMP: 'temp' } },
     '@renderer/store/player/state': { playInfo: { playerListId: 'temp' }, playMusicInfo: { musicInfo: { id: 'one' } } },
-    '@renderer/store/player/action': {}, '@renderer/core/player': {}, '@renderer/store/list/action': { setTempList: async() => {} },
+    '@renderer/store/player/action': {},
+    '@renderer/core/player': {},
+    '@renderer/store/list/action': { setTempList: async() => {} },
     '@renderer/store/list/state': { tempListMeta: { id: state.PRIVATE_FM_TEMP_LIST_ID } },
-    '@renderer/utils/ipc': { getNeteasePrivateFm: async params => {
-      assert.equal(h.markers.at(-1).params.featureSession, 'start')
-      assert.equal(params.continuation, true)
-      return [{ id: 'two' }]
-    } },
-    './state': state, '@renderer/core/features/recommendationAccess': h.api,
+    '@renderer/utils/ipc': {
+      getNeteasePrivateFm: async params => {
+        assert.equal(h.markers.at(-1).params.featureSession, 'start')
+        assert.equal(params.continuation, true)
+        return [{ id: 'two' }]
+      },
+    },
+    './state': state,
+    '@renderer/core/features/recommendationAccess': h.api,
   })
   await actions.ensurePrivateFmNextSongs()
   assert.equal(state.privateFmQueue.length, 2)
@@ -206,10 +228,14 @@ test('daily recommendation results cannot refill a cache after disable/re-enable
   const state = { dailyRecommendSongs: [], isLoadingDailyRecommend: vue.ref(false) }
   let requests = 0
   const actions = loadTs('src/renderer/store/dailyRecommend/action.ts', {
-    '@common/utils/vueTools': { ...vue, markRawList: value => value }, '@common/constants': {},
-    '@renderer/store/player/action': {}, '@renderer/core/player': {}, '@renderer/store/list/action': {},
+    '@common/utils/vueTools': { ...vue, markRawList: value => value },
+    '@common/constants': {},
+    '@renderer/store/player/action': {},
+    '@renderer/core/player': {},
+    '@renderer/store/list/action': {},
     '@renderer/utils/ipc': { getNeteaseRecommendSongs: async() => { requests++; return response.promise } },
-    './state': state, '@renderer/core/features/recommendationAccess': h.api,
+    './state': state,
+    '@renderer/core/features/recommendationAccess': h.api,
   })
   const pending = actions.loadDailyRecommendSongs()
   h.settings['performance.features.neteaseRecommend'] = 'off'
@@ -225,7 +251,8 @@ test('disable during a session registration revokes the marker and never reports
   const settings = vue.reactive({ 'performance.features.qqRecommend': 'onDemand' })
   const response = deferred(); const markers = []
   const api = loadTs('src/renderer/core/features/recommendationAccess.ts', {
-    vue, '@common/performance/featurePolicy': featurePolicy,
+    vue,
+    '@common/performance/featurePolicy': featurePolicy,
     '@renderer/store/setting': { appSetting: settings },
     '@common/rendererIpc': { rendererInvoke: async(_channel, params) => { markers.push(params.featureSession); if (params.featureSession == 'start') await response.promise } },
     '@common/ipcNames': { WIN_MAIN_RENDERER_EVENT_NAME: {} },
@@ -249,14 +276,17 @@ for (const [folder, enterName, activeName, session, feature] of [
     const songs = async() => [{ id: 'one', meta: {} }]
     let plays = 0
     const actions = loadTs(`src/renderer/store/${folder}/action.ts`, {
-      '@common/utils/vueTools': { ...vue, markRawList: list => list }, '@common/constants': { LIST_IDS: { TEMP: 'temp' } },
+      '@common/utils/vueTools': { ...vue, markRawList: list => list },
+      '@common/constants': { LIST_IDS: { TEMP: 'temp' } },
       '@renderer/core/player': { playList() { plays++ } },
       '@renderer/store/list/action': { setTempList: install },
       '@renderer/store/list/state': { tempListMeta: { id: 'previous' } },
-      '@renderer/store/player/action': { clearPlayedList() {} }, '@renderer/store/player/state': { playInfo: {}, playMusicInfo: {} },
+      '@renderer/store/player/action': { clearPlayedList() {} },
+      '@renderer/store/player/state': { playInfo: {}, playMusicInfo: {} },
       '@renderer/store/setting': { appSetting: h.settings },
       '@renderer/utils/ipc': { getQQMusicGuessLikeSongs: songs, getQQMusicBrushSongs: songs, getNeteasePrivateFm: songs },
-      '@renderer/views/Recommend/constants': {}, './state': state,
+      '@renderer/views/Recommend/constants': {},
+      './state': state,
       '@renderer/core/features/recommendationAccess': h.api,
     })
     return { ...h, state, actions, get plays() { return plays } }
@@ -286,7 +316,7 @@ for (const [folder, enterName, activeName, session, feature] of [
   })
 }
 
-test('main IPC gates page-only endpoints while preserving account and core music requests', async() => {
+test('main IPC gates page-only endpoints while preserving account requests', async() => {
   for (const [provider, feature, pageChannel] of [
     ['netease', 'neteaseRecommend', 'netease_get_home_recommendation'],
     ['qqMusic', 'qqRecommend', 'qq_music_get_home_recommendation'],
@@ -299,7 +329,8 @@ test('main IPC gates page-only endpoints while preserving account and core music
     const { default: init } = loadTs(`src/main/modules/winMain/rendererEvent/${provider}.ts`, {
       '@common/ipcNames': { WIN_MAIN_RENDERER_EVENT_NAME: new Proxy({}, { get: (_target, name) => name }) },
       '@common/mainIpc': { mainHandle: (name, callback) => handlers.set(name, callback) },
-      ['@main/modules/' + provider]: providerApi, '@main/services/recommendationSessions': h.api,
+      ['@main/modules/' + provider]: providerApi,
+      '@main/services/recommendationSessions': h.api,
     }, { global: { lx: { event_app: { on() {} } } } })
     init()
     await assert.rejects(handlers.get(pageChannel)({ event: h.event, params: {} }), /disabled/)
@@ -307,10 +338,6 @@ test('main IPC gates page-only endpoints while preserving account and core music
     const accountChannel = provider == 'netease' ? 'netease_get_account_status' : provider == 'qqMusic' ? 'qq_music_get_account_status' : 'kugou_music_get_account_status'
     await handlers.get(accountChannel)({ event: h.event })
     assert.equal(calls[0], 'getAccountStatus')
-    if (provider == 'netease') {
-      await handlers.get('netease_get_music_url')({ event: h.event, params: {} })
-      assert.equal(calls[1], 'getMusicUrl')
-    }
   }
 })
 
@@ -326,8 +353,11 @@ test('NetEase page keeps its loaded recommendation across leave and re-entry, an
         return sections.includes('charts') ? { charts: [{ id: 'chart' }] } : { radarPlaylists: [{ id: 'radar' }], styleSongs: [], dailySongCategoryPlaylists: [], similarSongs: [], recommendPlaylists: [] }
       },
     },
-    '@renderer/store/netease': { isLoggedIn: vue.ref(false) }, '@renderer/store/setting': { appSetting: h.settings },
-    '@renderer/store/privateFm/state': { isPrivateFmMode: vue.ref(false) }, '@renderer/store/privateFm/action': {}, '@renderer/store/dailyRecommend/action': {},
+    '@renderer/store/netease': { isLoggedIn: vue.ref(false) },
+    '@renderer/store/setting': { appSetting: h.settings },
+    '@renderer/store/privateFm/state': { isPrivateFmMode: vue.ref(false) },
+    '@renderer/store/privateFm/action': {},
+    '@renderer/store/dailyRecommend/action': {},
     './constants': { RECOMMEND_CACHE_TTL: Number.POSITIVE_INFINITY, EXPLORE_PLAYLIST_LIMIT: 30, HOME_RECOMMEND_PLAYLIST_LIMIT: 12, HOME_SONG_LIMIT: 12 },
     '@renderer/core/features/recommendationAccess': h.api,
   })
@@ -360,7 +390,8 @@ test('Kugou page keeps its loaded recommendation across leave and re-entry, and 
   const h = rendererHarness()
   const calls = { public: 0, rank: 0, daily: 0 }
   const { useKugouRecommendData } = loadTs('src/renderer/views/KugouRecommend/useKugouRecommendData.ts', {
-    '@common/utils/vueTools': { ...vue, onBeforeUnmount() {} }, '@common/kugouMusic': { isKugouAuthError: () => false },
+    '@common/utils/vueTools': { ...vue, onBeforeUnmount() {} },
+    '@common/kugouMusic': { isKugouAuthError: () => false },
     '@renderer/store/kugouMusic': {},
     '@renderer/utils/ipc': {
       getKugouPublicRecommendation: async() => { calls.public++; return { playlists: [{ id: 'playlist' }], ranks: [] } },

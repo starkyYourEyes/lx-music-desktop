@@ -38,8 +38,6 @@ const loadListAction = ({ metadata = {}, setProfile = async() => {}, errors = []
     '@common/utils/vueTools': { toRaw: value => value },
     '@common/constants': { LIST_IDS: { DEFAULT: 'default', LOVE: 'love', WEBDAV: 'webdav', TEMP: 'temp' } },
     '@renderer/utils/ipc': {
-      likeNeteaseMusic: async() => {},
-      likeQQMusic: async() => {},
       listWebDAVMusics: async() => [],
       uploadLocalMusicToWebDAV: async music => music,
     },

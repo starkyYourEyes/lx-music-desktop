@@ -1,3 +1,4 @@
+import '../platformRuntime'
 import type { AccountRepository } from '@main/storage/accounts/accountRepository'
 import type { MusicUrlAuthorizationService } from '@main/services/musicUrlAuthorization'
 import {
@@ -6,23 +7,24 @@ import {
   type QQMusicInternalLoginCheck,
   type QQMusicLoginQr,
 } from './login'
-import { getQQMusicAccountUin } from './auth'
+import { getQQMusicAccountUin } from '@common/platform-api/qq/auth'
 import {
   createQQMusicCredentialService,
   isQQMusicCredentialRefreshError,
   type QQMusicCredentialService,
   type QQMusicCredentialRefreshErrorKind,
-} from './credential'
+} from '@common/platform-api/qq/credential'
 import {
   createQQMusicSongService,
   isQQMusicAuthError,
   QQMusicAuthError,
-} from './song'
-import { createQQMusicDailyRecommendService } from './dailyRecommend'
-import { createQQMusicHomeRecommendService } from './homeRecommend'
-import { createQQMusicPlaylistDetailService } from './playlistDetail'
-import { createQQMusicFeedbackService } from './feedback'
-import { createQQMusicUserPlaylistService } from './userPlaylists'
+} from '@common/platform-api/qq/song'
+import { createQQMusicDailyRecommendService } from '@common/platform-api/qq/dailyRecommend'
+import { createQQMusicHomeRecommendService } from '@common/platform-api/qq/homeRecommend'
+import { createQQMusicPlaylistDetailService } from '@common/platform-api/qq/playlistDetail'
+import { createQQMusicFeedbackService } from '@common/platform-api/qq/feedback'
+import { createQQMusicUserPlaylistService } from '@common/platform-api/qq/userPlaylists'
+import { createQQMusicLikedSongService } from '@common/platform-api/qq/likedSongs'
 
 const CHECK_ERROR = 'QQ Music login check failed'
 const MAX_SCHEDULE_DELAY_MS = 2_147_483_647
@@ -566,10 +568,20 @@ export const createQQMusicAccountService = ({
     getUserPlaylists,
     likeMusic,
     dislikeMusic,
+    runAuthenticatedRequest,
   }
 }
 
 let accountService: ReturnType<typeof createQQMusicAccountService> | undefined
+
+export interface QQMusicLikedRequests {
+  getUserPlaylists: (kinds?: readonly LX.PlatformPlaylistKind[]) => Promise<LX.PlatformPlaylistSummary[]>
+  getLikedSongs: () => Promise<LX.Music.MusicInfo_tx[]>
+  resolveSongIds: (mids: string[]) => Promise<Map<string, { songId: number, songType: number }>>
+  addLiked: (items: Array<{ songId: number, songType: number }>) => Promise<void>
+  removeLiked: (items: Array<{ songId: number, songType: number }>) => Promise<void>
+}
+let likedRequests: QQMusicLikedRequests | undefined
 
 const getAccountService = () => {
   if (accountService) return accountService
@@ -585,6 +597,18 @@ const getAccountService = () => {
   const homeRecommendService = createQQMusicHomeRecommendService({ getCookie })
   const playlistDetailService = createQQMusicPlaylistDetailService({ getCookie })
   const feedbackService = createQQMusicFeedbackService({ getCookie })
+  const userPlaylistService = createQQMusicUserPlaylistService({
+    getCookie,
+    getProfile: () => getAccountData(accounts).profile,
+  })
+  const likedSongService = createQQMusicLikedSongService({ getCookie })
+  likedRequests = {
+    getUserPlaylists: userPlaylistService.getUserPlaylists,
+    getLikedSongs: likedSongService.getLikedSongs,
+    resolveSongIds: likedSongService.resolveSongIds,
+    addLiked: feedbackService.addLiked,
+    removeLiked: feedbackService.removeLiked,
+  }
   accountService = createQQMusicAccountService({
     accounts,
     loginService,
@@ -593,6 +617,7 @@ const getAccountService = () => {
     homeRecommendService,
     playlistDetailService,
     feedbackService,
+    userPlaylistService,
     credentialService,
     musicUrlAuthorization,
   })
@@ -632,3 +657,18 @@ export const likeMusic = async(musicInfo: LX.Music.MusicInfo_tx) => {
 export const dislikeMusic = async(musicInfo: LX.Music.MusicInfo_tx) => {
   await getAccountService().dislikeMusic(musicInfo)
 }
+// Liked songs sync: raw requests without the auth wrapper. Callers run a whole operation
+// inside runQQMusicAuthenticatedRequest, so an auth error refreshes once and retries it.
+export const getQQMusicLikedRequests = (): QQMusicLikedRequests => {
+  getAccountService()
+  return likedRequests!
+}
+export const runQQMusicAuthenticatedRequest = async<T>(request: () => Promise<T>): Promise<T> => {
+  return getAccountService().runAuthenticatedRequest(request)
+}
+// Liked songs sync: the logged-in uin, or '' when logged out. Refreshing credentials keeps it.
+export const getQQMusicAccountIdentity = (): string => {
+  const status = getAccountService().getAccountStatus()
+  return status.isLoggedIn && status.profile ? status.profile.uin : ''
+}
+export { isQQMusicAuthError }

@@ -101,6 +101,8 @@ export const reconcilePlatformPlaylistSummaries = async(
       kind: summary.kind,
       accountKey: summary.accountKey,
       ...(summary.coverUrl ? { coverUrl: summary.coverUrl } : {}),
+      // 账号自己的"我喜欢"；profile 写入是合并，曾经标过的要显式改回 false
+      ...(summary.liked === true || updateInfo[id]?.profile?.liked === true ? { liked: summary.liked === true } : {}),
       lastSyncAt: updateInfo[id]?.profile?.lastSyncAt ?? 0,
     }])
   }

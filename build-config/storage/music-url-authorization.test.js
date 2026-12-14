@@ -17,10 +17,10 @@ const deferred = () => {
 
 const loadAuthorizationModule = () => {
   const cacheValidation = loadTsModule(path.join(root, 'src/common/storage/cacheValidation.ts'))
-  const qqMusicAuth = loadTsModule(path.join(root, 'src/main/modules/qqMusic/auth.ts'))
+  const qqMusicAuth = loadTsModule(path.join(root, 'src/common/platform-api/qq/auth.ts'))
   return loadTsModule(path.join(root, 'src/main/services/musicUrlAuthorization.ts'), {
     '@common/storage/cacheValidation': cacheValidation,
-    '@main/modules/qqMusic/auth': qqMusicAuth,
+    '@common/platform-api/qq/auth': qqMusicAuth,
   })
 }
 

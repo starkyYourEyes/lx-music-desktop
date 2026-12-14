@@ -1,4 +1,7 @@
 import { EventEmitter } from 'events'
+import { LIST_IDS } from '@common/constants'
+import { log } from '@common/utils'
+import { likedSync } from '@main/modules/platformLiked'
 // import {
 //   // getAllUserList as getAllUserListByDB,
 //   createUserLists,
@@ -23,6 +26,16 @@ const fixListIdType = (lists: LX.List.UserListInfo[] | LX.List.UserListInfoFull[
         list.id = String(list.id)
       }
     }
+  }
+}
+
+// 读"我喜欢"失败时不同步，也不影响本地操作
+const readLoveList = async(): Promise<LX.Music.MusicInfo[] | null> => {
+  try {
+    return await global.lx.worker.dbService.getListMusics(LIST_IDS.LOVE)
+  } catch (error) {
+    log.warn('Read Liked songs for platform sync failed:', error)
+    return null
   }
 }
 
@@ -113,6 +126,8 @@ export class Event extends EventEmitter {
     await global.lx.worker.dbService.musicsAdd(listId, musicInfos, addMusicLocationType)
     this.emit('list_music_add', listId, musicInfos, addMusicLocationType, isRemote)
     this.list_changed()
+    // 本地加入"我喜欢"后同步到平台，后台进行，不等它
+    if (!isRemote && listId == LIST_IDS.LOVE) void likedSync.added([...musicInfos])
   }
 
   /**
@@ -127,6 +142,12 @@ export class Event extends EventEmitter {
     await global.lx.worker.dbService.musicsMove(fromId, toId, musicInfos, addMusicLocationType)
     this.emit('list_music_move', fromId, toId, musicInfos, addMusicLocationType, isRemote)
     this.list_changed()
+    if (isRemote || fromId == toId) return
+    if (toId == LIST_IDS.LOVE) void likedSync.added([...musicInfos])
+    else if (fromId == LIST_IDS.LOVE) {
+      const remaining = await readLoveList()
+      if (remaining) void likedSync.removed([...musicInfos], remaining)
+    }
   }
 
   /**
@@ -135,11 +156,21 @@ export class Event extends EventEmitter {
    * @param listId 列表Id
    * @param ids 要删除歌曲的id
    * @param isRemote 是否属于远程操作
+   * @param options.platformSync 为 false 时从"我喜欢"移除不同步到平台
    */
-  async list_music_remove(listId: string, ids: string[], isRemote: boolean = false) {
+  async list_music_remove(listId: string, ids: string[], isRemote: boolean = false, options: { platformSync?: boolean } = {}) {
+    // 只拿到 id，删除前先读出这些歌的完整信息
+    let removed: LX.Music.MusicInfo[] | null = null
+    if (!isRemote && listId == LIST_IDS.LOVE && options.platformSync !== false) {
+      const idSet = new Set(ids)
+      removed = (await readLoveList())?.filter(musicInfo => idSet.has(musicInfo.id)) ?? null
+    }
     await global.lx.worker.dbService.musicsRemove(listId, ids)
     this.emit('list_music_remove', listId, ids, isRemote)
     this.list_changed()
+    if (!removed?.length) return
+    const remaining = await readLoveList()
+    if (remaining) void likedSync.removed(removed, remaining)
   }
 
   /**

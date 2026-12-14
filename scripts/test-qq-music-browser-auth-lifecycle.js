@@ -135,7 +135,7 @@ const auth = loadTsModule(
         },
       },
     },
-    './auth': {
+    '@common/platform-api/qq/auth': {
       getQQMusicAccountUin: cookie =>
         /(?:^|;\s*)uin=([^;]+)/.exec(cookie)?.[1] ?? '',
     },

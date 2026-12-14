@@ -153,6 +153,13 @@ export default (setting: any): Partial<LX.AppSetting> => {
     setting.version = '2.2.0'
   }
 
+  if (compareVer(setting.version, '2.3.0') < 0) {
+    // 环绕速度改为数值越大越快（旧：周期 0.72·v，新：周期 0.72·(51−v)），镜像已保存的值以保持原速度
+    const speed = setting['player.soundEffect.panner.speed']
+    if (typeof speed == 'number') setting['player.soundEffect.panner.speed'] = 51 - speed
+    setting.version = '2.3.0'
+  }
+
   if (setting['desktopLyric.style.paddingY'] != null) {
     setting['desktopLyric.style.paddingTop'] ??= setting['desktopLyric.style.paddingY']
     setting['desktopLyric.style.paddingBottom'] ??= setting['desktopLyric.style.paddingY']

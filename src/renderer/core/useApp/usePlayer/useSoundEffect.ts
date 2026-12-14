@@ -1,15 +1,25 @@
 import { computed, watch } from '@common/utils/vueTools'
 import { onScopeDispose } from 'vue'
 import {
-  freqs, getAudioContext, setEqualizerGains, setSoundEffectMode, setConvolver,
-  setPannerSoundR, setPannerSpeed, startPanner, stopPanner, setConvolverMainGain,
+  getAudioContext, getEffectsSampleRate, setEqualizer, setSoundEffectMode, setConvolver,
+  setPannerSoundR, setPannerPeriod, startPanner, stopPanner, setConvolverMainGain,
   setConvolverSendGain, setPitchShifter, setAudioFeaturePolicy, prepareAudioFeature,
   getAudioFeatureState, subscribeAudioFeatureState,
 } from '@renderer/plugins/player'
 import { getFeatureMode } from '@common/performance/featurePolicy'
+import { autoPreamp, effectiveBands } from '@common/soundEffect/eqMath'
+import { reverbGains } from '@common/soundEffect/mix'
+import { REVERBS } from '@common/soundEffect/reverbs'
+import type { EqBand } from '@common/soundEffect/types'
 import { reportFeatureState, registerFeaturePreparation } from '@renderer/core/features/runtime'
+import { commitParams, initSoundEffectState, setAppliedPreamp, soundEffectState } from '@renderer/core/soundEffect/state'
+import { panPeriodSeconds } from '@renderer/utils/soundEffect'
 import { appSetting } from '@renderer/store/setting'
+import { getEffectValue } from '@renderer/store/soundEffectDraft'
 import { createConvolutionBufferCache } from './convolutionBufferCache'
+
+// Used for the preamp until the audio context exists
+const DEFAULT_SAMPLE_RATE = 48000
 
 const loadBuffer = async(name: string, signal: AbortSignal) => new Promise<AudioBuffer>((resolve, reject) => {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -35,28 +45,32 @@ const loadBuffer = async(name: string, signal: AbortSignal) => new Promise<Audio
 })
 
 export default () => {
+  initSoundEffectState().catch((error: unknown) => {
+    console.error('sound effect state could not be loaded', error)
+  })
+  // A drag's debounced save must not be lost when the window closes
+  window.addEventListener('beforeunload', commitParams)
   const cache = createConvolutionBufferCache(loadBuffer)
+  const space = () => soundEffectState.params.space
   const soundMode = computed(() => getFeatureMode(appSetting, 'soundEffects'))
   const visualMode = computed(() => getFeatureMode(appSetting, 'audioVisualization'))
   const effectsEnabled = computed(() => soundMode.value != 'off' &&
-    appSetting['player.soundEffect.mode'] == 'effects' &&
-    (!appSetting['player.mediaDeviceId'] || appSetting['player.mediaDeviceId'] == 'default'))
+    appSetting['player.soundEffect.mode'] == 'effects')
   let bufferGeneration = 0
   let effectError: string | null = null
   const report = () => {
     const state = getAudioFeatureState()
-    const blockedError = state.deviceBlocked ? 'player__sound_effect_features_tip' : null
     reportFeatureState('soundEffects', {
       loaded: state.effectsLoaded,
       active: state.effectsActive,
       restartRequired: state.effectsRestartRequired,
-      error: effectError ?? state.error ?? (soundMode.value != 'off' ? blockedError : null),
+      error: effectError ?? state.error,
     })
     reportFeatureState('audioVisualization', {
       loaded: state.analyserLoaded,
       active: state.analyserActive,
       restartRequired: state.visualizationRestartRequired,
-      error: visualMode.value != 'off' ? blockedError : null,
+      error: null,
     })
   }
   const unsubscribe = subscribeAudioFeatureState(report)
@@ -66,69 +80,95 @@ export default () => {
     prepareEffects()
     if (effectsEnabled.value) {
       if (effectError) await applyConvolution()
-      if (getAudioFeatureState().error) setPitchShifter(appSetting['player.soundEffect.pitchShifter.playbackRate'])
+      if (getAudioFeatureState().error) setPitchShifter(getEffectValue('player.soundEffect.pitchShifter.playbackRate'))
     }
   })
   const unregisterVisualization = registerFeaturePreparation('audioVisualization', prepareVisualization)
-  watch(() => [soundMode.value, visualMode.value, appSetting['player.mediaDeviceId']], () => {
+  watch(() => [soundMode.value, visualMode.value], () => {
     setAudioFeaturePolicy({
       soundEffects: soundMode.value,
       audioVisualization: visualMode.value,
-      mediaDeviceId: appSetting['player.mediaDeviceId'] || 'default',
     })
   }, { immediate: true, flush: 'sync' })
   watch(() => effectsEnabled.value ? 'effects' : 'original', setSoundEffectMode, { immediate: true, flush: 'sync' })
-  watch(() => [soundMode.value, visualMode.value, appSetting['player.mediaDeviceId']], () => {
+  watch(() => [soundMode.value, visualMode.value], () => {
     prepareEffects()
     prepareVisualization()
   }, { immediate: true })
-  watch(() => freqs.map(freq => appSetting[`player.soundEffect.biquadFilter.hz${freq}`]),
-    setEqualizerGains, { immediate: true })
-  watch(() => [effectsEnabled.value, appSetting['player.soundEffect.panner.enable']], () => {
-    if (effectsEnabled.value && appSetting['player.soundEffect.panner.enable']) startPanner()
+
+  // Compared by value: state.ts re-clones the correction on every edit, and a drag should only
+  // reach the player when the bands actually changed.
+  let eqBands: EqBand[] = []
+  let eqPreamp = 1
+  let eqSampleRate: number | null = null
+  watch(() => JSON.stringify(effectiveBands(soundEffectState)), json => {
+    eqBands = JSON.parse(json) as EqBand[]
+    eqSampleRate = getEffectsSampleRate()
+    eqPreamp = autoPreamp(eqBands, eqSampleRate ?? DEFAULT_SAMPLE_RATE)
+    setEqualizer({ bands: eqBands, preamp: eqPreamp })
+    setAppliedPreamp(eqPreamp)
+  }, { immediate: true })
+  // Recompute the preamp for the real rate once the audio context exists. Deferred because the
+  // player notifies from inside its graph construction.
+  const unsubscribeSampleRate = subscribeAudioFeatureState(() => {
+    queueMicrotask(() => {
+      const sampleRate = getEffectsSampleRate()
+      if (sampleRate == null || sampleRate == eqSampleRate) return
+      eqSampleRate = sampleRate
+      const preamp = autoPreamp(eqBands, sampleRate)
+      if (preamp == eqPreamp) return
+      eqPreamp = preamp
+      setEqualizer({ bands: eqBands, preamp })
+      setAppliedPreamp(preamp)
+    })
+  })
+
+  watch([effectsEnabled, () => space().panner.enable], ([enabled, pannerEnabled]) => {
+    if (enabled && pannerEnabled) startPanner()
     else stopPanner()
   }, { immediate: true })
-  watch(() => appSetting['player.soundEffect.panner.soundR'], value => { setPannerSoundR(value / 10) }, { immediate: true })
-  watch(() => appSetting['player.soundEffect.panner.speed'], value => { setPannerSpeed(2 * (value / 10)) }, { immediate: true })
+  watch(() => space().panner.radius, value => { setPannerSoundR(value / 10) }, { immediate: true })
+  watch(() => space().panner.speed, value => { setPannerPeriod(panPeriodSeconds(value)) }, { immediate: true })
+
+  const currentReverb = () => REVERBS.find(reverb => reverb.file == space().reverb) ?? null
   const applyConvolution = async() => {
     const token = ++bufferGeneration
-    const fileName = appSetting['player.soundEffect.convolution.fileName']
+    const reverb = currentReverb()
     effectError = null
-    if (!effectsEnabled.value) {
-      cache.clear()
-      setConvolver(null, 0, 0)
-      report()
-      return
-    }
-    if (!fileName) {
+    if (!effectsEnabled.value || !reverb) {
       cache.clear()
       setConvolver(null, 0, 0)
       report()
       return
     }
     try {
-      const buffer = await cache.get(fileName)
+      const buffer = await cache.get(reverb.file)
       if (token != bufferGeneration || !effectsEnabled.value) return
-      setConvolver(buffer, appSetting['player.soundEffect.convolution.mainGain'] / 10,
-        appSetting['player.soundEffect.convolution.sendGain'] / 10)
+      // Read the mix now: it may have moved while the impulse was loading
+      const { dry, wet } = reverbGains(reverb, space().mix)
+      setConvolver(buffer, dry, wet)
     } catch (error) {
       if (token != bufferGeneration) return
       effectError = error instanceof Error ? error.message : String(error)
     }
     report()
   }
-  watch(() => [effectsEnabled.value, appSetting['player.soundEffect.convolution.fileName']],
-    () => { void applyConvolution() }, { immediate: true })
-  watch(() => appSetting['player.soundEffect.convolution.mainGain'], value => {
-    if (effectsEnabled.value && appSetting['player.soundEffect.convolution.fileName']) setConvolverMainGain(value / 10)
+  watch([effectsEnabled, () => space().reverb], () => { void applyConvolution() }, { immediate: true })
+  watch([() => space().mix, () => space().reverb], ([mix, file], [, oldFile]) => {
+    const reverb = currentReverb()
+    // A new impulse gets its gains when it has loaded, not on the old one
+    if (file != oldFile || !effectsEnabled.value || !reverb) return
+    const { dry, wet } = reverbGains(reverb, mix)
+    setConvolverMainGain(dry)
+    setConvolverSendGain(wet)
   })
-  watch(() => appSetting['player.soundEffect.convolution.sendGain'], value => {
-    if (effectsEnabled.value && appSetting['player.soundEffect.convolution.fileName']) setConvolverSendGain(value / 10)
-  })
-  watch(() => [effectsEnabled.value, appSetting['player.soundEffect.pitchShifter.playbackRate']], () => {
-    setPitchShifter(effectsEnabled.value ? appSetting['player.soundEffect.pitchShifter.playbackRate'] : 1)
+
+  watch(() => [effectsEnabled.value, getEffectValue('player.soundEffect.pitchShifter.playbackRate')], () => {
+    setPitchShifter(effectsEnabled.value ? getEffectValue('player.soundEffect.pitchShifter.playbackRate') : 1)
   }, { immediate: true })
   onScopeDispose(() => {
+    window.removeEventListener('beforeunload', commitParams)
+    unsubscribeSampleRate()
     bufferGeneration++
     cache.clear()
     stopPanner()

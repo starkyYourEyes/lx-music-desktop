@@ -10,7 +10,7 @@ const firstReplacementId = requestId(4)
 const secondReplacementId = requestId(5)
 const invalidQrId = requestId(6)
 
-const auth = loadTsModule(path.join(__dirname, '../src/main/modules/qqMusic/auth.ts'))
+const auth = loadTsModule(path.join(__dirname, '../src/common/platform-api/qq/auth.ts'))
 
 const browserAuthModule = {
   createQQMusicBrowserAuthSession: async() => {
@@ -22,7 +22,7 @@ const { createQQMusicLoginService } = loadTsModule(
   path.join(__dirname, '../src/main/modules/qqMusic/login.ts'),
   {
     './browserAuth': browserAuthModule,
-    './auth': auth,
+    '@common/platform-api/qq/auth': auth,
     '@main/utils': {
       getProxy: () => null,
     },

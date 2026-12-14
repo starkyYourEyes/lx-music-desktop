@@ -11,175 +11,12 @@ const deferred = () => {
   return { promise, resolve }
 }
 
-class QQMusicAuthError extends Error {}
-
 const normalizedSong = id => ({
   id: `tx_${id}`,
   name: `Song ${id}`,
   source: 'tx',
   meta: { id },
 })
-
-const signedBodies = []
-const loadService = () => loadTsModule(
-  path.join(root, 'src/main/modules/qqMusic/playlistDetail.ts'),
-  {
-    './auth': {
-      getCookieValue: (cookie, key) => {
-        const match = cookie.match(new RegExp(`(?:^|;\\s*)${key}=([^;]*)`))
-        return match?.[1] ?? ''
-      },
-      getGtk: () => 123456,
-    },
-    './request': {
-      createQQMusicRequestSign: body => {
-        signedBodies.push(body)
-        return 'test-sign'
-      },
-      createQQMusicFallbackGuid: uin => `fallback-guid-${uin}`,
-      createQQMusicFallbackUid: uin => `fallback-uid-${uin}`,
-    },
-    './song': {
-      normalizeQQMusicTracks: tracks => tracks.map(track => normalizedSong(track.id)),
-      QQMusicAuthError,
-    },
-  },
-)
-
-const playlistPayload = () => ({
-  code: 0,
-  req_1: {
-    code: 0,
-    data: {
-      code: 0,
-      total_song_num: 2,
-      dirinfo: {
-        title: '百万收藏',
-        picurl: 'fallback.jpg',
-        picurl2: 'cover.jpg',
-        desc: '热门歌曲',
-        host_nick: 'QQ音乐官方歌单',
-        listennum: 123456,
-      },
-      songlist: [{ id: 101 }, { id: 102 }],
-    },
-  },
-})
-
-const testAuthenticatedPlaylistDetail = async() => {
-  signedBodies.length = 0
-  const requests = []
-  let clearCalls = 0
-  const { createQQMusicPlaylistDetailService } = loadService()
-  const service = createQQMusicPlaylistDetailService({
-    getCookie: () => 'uin=o12345; qqmusic_key=secret-key; qqmusic_guid=guid-123; uid=uid-123',
-    fetchImpl: async(url, options) => {
-      requests.push({ url, options, body: JSON.parse(options.body) })
-      return { ok: true, json: async() => playlistPayload() }
-    },
-    setTimeoutImpl: () => 42,
-    clearTimeoutImpl: id => {
-      assert.strictEqual(id, 42)
-      clearCalls++
-    },
-  })
-
-  const result = await service.getPlaylistDetail('211111', 1)
-
-  assert.strictEqual(requests.length, 1)
-  assert.strictEqual(new URL(requests[0].url).searchParams.get('sign'), 'test-sign')
-  assert.strictEqual(requests[0].options.headers.Cookie, 'uin=o12345; qqmusic_key=secret-key; qqmusic_guid=guid-123; uid=uid-123')
-  assert.strictEqual(signedBodies[0], requests[0].options.body)
-  assert.deepStrictEqual(requests[0].body.comm, {
-    format: 'json',
-    ct: 20,
-    cv: 2116,
-    platform: 'wk_v17',
-    uid: 'uid-123',
-    guid: 'guid-123',
-    inCharset: 'utf-8',
-    outCharset: 'utf-8',
-    notice: 0,
-    needNewCode: 1,
-    uin: '12345',
-    g_tk_new_20200303: 123456,
-    g_tk: 123456,
-  })
-  assert.deepStrictEqual(requests[0].body.req_1, {
-    module: 'music.srfDissInfo.aiDissInfo',
-    method: 'uniform_get_Dissinfo',
-    param: {
-      disstid: 211111,
-      userinfo: 1,
-      tag: 1,
-      is_pc: 1,
-      guid: 'guid-123',
-      enc_host_uin: '12345',
-      dirid: 0,
-    },
-  })
-  assert.deepStrictEqual(result, {
-    list: [normalizedSong(101), normalizedSong(102)],
-    source: 'tx',
-    desc: '热门歌曲',
-    total: 2,
-    page: 1,
-    limit: 2,
-    key: null,
-    id: '211111',
-    info: {
-      name: '百万收藏',
-      img: 'cover.jpg',
-      desc: '热门歌曲',
-      author: 'QQ音乐官方歌单',
-      play_count: '12万',
-    },
-    noItemLabel: '',
-  })
-  assert.strictEqual(clearCalls, 1)
-}
-
-const testValidationAndFailures = async() => {
-  const { createQQMusicPlaylistDetailService } = loadService()
-  let fetchCalls = 0
-  const invalid = createQQMusicPlaylistDetailService({
-    getCookie: () => 'uin=o12345; qqmusic_key=secret',
-    fetchImpl: async() => {
-      fetchCalls++
-      return { ok: true, json: async() => playlistPayload() }
-    },
-  })
-  await assert.rejects(invalid.getPlaylistDetail('not-an-id'), /playlist detail request failed/)
-  assert.strictEqual(fetchCalls, 0)
-
-  const signedOut = createQQMusicPlaylistDetailService({
-    getCookie: () => '',
-    fetchImpl: async() => {
-      fetchCalls++
-      return { ok: true, json: async() => playlistPayload() }
-    },
-  })
-  await assert.rejects(signedOut.getPlaylistDetail('211111'), QQMusicAuthError)
-  assert.strictEqual(fetchCalls, 0)
-
-  const expired = createQQMusicPlaylistDetailService({
-    getCookie: () => 'uin=o12345; qqmusic_key=expired',
-    fetchImpl: async() => ({
-      ok: true,
-      json: async() => ({ code: 0, req_1: { code: 1000 } }),
-    }),
-  })
-  await assert.rejects(expired.getPlaylistDetail('211111'), QQMusicAuthError)
-
-  const invalidData = createQQMusicPlaylistDetailService({
-    getCookie: () => 'uin=o12345; qqmusic_key=secret',
-    fetchImpl: async() => ({
-      ok: true,
-      json: async() => ({ code: 0, req_1: { code: 0, data: { code: 10 } } }),
-    }),
-  })
-  await assert.rejects(invalidData.getPlaylistDetail('211111'), /playlist detail request failed/)
-}
 
 const detail = (id, name) => ({
   id,
@@ -388,8 +225,6 @@ const testAccountSwitchDoesNotRenderStalePlaylistDetail = async() => {
 }
 
 const main = async() => {
-  await testAuthenticatedPlaylistDetail()
-  await testValidationAndFailures()
   await testRendererPrefersAuthenticatedDetailAndFallsBack()
   await testAccountSwitchDoesNotCacheStalePlaylistDetail()
   await testAccountSwitchDoesNotRenderStalePlaylistDetail()

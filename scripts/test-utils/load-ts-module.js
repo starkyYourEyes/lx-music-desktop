@@ -3,7 +3,21 @@ const Module = require('node:module')
 const path = require('node:path')
 const babel = require('@babel/core')
 
-module.exports = (filePath, mocks = {}) => {
+const platformDir = path.resolve(__dirname, '../../src/common/platform-api')
+const platformPrefix = '@common/platform-api/'
+
+// The copy uses relative imports internally. Resolve them to the same mocks and
+// modules as the host aliases, in particular the configured runtime singleton.
+const resolvePlatformPath = (request, parent) => {
+  let target
+  if (request.startsWith(platformPrefix)) target = path.resolve(platformDir, request.slice(platformPrefix.length))
+  else if (request.startsWith('.') && parent?.filename?.startsWith(platformDir + path.sep)) {
+    target = path.resolve(path.dirname(parent.filename), request)
+  }
+  if (target?.startsWith(platformDir + path.sep)) return target
+}
+
+module.exports = (filePath, mocks = {}, platformModules = new Map()) => {
   const filename = path.resolve(filePath)
   const source = fs.readFileSync(filename, 'utf8')
   const { code } = babel.transformSync(source, {
@@ -21,6 +35,16 @@ module.exports = (filePath, mocks = {}) => {
   const originalLoad = Module._load
   Module._load = (request, parent, isMain) => {
     if (Object.prototype.hasOwnProperty.call(mocks, request)) return mocks[request]
+    const platformPath = resolvePlatformPath(request, parent)
+    if (platformPath) {
+      const alias = platformPrefix + path.relative(platformDir, platformPath).split(path.sep).join('/')
+      if (Object.hasOwn(mocks, alias)) return mocks[alias]
+      const target = fs.existsSync(`${platformPath}.ts`) ? `${platformPath}.ts` : path.join(platformPath, 'index.ts')
+      if (!platformModules.has(target)) platformModules.set(target, module.exports(target, mocks, platformModules))
+      return platformModules.get(target)
+    }
+    if (request == '@renderer/store/kugouMusic') return { getKugouMusicAccountKey: () => null }
+    if (request == '@common/kugouMusic') return module.exports(path.resolve(__dirname, '../../src/common/kugouMusic.ts'))
     if (request == '@common/utils/playbackSourceSetting') {
       return module.exports(path.resolve(__dirname, '../../src/common/utils/playbackSourceSetting.ts'))
     }

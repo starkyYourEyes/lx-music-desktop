@@ -75,7 +75,6 @@ const createHarness = (options = {}) => {
     './utils': {
       getUserApis: () => state.apiList,
       getUserApiState: () => state,
-      getUserApiSyncData: async() => ({ apis: [] }),
       importApi: async() => api('imported'),
       notifyUserApiChanged: () => { notifications++ },
       mergeGitHubUserApiState: (_previous, _repository, imported) => imported,
@@ -83,7 +82,6 @@ const createHarness = (options = {}) => {
         state: cloneState(nextState),
         skipped: [],
       }),
-      prepareUserApisFromSync: async() => cloneState(nextState),
       setAllowShowUpdateAlert() {},
       commitUserApiState(next) {
         commitCount++

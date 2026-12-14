@@ -45,8 +45,7 @@ export default {
     let analyserLease = null
     let analyser = null
     const shouldRender = () => !!ctx && isPlay.value && !document.hidden &&
-      appSetting['player.audioVisualization'] && isFeatureEnabled(appSetting, 'audioVisualization') &&
-      (!appSetting['player.mediaDeviceId'] || appSetting['player.mediaDeviceId'] == 'default')
+      appSetting['player.audioVisualization'] && isFeatureEnabled(appSetting, 'audioVisualization')
 
     let ctx
     let bufferLength = 0
@@ -144,7 +143,7 @@ export default {
     }
     const updateActivity = () => { if (shouldRender()) handlePlay(); else handlePause() }
     watch(() => [isPlay.value, appSetting['player.audioVisualization'],
-      isFeatureEnabled(appSetting, 'audioVisualization'), appSetting['player.mediaDeviceId']], updateActivity)
+      isFeatureEnabled(appSetting, 'audioVisualization')], updateActivity)
     document.addEventListener('visibilitychange', updateActivity)
 
     const handleResize = () => {

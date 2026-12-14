@@ -10,7 +10,7 @@ const loadBrowserAuth = () => load('src/main/modules/qqMusic/browserAuth.ts', {
   },
   '@main/utils/sessionProxy': { configureSessionProxy: () => {} },
   '@main/utils/webContentsNavigationGuard': { registerWebContentsNavigationGuard: () => {} },
-  './auth': { getQQMusicAccountUin: () => null },
+  '@common/platform-api/qq/auth': { getQQMusicAccountUin: () => null },
 })
 
 // A hidden login window can yield a uniform capture before the QR image is

@@ -4,7 +4,7 @@ const loadTsModule = require('./qq-music-test-loader')
 const { accountRepository, musicUrlAuthorization } = require('./test-utils/qq-account-repository')
 
 const { getQQMusicAccountUin } = loadTsModule(
-  path.join(__dirname, '../src/main/modules/qqMusic/auth.ts'),
+  path.join(__dirname, '../src/common/platform-api/qq/auth.ts'),
 )
 
 const data = new Map([['neteaseAccount', { cookie: 'keep-netease' }]])
@@ -119,6 +119,7 @@ const {
 } = loadTsModule(
   path.join(__dirname, '../src/main/modules/qqMusic/index.ts'),
   {
+    '../platformRuntime': {},
     '@common/constants': {
       DATA_KEYS: { qqMusicAccount: 'qqMusicAccount' },
       STORE_NAMES: { DATA: 'data' },
@@ -131,14 +132,14 @@ const {
       createQQMusicLoginService: () => loginService,
       isQQMusicLoginRequestId,
     },
-    './userPlaylists': { createQQMusicUserPlaylistService: () => ({}) },
-    './auth': { getQQMusicAccountUin },
-    './credential': {
+    '@common/platform-api/qq/userPlaylists': { createQQMusicUserPlaylistService: () => ({}) },
+    '@common/platform-api/qq/auth': { getQQMusicAccountUin },
+    '@common/platform-api/qq/credential': {
       createQQMusicCredentialService: () => unavailableCredentialService,
       isQQMusicCredentialRefreshError: error =>
         error instanceof QQMusicCredentialRefreshError,
     },
-    './song': {
+    '@common/platform-api/qq/song': {
       createQQMusicSongService: options => {
         singletonGetCookie = options.getCookie
         return songService
@@ -146,30 +147,31 @@ const {
       QQMusicAuthError,
       isQQMusicAuthError: error => error instanceof QQMusicAuthError,
     },
-    './dailyRecommend': {
+    '@common/platform-api/qq/dailyRecommend': {
       createQQMusicDailyRecommendService: options => {
         singletonGetDailyRecommendCookie = options.getCookie
         return dailyRecommendService
       },
     },
-    './homeRecommend': {
+    '@common/platform-api/qq/homeRecommend': {
       createQQMusicHomeRecommendService: options => {
         singletonGetHomeRecommendCookie = options.getCookie
         return homeRecommendService
       },
     },
-    './playlistDetail': {
+    '@common/platform-api/qq/playlistDetail': {
       createQQMusicPlaylistDetailService: options => {
         singletonGetPlaylistDetailCookie = options.getCookie
         return playlistDetailService
       },
     },
-    './feedback': {
+    '@common/platform-api/qq/feedback': {
       createQQMusicFeedbackService: options => {
         singletonGetFeedbackCookie = options.getCookie
         return feedbackService
       },
     },
+    '@common/platform-api/qq/likedSongs': { createQQMusicLikedSongService: () => ({}) },
   },
 )
 assert.strictEqual(storeFactoryCallCount, 0)

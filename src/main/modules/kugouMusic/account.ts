@@ -1,11 +1,17 @@
 import type { AccountRepository } from '../../storage/accounts/accountRepository'
-import type { KugouApi } from './api'
+import { kugouLoginQrUrl, type KugouApi, type KugouResponse } from '@common/platform-api/kugou/api'
+import {
+  kugouInvalidAccountCode,
+  kugouPayloadOf,
+  kugouProfileDataOf,
+  kugouProfileUserId,
+  kugouQrCredentials,
+  kugouQrStateForCode,
+} from '@common/platform-api/kugou/account'
 
 const QR_TTL_MS = 5 * 60 * 1000
 
 interface Session { key: string, expiresAt: number, generation: number, nonce: string }
-
-const payloadOf = (result: any): any => result?.body?.data ?? result?.body ?? result?.data ?? result ?? {}
 
 const normalizeCookie = (value: unknown): string => {
   if (value == null) return ''
@@ -30,9 +36,8 @@ const mergeCookies = (...values: unknown[]): string => {
 }
 
 const profileOf = (result: any, fallbackUserId?: unknown): LX.KuGouMusic.Profile | null => {
-  const data = payloadOf(result)
-  const user = data?.userInfo ?? data?.userinfo ?? data?.info ?? data
-  const userId = user?.userId ?? user?.userid ?? user?.user_id ?? user?.uid ?? fallbackUserId
+  const user = kugouProfileDataOf(kugouPayloadOf(result))
+  const userId = kugouProfileUserId(user) ?? fallbackUserId
   if (userId == null || userId === '') return null
   return {
     userId: String(userId),
@@ -41,24 +46,14 @@ const profileOf = (result: any, fallbackUserId?: unknown): LX.KuGouMusic.Profile
   }
 }
 
-const invalidAccountCode = (result: any): number | null => {
-  const response = result?.response ?? result
-  const body = response?.body ?? response
-  const codes = [body?.error_code, body?.errcode, body?.code, body?.status, body?.data?.code, response?.code]
-  for (const value of codes) {
-    const code = Number(value)
-    if (code == 401 || code == 403 || code == 1001 || code == 2001) return code
-  }
-  return null
-}
+const explicitInvalidAccount = (result: unknown): boolean => kugouInvalidAccountCode(result) != null
 
-const explicitInvalidAccount = (result: any): boolean => invalidAccountCode(result) != null
-
-const stateForCode = (code: number): 'waiting' | 'scanned' | 'success' | 'expired' => {
-  if (code == 1) return 'waiting'
-  if (code == 2) return 'scanned'
-  if (code == 4) return 'success'
-  return 'expired'
+const qrResponseCookies = (result: KugouResponse): string[] => {
+  const data = result.body?.data
+  if (data?.status != 4) return result.cookie
+  // The old QR endpoint appended these after Set-Cookie, before the account merge.
+  const { token, userid } = kugouQrCredentials(result)
+  return [...(result.cookie ?? []), `token=${token || data.token}`, `userid=${userid || data.userid}`]
 }
 
 export const createKugouAccountService = ({
@@ -68,7 +63,7 @@ export const createKugouAccountService = ({
   idFactory = () => `${Date.now()}-${Math.random()}`,
 }: {
   accounts: Pick<AccountRepository, 'getStatus' | 'getCookie' | 'save' | 'clear'>
-  api: Pick<KugouApi, 'loginQrKey' | 'loginQrCreate' | 'loginQrCheck' | 'userInfo'>
+  api: Pick<KugouApi, 'loginQrKey' | 'loginQrCheck' | 'userInfo'>
   now?: () => number
   idFactory?: () => string
 }) => {
@@ -102,12 +97,12 @@ export const createKugouAccountService = ({
     sessions.delete(requestId)
     try {
       const keyResult = await api.loginQrKey()
-      const keyData = payloadOf(keyResult)
+      const keyData = kugouPayloadOf(keyResult)
       const key = keyData?.qrcode ?? keyData?.qrCode ?? keyData?.key ?? keyData?.qrkey
       if (typeof key != 'string' || !key) throw new Error('missing key')
-      const qrResult = await api.loginQrCreate({ key, qrimg: true })
-      const qrData = payloadOf(qrResult)
-      const image = qrData?.base64 ?? qrData?.qrimg ?? qrData?.image ?? qrData?.qrImage
+      // eslint-disable-next-line @typescript-eslint/no-var-requires -- qrcode ships without type declarations
+      const qrcode = require('qrcode') as { toDataURL: (text: string) => Promise<string> }
+      const image = await qrcode.toDataURL(kugouLoginQrUrl(key))
       if (typeof image != 'string' || !image) throw new Error('missing image')
       if (generation != requestGeneration) throw new Error('stale generation')
       sessions.set(requestId, { key, expiresAt: now() + QR_TTL_MS, generation, nonce: idFactory() })
@@ -124,7 +119,7 @@ export const createKugouAccountService = ({
     if (!session) return { code: 0, state: 'expired', isLoggedIn: false, profile: null }
     const sessionGeneration = session.generation
     const sessionNonce = session.nonce
-    let result: any
+    let result: KugouResponse
     try {
       result = await api.loginQrCheck({ key: session.key })
     } catch {
@@ -142,29 +137,29 @@ export const createKugouAccountService = ({
       sessions.get(requestId)?.nonce != sessionNonce || generation != sessionGeneration) {
       return { code: 0, state: 'expired', isLoggedIn: false, profile: null }
     }
-    const data = payloadOf(result)
+    const data = kugouPayloadOf(result)
     if (explicitInvalidAccount(result)) {
       sessions.delete(requestId)
       lastClearGeneration = generation
       await accounts.clear('kugou')
-      return { code: invalidAccountCode(result) ?? 0, state: 'expired', isLoggedIn: false, profile: null }
+      return { code: kugouInvalidAccountCode(result) ?? 0, state: 'expired', isLoggedIn: false, profile: null }
     }
     const code = Number(data?.status ?? data?.code ?? result?.body?.code ?? 0)
     const message: string | undefined = undefined
-    const state = stateForCode(code)
+    const state = kugouQrStateForCode(code)
     if (state == 'waiting' || state == 'scanned') return { code, state, message, isLoggedIn: false, profile: null }
     if (state != 'success') return { code, state: 'expired', message, isLoggedIn: false, profile: null }
 
     const cookie = mergeCookies(
       accounts.getCookie('kugou'),
-      result?.cookie,
+      qrResponseCookies(result),
       result?.body?.cookie,
       data?.cookie,
       data?.token && (String(data.token).includes('=') ? data.token : `token=${data.token}`),
       data?.userid != null ? `userid=${data.userid}` : '',
     )
     if (!cookie) return { code, state, message, isLoggedIn: false, profile: null }
-    let info: any
+    let info: KugouResponse
     try {
       info = await api.userInfo({ cookie })
     } catch (error) {
@@ -176,7 +171,7 @@ export const createKugouAccountService = ({
         sessions.delete(requestId)
         lastClearGeneration = generation
         await accounts.clear('kugou')
-        return { code: invalidAccountCode(error) ?? code, state: 'expired', isLoggedIn: false, profile: null }
+        return { code: kugouInvalidAccountCode(error) ?? code, state: 'expired', isLoggedIn: false, profile: null }
       }
       throw new Error('KuGou login check failed')
     }
@@ -190,7 +185,7 @@ export const createKugouAccountService = ({
       await accounts.clear('kugou')
       return { code, state, message, isLoggedIn: false, profile: null }
     }
-    const profile = profileOf(info, data?.userId ?? data?.userid ?? data?.user_id ?? data?.uid)
+    const profile = profileOf(info, kugouProfileUserId(data))
     if (!profile) return { code, state, message, isLoggedIn: false, profile: null }
     const previousCookie = accounts.getCookie('kugou')
     const previousProfile = profileOf(accounts.getStatus('kugou').profile)

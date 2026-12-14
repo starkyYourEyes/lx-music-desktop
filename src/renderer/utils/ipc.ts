@@ -7,6 +7,7 @@ import { markRaw, toRaw } from '@common/utils/vueTools'
 import { log } from '@common/utils'
 import * as hotKeys from '@common/hotKey'
 import { APP_EVENT_NAMES, DATA_KEYS } from '@common/constants'
+import type { SoundEffectStateV1 } from '@common/soundEffect/types'
 import type { ListeningTimeStats } from '@common/utils/listeningTime'
 import type { StorageCapabilitiesV1, StorageRequestV1 } from '@common/storage/contracts'
 import {
@@ -207,14 +208,28 @@ export const onUserApiStatus = (listener: LX.IpcRendererEventListenerParams<LX.U
     rendererOff(WIN_MAIN_RENDERER_EVENT_NAME.user_api_status, listener)
   }
 }
+export const onPlatformLikedSyncFailed = (listener: LX.IpcRendererEventListenerParams<LX.PlatformLiked.Report[]>): RemoveListener => {
+  rendererOn(WIN_MAIN_RENDERER_EVENT_NAME.platform_liked_sync_failed, listener)
+  return () => {
+    rendererOff(WIN_MAIN_RENDERER_EVENT_NAME.platform_liked_sync_failed, listener)
+  }
+}
+export const onPlatformLikedChanged = (listener: LX.IpcRendererEventListenerParams<LX.PlatformPlaylistProvider>): RemoveListener => {
+  rendererOn(WIN_MAIN_RENDERER_EVENT_NAME.platform_liked_changed, listener)
+  return () => {
+    rendererOff(WIN_MAIN_RENDERER_EVENT_NAME.platform_liked_changed, listener)
+  }
+}
+// 从平台"我喜欢"删歌，成功的歌主进程会一起从本地"我喜欢"删掉；失败由主进程弹框
+export const removePlatformLikedSongs = async({ provider, accountKey, songs }: LX.PlatformLiked.RemoveRequest) => {
+  return rendererInvoke<LX.PlatformLiked.RemoveRequest, LX.PlatformLiked.Result>(WIN_MAIN_RENDERER_EVENT_NAME.platform_liked_remove, {
+    provider,
+    accountKey,
+    songs: toCloneable(songs),
+  })
+}
 export const getUserApiList = async() => {
   return rendererInvoke<LX.UserApi.UserApiInfo[]>(WIN_MAIN_RENDERER_EVENT_NAME.get_user_api_list)
-}
-export const onUserApiListChange = (listener: LX.IpcRendererEventListenerParams<LX.UserApi.UserApiInfo[]>): RemoveListener => {
-  rendererOn(WIN_MAIN_RENDERER_EVENT_NAME.user_api_list_change, listener)
-  return () => {
-    rendererOff(WIN_MAIN_RENDERER_EVENT_NAME.user_api_list_change, listener)
-  }
 }
 export function sendUserApiRequest(
   params: LX.UserApi.SourceUserApiRequestParams,
@@ -310,20 +325,12 @@ export const getSystemFonts = async() => {
   })
 }
 
-export const getUserSoundEffectEQPresetList = async() => {
-  return rendererInvoke<LX.SoundEffect.EQPreset[]>(WIN_MAIN_RENDERER_EVENT_NAME.get_sound_effect_eq_preset)
+export const getSoundEffectState = async() => {
+  return rendererInvoke<SoundEffectStateV1>(WIN_MAIN_RENDERER_EVENT_NAME.get_sound_effect_state)
 }
 
-export const saveUserSoundEffectEQPresetList = (list: LX.SoundEffect.EQPreset[]) => {
-  rendererSend<LX.SoundEffect.EQPreset[]>(WIN_MAIN_RENDERER_EVENT_NAME.save_sound_effect_eq_preset, list)
-}
-
-export const getUserSoundEffectConvolutionPresetList = async() => {
-  return rendererInvoke<LX.SoundEffect.ConvolutionPreset[]>(WIN_MAIN_RENDERER_EVENT_NAME.get_sound_effect_convolution_preset)
-}
-
-export const saveUserSoundEffectConvolutionPresetList = (list: LX.SoundEffect.ConvolutionPreset[]) => {
-  rendererSend<LX.SoundEffect.ConvolutionPreset[]>(WIN_MAIN_RENDERER_EVENT_NAME.save_sound_effect_convolution_preset, list)
+export const saveSoundEffectState = (state: SoundEffectStateV1) => {
+  rendererSend<SoundEffectStateV1>(WIN_MAIN_RENDERER_EVENT_NAME.save_sound_effect_state, state)
 }
 
 // export const getUserSoundEffectPitchShifterPresetList = async() => {
@@ -1046,14 +1053,6 @@ export const getQQMusicPlaylistDetail = async(id: string, page = 1) => {
   )
 }
 
-export const likeQQMusic = async(musicInfo: LX.Music.MusicInfo_tx): Promise<void> => {
-  // eslint-disable-next-line @typescript-eslint/no-invalid-void-type
-  await rendererInvoke<LX.Music.MusicInfo_tx, void>(
-    WIN_MAIN_RENDERER_EVENT_NAME.qq_music_like_music,
-    toCloneable(musicInfo),
-  )
-}
-
 export const dislikeQQMusic = async(musicInfo: LX.Music.MusicInfo_tx): Promise<void> => {
   // eslint-disable-next-line @typescript-eslint/no-invalid-void-type
   await rendererInvoke<LX.Music.MusicInfo_tx, void>(
@@ -1101,6 +1100,13 @@ export const getKugouPrivateFmSongs = async() => {
 
 export const getKugouRankRecommendation = async() => {
   return rendererInvoke<LX.KuGouMusic.RankRecommendation>(WIN_MAIN_RENDERER_EVENT_NAME.kugou_music_get_rank_recommendation)
+}
+
+export const getKugouMusicPlaylistDetail = async(id: string, page = 1) => {
+  return rendererInvoke<LX.KuGouMusic.PlaylistDetailParams, LX.KuGouMusic.PlaylistDetailInfo>(
+    WIN_MAIN_RENDERER_EVENT_NAME.kugou_music_get_playlist_detail,
+    { id, page },
+  )
 }
 
 export const getKugouUserPlaylists = async(kinds?: readonly LX.PlatformPlaylistKind[]) => {
@@ -1168,17 +1174,6 @@ export const getNeteasePlaylistDetail = async(id: string, page = 1) => {
     WIN_MAIN_RENDERER_EVENT_NAME.netease_get_playlist_detail,
     { id, page },
   )
-}
-
-export const getNeteaseMusicUrl = async(musicInfo: LX.Music.MusicInfo, quality: LX.Quality) => {
-  return rendererInvoke<LX.Netease.MusicUrlParams, string>(WIN_MAIN_RENDERER_EVENT_NAME.netease_get_music_url, {
-    musicInfo: toCloneable(musicInfo),
-    quality,
-  })
-}
-
-export const likeNeteaseMusic = async(musicInfo: LX.Music.MusicInfo) => {
-  await rendererInvoke<LX.Music.MusicInfo>(WIN_MAIN_RENDERER_EVENT_NAME.netease_like_music, toCloneable(musicInfo))
 }
 
 export const trashNeteasePrivateFmMusic = async(musicInfo: LX.Music.MusicInfo, time = 25) => {
@@ -1318,13 +1313,8 @@ export const onPartyAction = (listener: LX.IpcRendererEventListenerParams<LX.Par
  * @param action
  * @returns
  */
-type SyncServiceActionResult<T extends LX.Sync.SyncServiceActions> =
-  T['action'] extends 'user_api_get_meta' | 'user_api_pull' | 'user_api_push'
-    ? LX.Sync.UserApi.Meta
-    : undefined
-
-export const sendSyncAction = async<T extends LX.Sync.SyncServiceActions>(action: T): Promise<SyncServiceActionResult<T>> => {
-  return rendererInvoke<T, SyncServiceActionResult<T>>(WIN_MAIN_RENDERER_EVENT_NAME.sync_action, action)
+export const sendSyncAction = async(action: LX.Sync.SyncServiceActions) => {
+  return rendererInvoke<LX.Sync.SyncServiceActions>(WIN_MAIN_RENDERER_EVENT_NAME.sync_action, action)
 }
 
 export const sendPartyAction = async<T = LX.Party.StatePayload>(action: LX.Party.ServiceActions) => {

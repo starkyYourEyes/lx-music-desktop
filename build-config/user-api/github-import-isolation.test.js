@@ -60,10 +60,6 @@ const createUtilsHarness = (options = {}) => {
     './config': { userApis: [] },
     '@common/constants': { STORE_NAMES: { USER_API: 'userApi' } },
     '@main/utils/store': () => store,
-    '@common/utils/userApiSync': {
-      assertUserApiSyncData() {},
-      createUserApiSyncData() {},
-    },
     '@common/utils': { log: { error() {} } },
     '@common/utils/githubUserApi': githubUserApi,
     'node:zlib': zlib,
@@ -198,6 +194,46 @@ test('compression failure still aborts the whole batch', async() => {
     ]),
     error => error === compressionError,
   )
+})
+
+test('GitHub import copies the recognized remote fields for a versioned script', async() => {
+  const { utils } = createUtilsHarness()
+  const remote = {
+    provider: 'github',
+    repository: IKUN,
+    version: 'v260724',
+    group: 'v260724',
+    path: 'v260724/source.JS',
+    blobSha: 'a'.repeat(40),
+    commitSha: COMMIT_SHA,
+  }
+  const input = { ...remote, extra: 'discard' }
+  const { state } = await utils.prepareApisFromGitHub(IKUN, [{ script: validScript('A'), remote: input }])
+  input.group = 'changed'
+  assert.deepEqual(state.apiList[0].remote, remote)
+})
+
+test('GitHub import rejects malformed remote metadata before writing any sources', async() => {
+  const harness = createUtilsHarness()
+  const item = githubItem('fish.js', validScript('Fish'))
+  for (const changes of [
+    { provider: 'gitlab' },
+    { provider: ['github'] },
+    { provider: Object('github') },
+    { provider: { [Symbol.toPrimitive]: () => 'github' } },
+    { repository: [REPOSITORY] },
+    { repository: Object(REPOSITORY) },
+    { repository: { [Symbol.toPrimitive]: () => REPOSITORY } },
+    { group: '' },
+    { path: 'fish\\latest.js' },
+    { blobSha: 'a'.repeat(39) },
+    { commitSha: 'not-a-sha' },
+  ]) {
+    await assert.rejects(harness.utils.prepareApisFromGitHub(REPOSITORY, [
+      { ...item, remote: { ...item.remote, ...changes } },
+    ]), /Invalid GitHub user API/)
+  }
+  assert.equal(harness.getStoreSetCount(), 0)
 })
 
 const sha = value => createHash('sha256').update(value).digest('hex').substring(0, 16)

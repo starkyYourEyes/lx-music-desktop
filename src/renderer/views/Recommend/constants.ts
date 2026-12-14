@@ -1,4 +1,3 @@
-export const LOGIN_QR_PENDING_CODES = new Set([801, 802])
 export const HOME_RECOMMEND_PLAYLIST_LIMIT = 48
 export const HOME_SONG_LIMIT = 12
 export const EXPLORE_PLAYLIST_LIMIT = 100

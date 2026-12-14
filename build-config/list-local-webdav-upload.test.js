@@ -26,8 +26,6 @@ const loadListAction = ({ upload }) => {
     '@common/utils/vueTools': { toRaw: value => value },
     '@common/constants': { LIST_IDS: { DEFAULT: 'default', LOVE: 'love', WEBDAV: 'webdav', TEMP: 'temp' } },
     '@renderer/utils/ipc': {
-      likeNeteaseMusic: async() => {},
-      likeQQMusic: async() => {},
       listWebDAVMusics: async() => [],
       uploadLocalMusicToWebDAV: upload,
     },
@@ -58,7 +56,7 @@ test('a local song whose WebDAV upload fails is still added to the list as a loc
       upload: async() => { throw new Error('WebDAV config is incomplete') },
     })
 
-    await action.addListMusics('default', [localMusic('a'), onlineMusic('b')], undefined, { skipNeteaseSync: true, skipQQMusicSync: true })
+    await action.addListMusics('default', [localMusic('a'), onlineMusic('b')])
 
     assert.deepEqual(added.map(payload => payload.musicInfos.map(music => music.id)), [['a', 'b']])
     assert.equal(added[0].musicInfos[0].source, 'local')
@@ -74,7 +72,7 @@ test('only the songs whose upload failed fall back to local entries', async() =>
       },
     })
 
-    await action.addListMusics('love', [localMusic('inside'), localMusic('outside')], undefined, { skipNeteaseSync: true, skipQQMusicSync: true })
+    await action.addListMusics('love', [localMusic('inside'), localMusic('outside')])
 
     assert.deepEqual(added[0].musicInfos.map(music => music.id), ['webdav_inside', 'outside'])
   })

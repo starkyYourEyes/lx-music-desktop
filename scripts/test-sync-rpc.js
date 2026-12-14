@@ -101,7 +101,7 @@ test('same-group calls are FIFO while different groups run concurrently', async 
 
 test('destroy rejects in-flight, queued, and future calls', async() => {
   const pair = createPair({ rightFuncs: { wait: () => new Promise(() => {}) } })
-  const queue = pair.left.createQueueRemote('userApi')
+  const queue = pair.left.createQueueRemote('list')
   const inFlight = queue.wait()
   const queued = queue.wait()
   await delay(2)

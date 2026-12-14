@@ -13,6 +13,7 @@ module.exports = {
   ],
   ignorePatterns: [
     'node_modules',
+    'src/common/platform-api',
     '*.min.js',
     'dist',
     'build',

@@ -1,5 +1,5 @@
 import type { AccountRepository } from '@main/storage/accounts/accountRepository'
-import { getQQMusicAccountUin } from '@main/modules/qqMusic/auth'
+import { getQQMusicAccountUin } from '@common/platform-api/qq/auth'
 import {
   neteaseAccountScope,
   qqMusicAccountScope,

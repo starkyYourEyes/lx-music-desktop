@@ -30,7 +30,11 @@ const localMusic = {
   meta: { songId: 'C:\\Music\\Song.mp3', albumName: 'Album', filePath: 'C:\\Music\\Song.mp3', _qualitys: {} },
 }
 const webdavMusic = {
-  id: 'webdav-song', source: 'webdav', name: 'Song', singer: 'Artist', interval: '03:00',
+  id: 'webdav-song',
+  source: 'webdav',
+  name: 'Song',
+  singer: 'Artist',
+  interval: '03:00',
   meta: { albumName: 'Album', filePath: '/Song.mp3', picPath: '/cover.jpg', _qualitys: {} },
 }
 const downloadItem = {
@@ -466,7 +470,7 @@ const createPoolHarness = (options = {}) => {
           }
           notify(disposeCompleteWaiters, runtime.identity.apiId, runtime.identity.generation)
         })()
-        void disposal.then(
+        disposal.then(
           () => notify(disposePromiseSettledWaiters, runtime.identity.apiId, runtime.identity.generation),
           () => notify(disposePromiseSettledWaiters, runtime.identity.apiId, runtime.identity.generation),
         )
@@ -766,10 +770,6 @@ const createColdUserApiRegistryHarness = () => {
         './config': { userApis: [] },
         '@common/constants': { STORE_NAMES: { USER_API: 'userApi' } },
         '@main/utils/store': () => store,
-        '@common/utils/userApiSync': {
-          assertUserApiSyncData() {},
-          createUserApiSyncData() { return {} },
-        },
         '@common/utils': { log: { error() {} } },
         '@common/utils/githubUserApi': {
           createGitHubUserApiError: message => new Error(message),
@@ -1106,11 +1106,13 @@ const createResolveSessionHarness = (options, musicInfo, candidateProvider) => {
   }
   const requestDirect = request => {
     markSourceRequested(request.apiId)
-    if (options.request) return Promise.resolve(options.request(request)).then(result => (
-      Object.hasOwn(result, 'resolvedQuality')
-        ? result
-        : { ...result, resolvedQuality: result.quality ?? request.quality ?? '128k' }
-    ))
+    if (options.request) {
+      return Promise.resolve(options.request(request)).then(result => (
+        Object.hasOwn(result, 'resolvedQuality')
+          ? result
+          : { ...result, resolvedQuality: result.quality ?? request.quality ?? '128k' }
+      ))
+    }
     if (Object.prototype.hasOwnProperty.call(options.urls ?? {}, request.apiId)) {
       return Promise.resolve({
         url: options.urls[request.apiId],
@@ -1174,20 +1176,20 @@ const createResolveSessionHarness = (options, musicInfo, candidateProvider) => {
       },
       getMusicUrl: options.requestOnline
         ? request => {
-            markSourceRequested(request.apiId)
-            const batch = request.musicInfo?.__playbackBatchIndex
-            return options.requestOnline({
-              apiId: request.apiId,
-              batch,
-              musicInfo: request.musicInfo,
-            })
-          }
+          markSourceRequested(request.apiId)
+          const batch = request.musicInfo?.__playbackBatchIndex
+          return options.requestOnline({
+            apiId: request.apiId,
+            batch,
+            musicInfo: request.musicInfo,
+          })
+        }
         : requestDirect,
       getLocalMusicUrl: options.directLocal
         ? request => {
-            markSourceRequested(request.apiId)
-            return options.directLocal(request.apiId)
-          }
+          markSourceRequested(request.apiId)
+          return options.directLocal(request.apiId)
+        }
         : requestDirect,
     }
   }
@@ -1307,11 +1309,11 @@ const createLocalSessionHarness = (options = {}) => {
       ...options,
       request: request
         ? value => {
-            if (value.musicInfo?.__playbackBatchIndex != null) {
-              batchIndexes.push(value.musicInfo.__playbackBatchIndex)
-            }
-            return request(value)
+          if (value.musicInfo?.__playbackBatchIndex != null) {
+            batchIndexes.push(value.musicInfo.__playbackBatchIndex)
           }
+          return request(value)
+        }
         : request,
     },
     musicInfo,
@@ -1352,12 +1354,12 @@ const createMusicFacadeHarness = (options = {}) => {
   const invalidateQualityRange = options.throwCacheInvalidationSynchronously !== undefined
     ? () => { throw options.throwCacheInvalidationSynchronously }
     : async() => {
-        cacheInvalidationCount++
-        if (options.rejectCacheInvalidation !== undefined) {
-          throw options.rejectCacheInvalidation
-        }
-        if (options.cacheInvalidationGate) await options.cacheInvalidationGate.promise
+      cacheInvalidationCount++
+      if (options.rejectCacheInvalidation !== undefined) {
+        throw options.rejectCacheInvalidation
       }
+      if (options.cacheInvalidationGate) await options.cacheInvalidationGate.promise
+    }
   const cache = {
     lookup: async() => null,
     tombstone: async() => {},
@@ -2353,6 +2355,7 @@ class FakeCoordinatorPreloadAudio {
   removeEventListener(name, handler) {
     if (this.listeners.get(name) == handler) this.listeners.delete(name)
   }
+
   pause() {}
   play() { return Promise.resolve() }
   load() {}
@@ -2365,6 +2368,7 @@ class FakeCoordinatorPreloadAudio {
     })
     this.onBind?.(value)
   }
+
   get src() { return this._src }
   get currentSrc() { return this._src }
   attachContext(context) { this.foregroundBindings.set(context.resourceGeneration, new Map(this.listeners)) }
@@ -2513,6 +2517,7 @@ const createPlayerHarness = (options = {}) => {
         if (!cacheLookupDone) {
           cacheLookupDone = true
           await input.cache.lookup(musicUrlKey(input.musicInfo, input.requestedQuality))
+          if (state != 'active') throw playbackError('session', 'cancelled')
         }
         if (options.allSourcesFail || options.allPreloadSourcesFail) {
           state = 'failed'
@@ -2555,7 +2560,7 @@ const createPlayerHarness = (options = {}) => {
         } catch (error) {
           committing = Promise.reject(error)
         }
-        void observePersistence(committing, 'commit')
+        observePersistence(committing, 'commit')
         activeCandidate = null
         return 'accepted'
       },
@@ -2688,7 +2693,7 @@ const createPlayerHarness = (options = {}) => {
       legacyRefreshCalls++
       const pending = action.setMusicUrl(info, input)
       pendingRefreshes.push(pending)
-      void pending.catch(() => {})
+      pending.catch(() => {})
     },
     playNext: async() => { autoSkipCalls++ },
     setAllStatus() {},
@@ -3183,7 +3188,7 @@ const createIntegrationHarness = (options = {}) => {
       pool.cancel(params, 1)
     },
     acquireRuntime: params => pool.acquireLease(params, 1),
-    releaseRuntime: params => { void pool.releaseLease(params, 1) },
+    releaseRuntime: params => { pool.releaseLease(params, 1) },
     getBuiltinCapabilities: () => undefined,
     getBuiltinApi() { throw new Error('integration sources are custom') },
     getMusicUrlCacheKey: async() => {
@@ -3309,7 +3314,7 @@ const createIntegrationHarness = (options = {}) => {
     isDocumentHidden: () => false,
     isPlayerEmpty: () => resource.getResourceContext() == null,
     setStop: () => resource.setStop(),
-    setMusicUrl(info, input) { void action.setMusicUrl(info, input) },
+    setMusicUrl(info, input) { action.setMusicUrl(info, input) },
     playNext: async() => { autoSkipCalls++ },
     setAllStatus() {},
     translate: key => key,

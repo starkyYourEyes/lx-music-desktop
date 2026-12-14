@@ -16,8 +16,6 @@ module.exports = {
     'font-list': 'font-list',
     'better-sqlite3': 'better-sqlite3',
     'electron-font-manager': 'electron-font-manager',
-    '@neteasecloudmusicapienhanced/api': '@neteasecloudmusicapienhanced/api',
-    'kugoumusicapi': 'kugoumusicapi',
     bufferutil: 'bufferutil',
     'utf-8-validate': 'utf-8-validate',
     'qrc_decode.node': isDev ? path.join(__dirname, '../../build/Release/qrc_decode.node') : path.join('../build/Release/qrc_decode.node'),
@@ -39,8 +37,17 @@ module.exports = {
       },
       {
         test: /\.tsx?$/,
-        use: 'ts-loader',
         exclude: /node_modules/,
+        oneOf: [
+          {
+            // Production maps embed ts-loader's output. Leave the public key attribution
+            // in the synced source and ship the MIT notice through extraResources.
+            include: path.join(__dirname, '../../src/common/platform-api/netease/crypto.ts'),
+            loader: 'ts-loader',
+            options: isDev ? {} : { onlyCompileBundledFiles: true, compilerOptions: { removeComments: true } },
+          },
+          { loader: 'ts-loader' },
+        ],
       },
     ],
   },

@@ -114,12 +114,9 @@ const createNeteaseService = accounts => {
   const { createNeteaseAccountService } = require('../../src/main/modules/netease/account.ts')
   return createNeteaseAccountService({
     accounts,
-    api: {
-      login_qr_key: async() => { throw new Error('network must not be used') },
-      login_qr_create: async() => { throw new Error('network must not be used') },
-      login_qr_check: async() => { throw new Error('network must not be used') },
-      login_status: async() => { throw new Error('network must not be used') },
-      logout: async() => { throw new Error('network must not be used') },
+    client: {
+      eapi: async() => { throw new Error('network must not be used') },
+      weapi: async() => { throw new Error('network must not be used') },
     },
     now: () => 10_001,
   })
@@ -209,11 +206,6 @@ const createSyncExportFacade = ({ client, server }) => loadTsModule(path.join(so
     getStatus: client.getStatus,
   },
   './server': server,
-  './client/modules/userApi/service': {
-    getRemoteUserApiMeta: async() => null,
-    pullUserApiFromServer: async() => null,
-    pushUserApiToServer: async() => null,
-  },
 })
 
 const createCoordinatorDependencies = (checkCredentials, runMigrationHooks = async() => {}) => {

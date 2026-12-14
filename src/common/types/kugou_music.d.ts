@@ -9,6 +9,21 @@ declare namespace LX {
       message?: string
     }
     interface RecommendPlaylist { id: string, source: 'kg', name: string, img: string, description: string, author: string, playCount: string }
+    interface PlaylistDetailParams { id: string, page: number }
+    interface PlaylistDetailInfo {
+      list: LX.Music.MusicInfo_kg[]
+      source: 'kg'
+      page: number
+      limit: number
+      total: number
+      info: {
+        name?: string
+        img?: string
+        desc?: string
+        author?: string
+        play_count?: string
+      }
+    }
     interface Rank { id: string, source: 'kg', name: string, img: string, description: string, songs: LX.Music.MusicInfo_kg[] }
     interface PublicRecommendation { playlists: RecommendPlaylist[], ranks: Rank[] }
     interface RankRecommendation { rank: Rank | null, songs: LX.Music.MusicInfo_kg[] }

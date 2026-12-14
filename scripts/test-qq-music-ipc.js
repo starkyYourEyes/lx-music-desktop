@@ -6,6 +6,7 @@ const root = path.resolve(__dirname, '..')
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8')
 
 const types = read('src/common/types/qq_music.d.ts')
+const platformTypes = read('src/common/platform-api/qq/types.ts')
 const names = read('src/common/ipcNames.ts')
 const handlers = read('src/main/modules/winMain/rendererEvent/qqMusic.ts')
 const handlerIndex = read('src/main/modules/winMain/rendererEvent/index.ts')
@@ -24,7 +25,6 @@ for (const name of [
   'qq_music_get_daily_recommend_songs',
   'qq_music_get_home_recommendation',
   'qq_music_get_playlist_detail',
-  'qq_music_like_music',
   'qq_music_dislike_music',
 ]) {
   assert.match(names, new RegExp(`${name}: '${name}'`))
@@ -40,7 +40,13 @@ assert.match(rendererIpc, /checkQQMusicLoginQr/)
 assert.match(rendererIpc, /logoutQQMusic/)
 assert.match(rendererIpc, /getQQMusicGuessLikeSongs/)
 assert.match(types, /type GuessLikeApiVersion\s*=\s*'new'\s*\|\s*'legacy'/)
-assert.match(types, /interface GuessLikeRequest\s*\{[\s\S]*?apiVersion\?:\s*GuessLikeApiVersion/)
+assert.match(read('src/common/platform-api/types.ts'), /export \* from '\.\/qq\/types'/)
+for (const name of ['Profile', 'GuessLikeRequest', 'HomeRecommendation', 'PlaylistDetailInfo']) {
+  assert(types.includes(`type ${name} = import('../platform-api/types').QQ${name}`))
+  assert.match(platformTypes, new RegExp(`export interface QQ${name}\\b`))
+}
+assert.match(platformTypes, /type QQGuessLikeApiVersion\s*=\s*'new'\s*\|\s*'legacy'/)
+assert.match(platformTypes, /interface QQGuessLikeRequest\s*\{[^}]*apiVersion\?:\s*QQGuessLikeApiVersion/)
 assert.match(rendererIpc, /getQQMusicGuessLikeSongs\s*=\s*async\(\s*continuation = false,\s*apiVersion/)
 assert.match(rendererIpc, /\{ continuation, apiVersion \}/)
 assert.match(rendererIpc, /getQQMusicDailyRecommendSongs/)
@@ -50,12 +56,10 @@ assert.match(handlers, /getDailyRecommendSongs\(\)/)
 assert.match(handlers, /getHomeRecommendation\(\)/)
 assert.match(handlers, /getPlaylistDetail\(params\.id, params\.page\)/)
 assert.match(rendererIpc, /rendererInvoke<LX\.QQMusic\.HomeRecommendation>/)
-assert.match(types, /interface HomeRecommendation/)
 assert.match(types, /interface PlaylistDetailParams/)
-assert.match(types, /interface PlaylistDetailInfo/)
 assert(!fs.existsSync(path.join(root, 'src/main/modules/qqMusic/recommend.ts')),
   'the obsolete generic portal request service should remain removed')
-assert(fs.existsSync(path.join(root, 'src/main/modules/qqMusic/homeRecommend.ts')),
+assert(fs.existsSync(path.join(root, 'src/common/platform-api/qq/homeRecommend.ts')),
   'the normalized personalized home service should exist')
 assert.doesNotMatch(qqMusicMain, /createQQMusicRecommendService/,
   'the obsolete generic portal request service should not return')
@@ -64,15 +68,16 @@ assert.match(qqMusicMain, /getHomeRecommendation/)
 assert.match(qqMusicMain, /createQQMusicPlaylistDetailService/)
 assert.match(qqMusicMain, /getPlaylistDetail/)
 assert.match(qqMusicMain, /createQQMusicFeedbackService/)
-assert.match(qqMusicMain, /export const likeMusic/)
 assert.match(qqMusicMain, /export const dislikeMusic/)
 assert.match(handlers, /params\.source\s*!=\s*'tx'/)
-assert.match(handlers, /qq_music_like_music[\s\S]*?likeMusic\(params\)/)
+// Liked songs sync runs in the main process now; the renderer no longer likes songs over IPC.
+assert.doesNotMatch(names, /qq_music_like_music/)
+assert.doesNotMatch(handlers, /qq_music_like_music/)
+assert.doesNotMatch(rendererIpc, /\blikeQQMusic\b/)
 assert.match(handlers, /qq_music_dislike_music[\s\S]*?dislikeMusic\(params\)/)
-assert.match(rendererIpc, /likeQQMusic[\s\S]*?toCloneable\(musicInfo\)/)
 assert.match(rendererIpc, /dislikeQQMusic[\s\S]*?toCloneable\(musicInfo\)/)
 
-const publicTypeBodies = [...types.matchAll(/interface (?:Profile|AccountStatus|LoginQr|LoginQrCheck)\s*\{([\s\S]*?)\n\s*\}/g)]
+const publicTypeBodies = [...`${types}\n${platformTypes}`.matchAll(/interface (?:QQProfile|AccountStatus|LoginQr|LoginQrCheck)\s*\{([\s\S]*?)\n\s*\}/g)]
   .map(match => match[1]).join('\n')
 assert.doesNotMatch(publicTypeBodies, /\b(cookie|qrsig|ptqrtoken|code)\s*:/i)
 assert.doesNotMatch(rendererIpc, /\b(cookie|qrsig|ptqrtoken)\b/i)

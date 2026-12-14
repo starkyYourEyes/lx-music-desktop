@@ -5,7 +5,7 @@ const loadTsModule = require('../../scripts/test-utils/load-ts-module')
 
 const deferred = () => {
   let resolve
-  const promise = new Promise(resolvePromise => { resolve = resolvePromise })
+  const promise = new Promise(_resolve => { resolve = _resolve })
   return { promise, resolve }
 }
 
@@ -41,7 +41,6 @@ const createHarness = () => {
     onUserApiStatus(listener) { statusListener = listener; return () => {} },
     getUserApiList: async() => [],
     onShowUserApiUpdateAlert: () => () => {},
-    onUserApiListChange: () => () => {},
     ensureUserApi: async apiId => {
       ensureCount++
       return ensureResult ?? {

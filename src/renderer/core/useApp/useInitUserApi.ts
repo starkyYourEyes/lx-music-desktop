@@ -1,9 +1,9 @@
 import { onBeforeUnmount, watch } from '@common/utils/vueTools'
 import { useI18n } from '@renderer/plugins/i18n'
-import { getUserApiList, onShowUserApiUpdateAlert, onUserApiListChange, onUserApiStatus } from '@renderer/utils/ipc'
+import { getUserApiList, onShowUserApiUpdateAlert, onUserApiStatus } from '@renderer/utils/ipc'
 import { openUrl } from '@common/utils/electron'
 import { qualityList, userApi } from '@renderer/store'
-import { appSetting, setApiSource, updateSetting } from '@renderer/store/setting'
+import { appSetting, updateSetting } from '@renderer/store/setting'
 import { dialog } from '@renderer/plugins/Dialog'
 import { setUserApi } from '@renderer/core/apiSource'
 import apiSourceInfo from '@renderer/utils/musicSdk/api-source-info'
@@ -116,15 +116,6 @@ export default () => {
     }
   })
 
-  const rUserApiListChange = onUserApiListChange(({ params: list }) => {
-    userApi.list = list
-    const primaryId = appSetting['common.apiSource']
-    const builtinIds = apiSourceInfo.filter(source => !source.disabled).map(source => source.id)
-    if (builtinIds.includes(primaryId) || list.some(api => api.id == primaryId)) return
-    // Same choice as removing the primary source by hand in the source manager.
-    setApiSource(builtinIds[0] ?? list[0]?.id ?? '')
-  })
-
   const rUserApiShowUpdateAlert = onShowUserApiUpdateAlert(({ params: { name, log, updateUrl } }) => {
     if (updateUrl) {
       void dialog({
@@ -150,7 +141,6 @@ export default () => {
     stopRegistryReconcile()
     stopRuntimeInvalidation()
     rUserApiStatus()
-    rUserApiListChange()
     rUserApiShowUpdateAlert()
   })
 

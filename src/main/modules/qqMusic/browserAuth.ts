@@ -4,7 +4,7 @@ import {
   type SessionProxyConfig,
 } from '@main/utils/sessionProxy'
 import { registerWebContentsNavigationGuard } from '@main/utils/webContentsNavigationGuard'
-import { getQQMusicAccountUin } from './auth'
+import { getQQMusicAccountUin } from '@common/platform-api/qq/auth'
 
 export type QQMusicBrowserAuthCheck =
   | { state: 'waiting' | 'scanned' | 'expired', message: string }

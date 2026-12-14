@@ -3,6 +3,8 @@ import {
   watch,
 } from '@common/utils/vueTools'
 import { pause } from '@renderer/core/player/action'
+import { resolveDeviceIdentity } from '@renderer/core/soundEffect/deviceIdentity'
+import { setActiveDevice } from '@renderer/core/soundEffect/state'
 import { dialog } from '@renderer/plugins/Dialog'
 import { setMediaDeviceId } from '@renderer/plugins/player'
 import { isPlay } from '@renderer/store/player/state'
@@ -18,6 +20,17 @@ let isShowingTipAlert = false
 export default () => {
   let prevDeviceLabel: string | null = null
   let prevDeviceId = ''
+  let identityToken = 0
+
+  // Per-device sound-effect memory follows the physical device actually playing: reported once the
+  // output uses it, from a fresh device list.
+  const reportActiveDevice = async(deviceId: string) => {
+    const token = ++identityToken
+    const devices = await getDevices()
+    if (token != identityToken) return
+    const identity = resolveDeviceIdentity(deviceId || 'default', devices)
+    setActiveDevice(identity.key, identity.label)
+  }
 
   const getMediaDevice = async(deviceId: string) => {
     const devices = await getDevices()
@@ -44,11 +57,13 @@ export default () => {
     setMediaDeviceId(deviceId).then(() => {
       prevDeviceId = deviceId
       saveMediaDeviceId(deviceId)
+      void reportActiveDevice(deviceId)
     }).catch((err: any) => {
       console.log(err)
       setMediaDeviceId('default').finally(() => {
         prevDeviceId = 'default'
         saveMediaDeviceId('default')
+        void reportActiveDevice('default')
       })
     })
   }
@@ -72,8 +87,11 @@ export default () => {
 
     handleDeviceChange(device.label)
 
-    if (device.deviceId == mediaDeviceId) prevDeviceLabel = device.label
-    else void setMediaDevice(device.deviceId, device.label)
+    if (device.deviceId == mediaDeviceId) {
+      prevDeviceLabel = device.label
+      // Same output setting, but the device behind the system default may have changed.
+      void reportActiveDevice(device.deviceId)
+    } else void setMediaDevice(device.deviceId, device.label)
   }
 
   watch(() => appSetting['player.mediaDeviceId'], (id) => {

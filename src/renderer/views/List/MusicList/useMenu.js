@@ -6,6 +6,7 @@ import { LIST_IDS } from '@common/constants'
 
 export default ({
   props,
+  likedCopyProvider, // 当前账号的平台"我喜欢"复制返回平台，其他列表为 null
   canStartPlayback,
   canOpenPrimaryDownload,
   emit,
@@ -109,6 +110,8 @@ export default ({
   const showMenu = (event, musicInfo) => {
     const isWebDAVList = props.listId == LIST_IDS.WEBDAV
     const isReadOnly = isWebDAVList || props.listId.startsWith('platform:')
+    // 平台"我喜欢"复制只开放删除，其他写操作仍然禁用
+    const canRemove = !isReadOnly || !!likedCopyProvider?.value
     itemMenuControl.sourceDetail = !!musicSdk[musicInfo.source]?.getMusicDetailPageUrl
     // itemMenuControl.play =
     //   itemMenuControl.playLater =
@@ -117,7 +120,7 @@ export default ({
     itemMenuControl.moveTo = !isReadOnly
     itemMenuControl.sort = !isReadOnly
     itemMenuControl.toggleSource = !isReadOnly
-    itemMenuControl.remove = !isReadOnly
+    itemMenuControl.remove = canRemove
 
     itemMenuControl.dislike = !hasDislike(musicInfo)
 
@@ -140,7 +143,9 @@ export default ({
     // console.log(action)
     hideMenu()
     if (!action) return
-    if (props.listId.startsWith('platform:') && ['moveTo', 'sort', 'toggleSource', 'remove'].includes(action.action)) return
+    if (props.listId.startsWith('platform:') && ['moveTo', 'sort', 'toggleSource', 'remove'].includes(action.action)) {
+      if (action.action != 'remove' || !likedCopyProvider?.value) return
+    }
     switch (action.action) {
       case 'play':
         handlePlayMusic(index)

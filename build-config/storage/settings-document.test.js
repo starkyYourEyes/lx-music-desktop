@@ -38,6 +38,9 @@ const testStore = {
     storeState = structuredClone(value)
     storeOverrides.push(structuredClone(value))
   },
+  async updateDurable(update) {
+    this.override(update(structuredClone(storeState)))
+  },
 }
 
 Module._resolveFilename = function(request, parent, isMain, options) {
@@ -276,6 +279,19 @@ describe('settings Store integration', () => {
     updateSetting({ 'common.fontSize': 18 })
     assert.deepEqual(storeState.catalogPreferences, latestPreferences)
     assert.equal(storeOverrides.length, 3)
+  })
+
+  it('keeps the NetEase install id private and stable across startup and settings writes', async() => {
+    const { initSetting, updateSetting, updateSettingDurable, updateCatalogPreferences } = require('../../src/main/utils/index.ts')
+    const key = 'netease.installId'
+    const id = 'a'.repeat(32)
+    storeState.setting[key] = id
+    for (const result of [await initSetting(), updateSetting({ [key]: 'ignored' }), await updateSettingDurable({ [key]: 'ignored' })]) {
+      assert.ok(!Object.hasOwn(result.setting, key))
+      assert.ok(!Object.hasOwn(result.updatedSetting, key))
+    }
+    updateCatalogPreferences(defaultCatalogPreferences)
+    assert.ok(storeState.setting[key] === id)
   })
 
   it('persists platform sources, restores them on startup, and clears a platform assignment', async() => {

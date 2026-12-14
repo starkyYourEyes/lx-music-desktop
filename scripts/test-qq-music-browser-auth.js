@@ -5,7 +5,7 @@ const loadTsModule = require('./qq-music-test-loader')
 
 const root = path.resolve(__dirname, '..')
 
-const auth = loadTsModule(path.join(__dirname, '../src/main/modules/qqMusic/auth.ts'))
+const auth = loadTsModule(path.join(__dirname, '../src/common/platform-api/qq/auth.ts'))
 
 const browserAuth = loadTsModule(
   path.join(__dirname, '../src/main/modules/qqMusic/browserAuth.ts'),
@@ -14,7 +14,7 @@ const browserAuth = loadTsModule(
       BrowserWindow: class {},
       session: {},
     },
-    './auth': auth,
+    '@common/platform-api/qq/auth': auth,
     '@main/utils/sessionProxy': {
       configureSessionProxy: async() => {},
     },

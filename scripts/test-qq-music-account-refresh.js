@@ -33,6 +33,7 @@ const {
 } = loadTsModule(
   path.join(__dirname, '../src/main/modules/qqMusic/index.ts'),
   {
+    '../platformRuntime': {},
     '@common/constants': {
       DATA_KEYS: { qqMusicAccount: 'qqMusicAccount' },
       STORE_NAMES: { DATA: 'data' },
@@ -45,39 +46,44 @@ const {
         throw new Error('unexpected singleton login service')
       },
     },
-    './userPlaylists': { createQQMusicUserPlaylistService: () => ({}) },
-    './auth': { getQQMusicAccountUin },
-    './credential': {
+    '@common/platform-api/qq/userPlaylists': { createQQMusicUserPlaylistService: () => ({}) },
+    '@common/platform-api/qq/auth': { getQQMusicAccountUin },
+    '@common/platform-api/qq/credential': {
       createQQMusicCredentialService: () => {
         throw new Error('unexpected singleton credential service')
       },
       isQQMusicCredentialRefreshError,
     },
-    './song': {
+    '@common/platform-api/qq/song': {
       createQQMusicSongService: () => {
         throw new Error('unexpected singleton song service')
       },
       QQMusicAuthError,
       isQQMusicAuthError,
     },
-    './dailyRecommend': {
+    '@common/platform-api/qq/dailyRecommend': {
       createQQMusicDailyRecommendService: () => {
         throw new Error('unexpected singleton daily service')
       },
     },
-    './homeRecommend': {
+    '@common/platform-api/qq/homeRecommend': {
       createQQMusicHomeRecommendService: () => {
         throw new Error('unexpected singleton home service')
       },
     },
-    './playlistDetail': {
+    '@common/platform-api/qq/playlistDetail': {
       createQQMusicPlaylistDetailService: () => {
         throw new Error('unexpected singleton playlist service')
       },
     },
-    './feedback': {
+    '@common/platform-api/qq/feedback': {
       createQQMusicFeedbackService: () => {
         throw new Error('unexpected singleton feedback service')
+      },
+    },
+    '@common/platform-api/qq/likedSongs': {
+      createQQMusicLikedSongService: () => {
+        throw new Error('unexpected singleton liked songs service')
       },
     },
   },

@@ -1,12 +1,20 @@
 declare namespace LX {
   namespace Netease {
-    interface Profile {
-      userId: number
-      nickname: string
-      avatarUrl: string
-      backgroundUrl?: string
-      signature?: string
-    }
+    /* eslint-disable @typescript-eslint/consistent-type-imports -- A top-level import would turn this global declaration into a module. */
+    type Profile = import('../platform-api/netease/types').NeteaseProfile
+    type LoginQr = import('../platform-api/netease/types').NeteaseLoginQr
+    type LoginQrCheck = import('../platform-api/netease/types').NeteaseLoginQrCheck
+    type PlaylistDetailParams = import('../platform-api/netease/types').NeteasePlaylistDetailParams
+    type PrivateFmModeId = import('../platform-api/netease/types').NeteasePrivateFmModeId
+    type PrivateFmParams = import('../platform-api/netease/types').NeteasePrivateFmParams
+    type Playlist = import('../platform-api/netease/types').NeteasePlaylist
+    type DailySongTag = import('../platform-api/netease/types').NeteaseDailySongTag
+    type DailySongCategory = import('../platform-api/netease/types').NeteaseDailySongCategory
+    type HomeChartSong = import('../platform-api/netease/types').NeteaseHomeChartSong
+    type HomeChart = import('../platform-api/netease/types').NeteaseHomeChart
+    type HomeRecommendation = import('../platform-api/netease/types').NeteaseHomeRecommendation
+    type PlaylistDetailInfo = import('../platform-api/netease/types').NeteasePlaylistDetailInfo
+    /* eslint-enable @typescript-eslint/consistent-type-imports */
 
     interface AccountStatus {
       isLoggedIn: boolean
@@ -14,32 +22,9 @@ declare namespace LX {
       unavailableReason?: 'credential_undecryptable'
     }
 
-    interface LoginQr {
-      key: string
-      qrurl: string
-      qrimg: string
-    }
-
-    interface LoginQrCheck {
-      code: number
-      message?: string
-      isLoggedIn: boolean
-      profile: Profile | null
-    }
-
-    interface MusicUrlParams {
-      musicInfo: LX.Music.MusicInfo
-      quality: LX.Quality
-    }
-
     interface PrivateFmTrashParams {
       musicInfo: LX.Music.MusicInfo
       time?: number
-    }
-
-    interface PlaylistDetailParams {
-      id: string
-      page?: number
     }
 
     interface HomeRecommendationParams {
@@ -49,86 +34,8 @@ declare namespace LX {
       sections?: LX.RecommendHomeSectionId[]
     }
 
-    type PrivateFmModeId = 'DEFAULT' | 'FAMILIAR' | 'EXPLORE' | 'EXERCISE' | 'FOCUS' | 'NIGHT_EMO'
-
-    interface PrivateFmParams {
-      mode?: PrivateFmModeId
-      limit?: number
-    }
-
-    interface Playlist {
-      play_count: string
-      id: string
-      author: string
-      name: string
-      time?: string
-      img: string
-      desc: string | null
-      source: 'wy'
-      total?: string
-    }
-
     interface UserPlaylistSummary extends LX.PlatformPlaylistSummary {
       provider: 'netease'
-    }
-
-    interface DailySongTag {
-      categoryId: string
-      categoryName: string
-      tagId: string
-      tagName: string
-    }
-
-    interface DailySongCategory {
-      categoryId: string
-      categoryName: string
-      tags: DailySongTag[]
-    }
-
-    interface HomeChartSong {
-      name: string
-      singer: string
-    }
-
-    interface HomeChart {
-      id: string
-      name: string
-      img: string
-      desc: string | null
-      play_count: string
-      updateFrequency: string
-      source: 'wy'
-      isSales?: boolean
-      songs: HomeChartSong[]
-    }
-
-    interface HomeRecommendation {
-      radarPlaylists: Playlist[]
-      styleSongsTitle: string
-      styleSongs: LX.Music.MusicInfoOnline[]
-      dailySongCategoryPlaylists: Playlist[]
-      similarSongs: LX.Music.MusicInfoOnline[]
-      recommendPlaylists: Playlist[]
-      charts: HomeChart[]
-    }
-
-    interface PlaylistDetailInfo {
-      list: LX.Music.MusicInfoOnline[]
-      source: 'wy'
-      desc: string | null
-      total: number
-      page: number
-      limit: number
-      key: string | null
-      id: string
-      info: {
-        name?: string
-        img?: string
-        desc?: string | null
-        author?: string
-        play_count?: string
-      }
-      noItemLabel: string
     }
   }
 }

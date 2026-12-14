@@ -76,7 +76,7 @@ const harness = (t, lyric = false) => {
       producerPort = { postMessage: event => deliver(event), close() {} }
       const producer = loadTsModule('src/renderer/core/lyric.ts', {
         '@common/utils/lyric-font-player': class {},
-        '@renderer/plugins/player': { acquireAnalyser() { if (setting['player.mediaDeviceId'] != 'default') return null; acquisitions++; return { analyser, release() { releases++ } } } },
+        '@renderer/plugins/player': { acquireAnalyser() { acquisitions++; return { analyser, release() { releases++ } } } },
         '@common/performance/featurePolicy': policy,
         '@renderer/store/player/lyric': {},
         '@renderer/store/player/state': { isPlay, musicInfo: {} },
@@ -135,17 +135,21 @@ test('lyric visualizer suspends unavailable requests and resumes exactly one loo
   assert.equal(state.requests(), 3)
 })
 
-test('actual desktop producer resumes uninterrupted visible playback after non-default output becomes default', async t => {
+test('main visualizer renders on a non-default output device', async t => {
+  const state = harness(t)
+  state.setting['player.mediaDeviceId'] = 'speakers'
+  state.isPlay.value = true
+  state.emit('play')
+  await vue.nextTick()
+  assert.equal(state.frames.size, 1)
+  assert.equal(state.acquisitions(), 1)
+})
+
+test('actual desktop producer serves the analyser on a non-default output device', async t => {
   const state = harness(t, true)
   state.connectProducer()
+  assert.equal(state.setting['player.mediaDeviceId'], 'speakers')
   state.isPlay.value = true
-  await vue.nextTick()
-  assert.equal(state.frames.size, 0)
-  const blockedRequests = state.requests()
-  state.tick()
-  assert.equal(state.requests(), blockedRequests)
-  assert.equal(state.acquisitions(), 0)
-  state.setting['player.mediaDeviceId'] = 'default'
   await vue.nextTick()
   assert.equal(state.acquisitions(), 1)
   assert.equal(state.frames.size, 1)

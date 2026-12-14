@@ -7,6 +7,7 @@ import {
   createLoginQr,
   getAccountStatus,
   getDailyRecommendSongs,
+  getPlaylistDetail,
   getPrivateFmSongs,
   getPublicRecommendation,
   getRankRecommendation,
@@ -175,6 +176,11 @@ export default () => {
       const result = await getRankRecommendation()
       return { rank: result.rank ? sanitizeRank(result.rank) : null, songs: sanitizeSongs(result.songs) }
     },
+  )
+
+  mainHandle<LX.KuGouMusic.PlaylistDetailParams, LX.KuGouMusic.PlaylistDetailInfo>(
+    WIN_MAIN_RENDERER_EVENT_NAME.kugou_music_get_playlist_detail,
+    async({ params }) => getPlaylistDetail(params.id, params.page),
   )
 
   mainHandle<readonly LX.PlatformPlaylistKind[] | undefined, LX.PlatformPlaylistSummary[]>(

@@ -394,7 +394,6 @@
       "player.audioCache.autoArchiveDownload",
       "player.isMediaDeviceRemovedStopPlay",
       "player.mediaDeviceId",
-      "player.audioVisualization",
       "player.isMaxOutputChannelCount"
     ]
   },
@@ -490,13 +489,10 @@
   },
   "SettingSync/SyncServer.vue": {
     "legacy": true,
-    "ids": [
-      "setting_sync_allow_user_api_push"
-    ],
+    "ids": [],
     "idPrefixes": [],
     "keys": [
-      "sync.server.port",
-      "sync.server.allowUserApiPush"
+      "sync.server.port"
     ]
   },
   "SettingSync/index.vue": {

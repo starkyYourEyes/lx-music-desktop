@@ -3,6 +3,8 @@ import {
   minWindow,
   onAudioCacheEntryCompleted,
   onFocus,
+  onPlatformLikedChanged,
+  onPlatformLikedSyncFailed,
   onStorageCacheGeneration,
   onSettingChanged,
   onThemeChange,
@@ -35,6 +37,9 @@ import { HOTKEY_COMMON } from '@common/hotKey'
 import { applyTheme, getThemes } from '@renderer/store/utils'
 import { clearDownKeys } from '@renderer/event'
 import { useRouter } from '@common/utils/vueRouter'
+import { dialog } from '@renderer/plugins/Dialog'
+import { createLikedReporter } from '@renderer/utils/platformLikedReport'
+import { refreshPlatformLikedCopy } from '@renderer/store/platformPlaylists/action'
 
 const handle_key_down = ({ event, type, key }: LX.KeyDownEevent) => {
   // console.log(key)
@@ -74,6 +79,15 @@ const handle_fullscreen = (event: LX.KeyDownEevent) => {
 const handle_selection = (event: LX.KeyDownEevent) => {
   event.event?.preventDefault()
 }
+
+// 主进程同步"我喜欢"到平台失败时弹框；短时间内的失败合并成一个框
+const reportLikedSyncFailure = createLikedReporter(async(title, message) => {
+  await dialog({
+    message: `${title}\n${message}`,
+    selection: true,
+    confirmButtonText: window.i18n.t('ok'),
+  })
+}, (key, vars) => window.i18n.t(key as Parameters<typeof window.i18n.t>[0], vars))
 
 export default () => {
   const router = useRouter()
@@ -142,6 +156,14 @@ export default () => {
     void router.push({ path: params.path })
   })
 
+  const rLikedSyncFailed = onPlatformLikedSyncFailed(({ params: reports }) => {
+    for (const report of reports) reportLikedSyncFailure(report)
+  })
+  // 平台"我喜欢"同步或删除成功后，刷新侧栏里那份复制
+  const rLikedChanged = onPlatformLikedChanged(({ params: provider }) => {
+    void refreshPlatformLikedCopy(provider)
+  })
+
   window.key_event.on(HOTKEY_COMMON.min.action, minWindow)
   window.key_event.on(HOTKEY_COMMON.hide_toggle.action, showHideWindowToggle)
   window.key_event.on(HOTKEY_COMMON.close.action, quitApp)
@@ -168,5 +190,7 @@ export default () => {
     rAudioCacheCompleted()
     rThemeChange()
     rTrayMenuNavigate()
+    rLikedSyncFailed()
+    rLikedChanged()
   })
 }

@@ -105,7 +105,7 @@ const assertListScrollPosition: (value: unknown) => asserts value is LX.List.Lis
 
 const assertPlaylistProfile: (value: unknown) => asserts value is LX.List.UserListProfile = value => {
   assertStorageRecord(value, 'profile')
-  assertExactKeys(value, 'profile', ['description', 'coverUrl', 'createdAt', 'group', 'managed', 'provider', 'kind', 'accountKey', 'lastSyncAt'])
+  assertExactKeys(value, 'profile', ['description', 'coverUrl', 'createdAt', 'group', 'managed', 'provider', 'kind', 'accountKey', 'lastSyncAt', 'liked'])
   if (Object.hasOwn(value, 'description') && typeof value.description != 'string') invalidField('description')
   if (Object.hasOwn(value, 'coverUrl')) assertStorageString(value.coverUrl, 'coverUrl', 0, MAX_URL_LENGTH)
   if (Object.hasOwn(value, 'createdAt')) assertSafeTimestamp(value.createdAt, 'createdAt')
@@ -119,6 +119,7 @@ const assertPlaylistProfile: (value: unknown) => asserts value is LX.List.UserLi
   }
   if (Object.hasOwn(value, 'accountKey') || value.managed === true) assertId(value.accountKey, 'accountKey')
   if (Object.hasOwn(value, 'lastSyncAt')) assertSafeTimestamp(value.lastSyncAt, 'lastSyncAt')
+  if (Object.hasOwn(value, 'liked') && typeof value.liked != 'boolean') invalidField('liked')
   assertJsonByteSize(value, 'profile', MAX_JSON_BYTES)
 }
 

@@ -95,13 +95,13 @@ const handleDesktopLyricMessage = (action: LX.DesktopLyric.WinMainActions) => {
 }
 export const init = () => {
   watch(() => [isPlay.value, appSetting['desktopLyric.enable'], appSetting['desktopLyric.audioVisualization'],
-    isFeatureEnabled(appSetting, 'audioVisualization'), appSetting['player.mediaDeviceId']], () => {
+    isFeatureEnabled(appSetting, 'audioVisualization')], () => {
     releaseDesktopAnalyser()
   }, { flush: 'sync' })
   onScopeDispose(releaseDesktopAnalyser)
   // Notify after synchronous player policy watchers have applied the new output.
   watch(() => [isPlay.value, appSetting['desktopLyric.enable'], appSetting['desktopLyric.audioVisualization'],
-    isFeatureEnabled(appSetting, 'audioVisualization'), appSetting['player.mediaDeviceId']], () => {
+    isFeatureEnabled(appSetting, 'audioVisualization')], () => {
     sendDesktopLyricInfo({ action: 'set_analyser_available', data: canSendAnalyser() })
   }, { flush: 'post' })
   lrc = new Lyric({

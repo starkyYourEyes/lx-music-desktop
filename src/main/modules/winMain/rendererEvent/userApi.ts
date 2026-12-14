@@ -204,8 +204,3 @@ export const sendStatusChange = (status: LX.UserApi.UserApiStatus) => {
 export const sendShowUpdateAlert = (info: LX.UserApi.UserApiUpdateInfo) => {
   sendEvent(WIN_MAIN_RENDERER_EVENT_NAME.user_api_show_update_alert, info)
 }
-/** For changes the window did not make itself, such as a remote device overwriting the list. */
-export const sendUserApiListChange = (list: LX.UserApi.UserApiInfo[]) => {
-  sendEvent(WIN_MAIN_RENDERER_EVENT_NAME.user_api_list_change, list)
-}
-

@@ -23,6 +23,7 @@ import openAPI from './openAPI'
 import netease from './netease'
 import qqMusic from './qqMusic'
 import kugouMusic from './kugouMusic'
+import platformLiked from './platformLiked'
 import { getWebContents, isRendererAlive, sendEvent } from '../main'
 import { mainOn } from '@common/mainIpc'
 import { WIN_MAIN_RENDERER_EVENT_NAME } from '@common/ipcNames'
@@ -84,6 +85,7 @@ export default () => {
   netease()
   qqMusic()
   kugouMusic()
+  platformLiked()
 
   global.lx.event_app.on('updated_config', (keys, setting) => {
     sendConfigChange(setting)

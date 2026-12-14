@@ -8,12 +8,10 @@ import {
   getDailySongCategories,
   getHomeRecommendation,
   getNeteaseUserPlaylists,
-  getMusicUrl,
   getPrivateFmSongs,
   getRecommendPlaylistDetail,
   getRecommendPlaylists,
   getRecommendSongs,
-  likeMusic,
   logout,
   trashPrivateFmMusic,
 } from '@main/modules/netease'
@@ -67,14 +65,6 @@ export default () => {
 
   mainHandle<LX.Netease.PlaylistDetailParams, LX.Netease.PlaylistDetailInfo>(WIN_MAIN_RENDERER_EVENT_NAME.netease_get_playlist_detail, async({ params }) => {
     return getRecommendPlaylistDetail(params.id, params.page)
-  })
-
-  mainHandle<LX.Netease.MusicUrlParams, string>(WIN_MAIN_RENDERER_EVENT_NAME.netease_get_music_url, async({ params }) => {
-    return getMusicUrl(params.musicInfo, params.quality)
-  })
-
-  mainHandle<LX.Music.MusicInfo>(WIN_MAIN_RENDERER_EVENT_NAME.netease_like_music, async({ params: musicInfo }) => {
-    await likeMusic(musicInfo)
   })
 
   mainHandle<LX.Netease.PrivateFmTrashParams>(WIN_MAIN_RENDERER_EVENT_NAME.netease_trash_private_fm_music, async({ params }) => {

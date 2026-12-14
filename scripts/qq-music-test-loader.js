@@ -21,6 +21,8 @@ module.exports = (filePath, mocks = {}) => {
   const originalLoad = Module._load
   Module._load = (request, parent, isMain) => {
     if (Object.prototype.hasOwnProperty.call(mocks, request)) return mocks[request]
+    if (request == '@renderer/store/kugouMusic') return { getKugouMusicAccountKey: () => null }
+    if (request == '@common/kugouMusic') return module.exports(path.resolve(__dirname, '../src/common/kugouMusic.ts'))
     if (request == '@renderer/core/features/recommendationAccess') return require('./test-utils/recommendation-access-enabled')
     if (/^@common\/performance\/[a-zA-Z]+$/.test(request)) {
       const target = path.resolve(__dirname, '../src/common/performance', `${request.split('/').at(-1)}.ts`)

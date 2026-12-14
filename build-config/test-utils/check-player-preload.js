@@ -64,7 +64,7 @@ const run = async(playerCode, coordinatorCode) => {
   player.setMute(false)
   player.setPlaybackRate(1.25)
   // Exercise an existing Web Audio graph across two element handoffs.
-  player.setEqualizerGains(player.freqs.map(() => 0))
+  player.setEqualizer({ bands: [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000].map(freq => ({ type: 'peaking', freq, gain: 0, q: 1.4 })), preamp: 1 })
   const analyser = player.getAnalyser()
   player.onPlaying(() => { playing++ })
   player.onPause(() => { paused++ })

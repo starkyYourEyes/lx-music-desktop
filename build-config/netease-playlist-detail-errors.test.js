@@ -4,29 +4,31 @@ const test = require('node:test')
 const loadTsModule = require('../scripts/test-utils/load-ts-module')
 
 const root = path.resolve(__dirname, '..')
+const client = loadTsModule(path.join(root, 'src/main/modules/netease/client.ts'), {
+  '../platformRuntime': {},
+  '@main/storage/settings/neteaseInstallId': {},
+})
 const loadMainDetail = response => {
   global.lx = { accountRepository: {}, musicUrlAuthorization: {} }
   return loadTsModule(path.join(root, 'src/main/modules/netease.ts'), {
-    './netease/api': { createNeteaseApiClient: () => ({ playlist_detail: response }) },
+    './netease/client': { ...client, neteaseClient: { eapi: response } },
     '@common/performance/featurePolicy': {},
     '@main/services/optionalResources': {},
-    '@common/utils/common': {},
-    '@common/utils/neteaseDailySongCategory': { parseDailySongCategoryPlaylistId: () => null },
     './netease/account': { createNeteaseAccountService: () => ({ getCookie: () => 'test-cookie' }) },
-    './neteasePlaylist': {},
     './netease/userPlaylists': {},
   }).getRecommendPlaylistDetail
 }
 
 for (const field of ['message', 'msg']) {
-  test(`main playlist detail normalizes a rejected body.${field} without exposing the response cookie`, async() => {
+  test(`main playlist detail normalizes an HTTP failure with body.${field} without exposing the response cookie`, async() => {
     const message = 'The playlist creator has made this playlist private'
-    const response = { status: 401, body: { code: 401, [field]: message }, cookie: ['sensitive-cookie'] }
-    const getDetail = loadMainDetail(async() => { throw response })
+    const response = { status: 401, body: { code: 401, [field]: message }, setCookie: ['sensitive-cookie'] }
+    const getDetail = loadMainDetail(async() => response)
     await assert.rejects(getDetail('6766661664'), error => {
       assert.ok(error instanceof Error)
       assert.equal(error.message, message)
       assert.equal(error.cookie, undefined)
+      assert.equal(error.setCookie, undefined)
       assert.doesNotMatch(String(error), /sensitive-cookie|\[object Object\]/)
       return true
     })

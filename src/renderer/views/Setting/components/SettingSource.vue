@@ -8,15 +8,6 @@ SettingGroup(:title="$t('setting__basic_source')" title-id="basic_source_user_ap
       span(:class="$style.help" tabindex="0" role="note" :aria-label="$t('setting__basic_source_user_api_local_tip')") ?
     .p
       base-btn.btn(min @click="isShowUserApiModal = true") {{ $t('setting__basic_source_user_api_btn') }}
-    h4(:class="$style.subTitle")
-      | {{ $t('setting__basic_source_user_api_sync') }}
-      span(:class="$style.help" tabindex="0" role="note" :aria-label="$t('setting__basic_source_user_api_sync_tip')") ?
-    .p(:class="$style.userApiSync")
-      base-btn.btn(min :disabled="isUserApiSyncing" @click="handleUserApiSync('user_api_pull', 'merge')") {{ $t('user_api_sync__pull_merge') }}
-      base-btn.btn(min :disabled="isUserApiSyncing" @click="handleUserApiSync('user_api_pull', 'overwrite')") {{ $t('user_api_sync__pull_overwrite') }}
-      base-btn.btn(min :disabled="isUserApiSyncing" @click="handleUserApiSync('user_api_push', 'merge')") {{ $t('user_api_sync__push_merge') }}
-      base-btn.btn(min :disabled="isUserApiSyncing" @click="handleUserApiSync('user_api_push', 'overwrite')") {{ $t('user_api_sync__push_overwrite') }}
-      span(v-if="userApiSyncStatus" :class="$style.syncStatus") {{ userApiSyncStatus }}
 
 SettingGroup(:title="$t('setting__basic_source_primary')" title-id="basic_source")
   .setting-block
@@ -75,9 +66,7 @@ import { GITHUB_USER_API_REPOS, formatGitHubUserApiName, formatUserApiName, getG
 import { sourceNames, userApi } from '@renderer/store'
 import { PLAYBACK_PLATFORMS } from '@common/utils/playbackSourceSetting'
 import { useI18n } from '@renderer/plugins/i18n'
-import { getUserApiList, sendSyncAction } from '@renderer/utils/ipc'
 import apiSourceInfo from '@renderer/utils/musicSdk/api-source-info'
-import { dialog } from '@renderer/plugins/Dialog'
 import { appSetting, updateSetting, setApiSource } from '@renderer/store/setting'
 import UserApiModal from './UserApiModal.vue'
 import ApiFallbackSources from './ApiFallbackSources.vue'
@@ -97,51 +86,6 @@ export default {
     const t = useI18n()
 
     const isShowUserApiModal = ref(false)
-    const isUserApiSyncing = ref(false)
-    const userApiSyncStatus = ref('')
-    const formatUserApiMeta = meta => {
-      return t('user_api_sync__meta', {
-        count: meta.count,
-        date: new Date(meta.updatedAt).toLocaleString(),
-      })
-    }
-    const refreshUserApiList = async() => {
-      userApi.list.splice(0, userApi.list.length, ...await getUserApiList())
-    }
-    const handleUserApiSync = async(action, mode) => {
-      if (isUserApiSyncing.value) return
-      if (mode == 'overwrite') {
-        const confirm = await dialog.confirm({
-          message: action == 'user_api_pull'
-            ? t('user_api_sync__confirm_pull_overwrite')
-            : t('user_api_sync__confirm_push_overwrite'),
-          cancelButtonText: t('cancel_button_text'),
-          confirmButtonText: t('confirm_button_text'),
-        })
-        if (!confirm) return
-      }
-
-      isUserApiSyncing.value = true
-      userApiSyncStatus.value = t('user_api_sync__syncing')
-      try {
-        const meta = await sendSyncAction({ action, data: { mode } })
-        if (action == 'user_api_pull') await refreshUserApiList()
-        userApiSyncStatus.value = t('user_api_sync__complete', { meta: formatUserApiMeta(meta) })
-      } catch (err) {
-        const message = err?.message ?? String(err)
-        userApiSyncStatus.value = t('user_api_sync__failed', {
-          message: message.includes('user_api_push_not_allowed')
-            ? t('user_api_sync__push_not_allowed')
-            : message.includes('user_api_pull_not_allowed') ? t('user_api_sync__pull_not_allowed') : message,
-        })
-        void dialog({
-          message: userApiSyncStatus.value,
-          confirmButtonText: t('alert_button_text'),
-        })
-      } finally {
-        isUserApiSyncing.value = false
-      }
-    }
     const getApiStatus = () => {
       let status
       if (userApi.status) status = t('setting__basic_source_status_success')
@@ -259,9 +203,6 @@ export default {
       collapsedSourceSections,
       toggleSourceSection,
       isShowUserApiModal,
-      isUserApiSyncing,
-      userApiSyncStatus,
-      handleUserApiSync,
     }
   },
 }
@@ -413,18 +354,5 @@ export default {
     opacity: 1;
     outline: none;
   }
-}
-
-.userApiSync {
-  display: flex;
-  flex-flow: row wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.syncStatus {
-  color: var(--color-500);
-  font-size: 12px;
-  line-height: 1.4;
 }
 </style>

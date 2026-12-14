@@ -67,10 +67,8 @@ play-timeout-modal(v-model="isShowPlayTimeoutModal")
 
 <script>
 import { computed, ref, onBeforeUnmount, watch } from '@common/utils/vueTools'
-import { hasInitedAdvancedAudioFeatures, setMediaDeviceId } from '@renderer/plugins/player'
-import { dialog } from '@renderer/plugins/Dialog'
 import { useI18n } from '@renderer/plugins/i18n'
-import { appSetting, saveMediaDeviceId, updateSetting } from '@renderer/store/setting'
+import { appSetting, updateSetting } from '@renderer/store/setting'
 import { useTimeout } from '@renderer/core/player/timeoutStop'
 import { TRY_QUALITYS_LIST } from '@renderer/core/music/utils'
 import { getAudioCacheStats, openDirInExplorer, showSelectDialog } from '@renderer/utils/ipc'
@@ -158,30 +156,8 @@ export default {
     const mediaDeviceOptions = computed(() => mediaDevices.value.map(device => ({ value: device.deviceId, label: device.label })))
 
     const mediaDeviceId = ref(appSetting['player.mediaDeviceId'])
-    const handleMediaDeviceIdChnage = async() => {
-      if (hasInitedAdvancedAudioFeatures()) {
-        await dialog({
-          message: t('setting__play_media_device_error_tip'),
-          confirmButtonText: t('alert_button_text'),
-        })
-        mediaDeviceId.value = appSetting['player.mediaDeviceId']
-      } else if (appSetting['player.audioVisualization']) {
-        const confirm = await dialog.confirm({
-          message: t('setting__play_media_device_tip'),
-          cancelButtonText: t('cancel_button_text'),
-          confirmButtonText: t('confirm_button_text'),
-        })
-        if (confirm) {
-          updateSetting({
-            'player.audioVisualization': false,
-            'player.mediaDeviceId': mediaDeviceId.value,
-          })
-        } else {
-          mediaDeviceId.value = appSetting['player.mediaDeviceId']
-        }
-      } else {
-        appSetting['player.mediaDeviceId'] = mediaDeviceId.value
-      }
+    const handleMediaDeviceIdChnage = () => {
+      appSetting['player.mediaDeviceId'] = mediaDeviceId.value
     }
     watch(() => appSetting['player.mediaDeviceId'], val => {
       mediaDeviceId.value = val
@@ -191,21 +167,8 @@ export default {
     const { timeLabel } = useTimeout()
 
     const isMaxOutputChannelCount = ref(appSetting['player.isMaxOutputChannelCount'])
-    const handleUpdateMaxOutputChannelCount = async(enabled) => {
+    const handleUpdateMaxOutputChannelCount = (enabled) => {
       isMaxOutputChannelCount.value = enabled
-      if (appSetting['player.mediaDeviceId'] != 'default') {
-        const confirm = await dialog.confirm({
-          message: t('setting__play_advanced_audio_features_tip'),
-          cancelButtonText: t('cancel_button_text'),
-          confirmButtonText: t('confirm_button_text'),
-        })
-        if (!confirm) {
-          isMaxOutputChannelCount.value = false
-          return
-        }
-        await setMediaDeviceId('default').catch(_ => _)
-        saveMediaDeviceId('default')
-      }
       updateSetting({ 'player.isMaxOutputChannelCount': enabled })
     }
 

@@ -1,23 +1,37 @@
 /* eslint-disable n/no-deprecated-api */
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const Module = require('node:module')
 const path = require('node:path')
 const { test } = require('node:test')
+const qrcode = require('qrcode')
 const typescript = require('typescript')
 
 const root = path.resolve(__dirname, '..')
-const previousLoader = require.extensions['.ts']
-require.extensions['.ts'] = (mod, filename) => {
-  const source = fs.readFileSync(filename, 'utf8')
-  const output = typescript.transpileModule(source, {
-    compilerOptions: { module: typescript.ModuleKind.CommonJS, target: typescript.ScriptTarget.ES2020, esModuleInterop: true },
-    fileName: filename,
-  }).outputText
-  mod._compile(output, filename)
+const loadAccountService = () => {
+  const previousLoader = require.extensions['.ts']
+  const previousResolve = Module._resolveFilename
+  require.extensions['.ts'] = (mod, filename) => {
+    const source = fs.readFileSync(filename, 'utf8')
+    const output = typescript.transpileModule(source, {
+      compilerOptions: { module: typescript.ModuleKind.CommonJS, target: typescript.ScriptTarget.ES2020, esModuleInterop: true },
+      fileName: filename,
+    }).outputText
+    mod._compile(output, filename)
+  }
+  Module._resolveFilename = function(request, ...args) {
+    if (request.startsWith('@common/')) request = path.join(root, 'src/common', request.slice('@common/'.length))
+    return previousResolve.call(this, request, ...args)
+  }
+  try {
+    return require(path.join(root, 'src/main/modules/kugouMusic/account.ts'))
+  } finally {
+    require.extensions['.ts'] = previousLoader
+    Module._resolveFilename = previousResolve
+  }
 }
 
-const { createKugouAccountService } = require(path.join(root, 'src/main/modules/kugouMusic/account.ts'))
-require.extensions['.ts'] = previousLoader
+const { createKugouAccountService } = loadAccountService()
 
 const createFixture = (overrides = {}) => {
   let now = 0
@@ -39,7 +53,6 @@ const createFixture = (overrides = {}) => {
   }
   const api = {
     loginQrKey: async() => ({ body: { data: { qrcode: 'upstream-key' } } }),
-    loginQrCreate: async() => ({ body: { data: { base64: 'data:image/png;base64,QR' } } }),
     loginQrCheck: async() => ({ body: { data: { status: 1 } } }),
     userInfo: async() => ({ body: { data: { userid: '42', nickname: 'User', avatar: 'avatar' } } }),
     ...overrides,
@@ -50,14 +63,40 @@ const createFixture = (overrides = {}) => {
 
 test('creates an opaque QR and reports waiting/scanned/expired states', async() => {
   const fixture = createFixture({
+    loginQrKey: async() => ({ body: { data: { qrcode: 'upstream-key+/?&' } } }),
     loginQrCheck: async() => ({ body: { data: { status: 2, msg: 'scanned' } } }),
   })
   const qr = await fixture.service.createLoginQr('request-1')
-  assert.deepEqual(qr, { requestId: 'request-1', image: 'data:image/png;base64,QR' })
+  const expected = await qrcode.toDataURL('https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=upstream-key%2B%2F%3F%26')
+  assert.deepEqual(Object.keys(qr).sort(), ['image', 'requestId'])
+  assert.equal(qr.requestId, 'request-1')
+  assert.ok(qr.image.startsWith('data:image/png;base64,iVBOR'))
+  assert.ok(qr.image === expected)
   assert.equal(JSON.stringify(qr).includes('upstream-key'), false)
   assert.equal((await fixture.service.checkLoginQr('request-1')).state, 'scanned')
   fixture.setNow(5 * 60 * 1000)
   assert.equal((await fixture.service.checkLoginQr('request-1')).state, 'expired')
+})
+
+test('appends status 4 credentials after response headers and before body fields', async() => {
+  const fixture = createFixture({
+    loginQrCheck: async() => ({
+      status: 200,
+      cookie: ['mid=7', 'token=stale'],
+      body: { cookie: 'source=body', data: { status: 4, token: 'fresh', userid: 42, cookie: 'extra=data' } },
+    }),
+    userInfo: async({ cookie }) => {
+      assert.ok(cookie === expected)
+      return { status: 403, body: { status: 0, data: { user_name: 'User', avatarUrl: 'avatar', pic: 'other' } } }
+    },
+  })
+  const expected = 'old=1;mid=7;token=fresh;userid=42;source=body;extra=data'
+  await fixture.accounts.save('kugou', { cookie: 'old=1', profile: { userId: 'old' }, updatedAtMs: 0 })
+  await fixture.service.createLoginQr('request-1')
+  const result = await fixture.service.checkLoginQr('request-1')
+  assert.equal(result.isLoggedIn, true)
+  assert.deepEqual(result.profile, { userId: '42', nickname: 'User', avatarUrl: 'avatar' })
+  assert.ok(fixture.accounts.getCookie('kugou') === expected)
 })
 
 test('reports waiting status and logout clears the account', async() => {

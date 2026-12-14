@@ -1,5 +1,4 @@
 const assert = require('node:assert/strict')
-const { spawnSync } = require('node:child_process')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const Module = require('node:module')
@@ -11,14 +10,8 @@ const asar = require('@electron/asar')
 
 const root = path.resolve(__dirname, '..')
 const archivePath = path.join(root, 'build/win-unpacked/resources/app.asar')
-const packageRoot = 'node_modules/kugoumusicapi'
 
 const readSource = relativePath => fs.readFileSync(path.join(root, relativePath), 'utf8')
-
-const isContained = (basePath, candidate) => {
-  const relative = path.relative(basePath, candidate)
-  return relative == '' || (relative != '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
-}
 
 const loadTypeScriptModule = (relativePath, mocks) => {
   const filename = path.join(root, relativePath)
@@ -77,11 +70,13 @@ test('getListDetail and getListDetailAll resolve source kg through musicSdk.kg.s
   }
   const failIpc = async() => { throw new Error('unexpected playlist IPC') }
   const action = loadTypeScriptModule('src/renderer/store/songList/action.ts', {
+    '@common/kugouMusic': loadTypeScriptModule('src/common/kugouMusic.ts', {}),
     '@common/performance/boundedCache': loadTypeScriptModule('src/common/performance/boundedCache.ts', {}),
     '@common/performance/cacheProfile': loadTypeScriptModule('src/common/performance/cacheProfile.ts', {}),
     '@renderer/utils': { deduplicationList: list => list, toNewMusicInfo: item => item },
     '@renderer/utils/musicSdk': { __esModule: true, default: musicSdk },
     '@renderer/utils/ipc': { getNeteasePlaylistDetail: failIpc, getQQMusicPlaylistDetail: failIpc },
+    '@renderer/store/kugouMusic': { getKugouMusicAccountKey: () => null },
     '@renderer/store/qqMusic': { getQQMusicAccountKey: () => null },
     '@renderer/store/dailyRecommend/action': {
       getDailyRecommendPlaylistDetail: failIpc,
@@ -126,7 +121,7 @@ test('playSongListDetail forwards source kg to both unified detail loaders', asy
   const action = loadTypeScriptModule('src/renderer/views/songList/Detail/action.ts', {
     '@renderer/store/list/state': { tempListMeta: { id: '' }, userLists: [] },
     '@renderer/plugins/Dialog': { dialog: { confirm: async() => false } },
-    '@renderer/store/list/syncSourceList': { __esModule: true, default: async() => {} },
+    '@renderer/store/list/importSourceList': { importSourceList: async() => {} },
     '@renderer/store/songList/action': {
       getListDetail: async(id, source, page) => {
         detailCalls.push({ id, source, page })
@@ -164,114 +159,20 @@ test('Kugou recommendation playlists open and play through source kg', () => {
   assert.match(playback, /playSongListDetail\(playlist\.id, 'kg'\)/)
 })
 
-test('packaged ASAR contains the complete Kugou dynamic module directory', (t) => {
-  if (!withPackagedArtifact(t)) return
-
-  const manifest = JSON.parse(extractVerifiedFile(path.join(packageRoot, 'package.json')).toString('utf8'))
-  const topPlaylist = extractVerifiedFile(path.join(packageRoot, 'module', 'top_playlist.js'))
-  const sourceModuleDir = path.join(root, packageRoot, 'module')
-  const expectedModules = fs.readdirSync(sourceModuleDir)
-    .filter(file => file.endsWith('.js'))
-    .sort()
-  const packagedModules = asar.listPackage(archivePath)
-    .map(file => file.replace(/\\/g, '/').replace(/^\//, ''))
-    .filter(file => file.startsWith(`${packageRoot}/module/`) && file.endsWith('.js'))
-    .map(file => path.posix.basename(file))
-    .sort()
-
-  assert.equal(manifest.name, 'kugoumusicapi')
-  assert.notEqual(topPlaylist.length, 0)
-  assert.deepEqual(packagedModules, expectedModules)
-})
-
-test('packaged main bundle resolves KugouMusicApi without executing its entry or server', (t) => {
+test('packaged main chunks include the shared Kugou client and PNG encoder', t => {
   if (!withPackagedArtifact(t)) return
 
   const manifest = JSON.parse(extractVerifiedFile('package.json').toString('utf8'))
   const mainPath = manifest.main.replace(/^\.\//, '')
-  const mainBundle = extractVerifiedFile(mainPath).toString('utf8')
-  const extractDir = fs.mkdtempSync(path.join(path.dirname(root), '.lx-kugou-packaged-'))
-
-  try {
-    assert.equal(isContained(root, extractDir), false, 'packaged fixture must stay outside the workspace')
-    new vm.Script(mainBundle, { filename: mainPath })
-    assert.match(mainBundle, /kugoumusicapi/)
-
-    asar.extractAll(archivePath, extractDir)
-    const extractedMain = path.join(extractDir, mainPath)
-    const extractedEntry = path.join(extractDir, packageRoot, 'main.js')
-    const extractedEndpoint = path.join(extractDir, packageRoot, 'module', 'top_playlist.js')
-    fs.writeFileSync(path.join(extractDir, '.env'), 'KUGOU_PACKAGED_ENV_MARKER=loaded\n')
-    const childScript = `
-      const assert = require('node:assert/strict')
-      const Module = require('node:module')
-      const path = require('node:path')
-      const { createRequire, isBuiltin } = Module
-      const root = process.env.LX_PACKAGED_ROOT
-      const main = process.env.LX_PACKAGED_MAIN
-      const entry = process.env.LX_PACKAGED_ENTRY
-      const endpoint = process.env.LX_PACKAGED_ENDPOINT
-      const isContained = candidate => {
-        const relative = path.relative(root, candidate)
-        return relative == '' || (relative != '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative))
-      }
-      const blocked = () => { throw new Error('network access disabled') }
-      for (const name of ['node:http', 'node:https']) {
-        const api = require(name)
-        api.request = blocked
-        api.get = blocked
-      }
-      const net = require('node:net')
-      net.connect = blocked
-      net.createConnection = blocked
-      require('node:tls').connect = blocked
-      require('node:dgram').createSocket = blocked
-      global.fetch = blocked
-      const resolveFilename = Module._resolveFilename
-      Module._resolveFilename = function(request, parent, isMain, options) {
-        const resolved = resolveFilename.call(this, request, parent, isMain, options)
-        if (!isBuiltin(request) && path.isAbsolute(resolved)) {
-          assert.equal(isContained(resolved), true, 'module resolved outside extracted package')
-        }
-        return resolved
-      }
-      const packagedRequire = createRequire(main)
-      const resolved = packagedRequire.resolve('kugoumusicapi')
-      assert.equal(path.resolve(resolved), path.resolve(entry))
-      assert.equal(isContained(resolved), true)
-      const server = path.join(path.dirname(entry), 'server.js')
-      delete require.cache[server]
-      delete process.env.KUGOU_PACKAGED_ENV_MARKER
-      const topPlaylist = require(endpoint)
-      assert.equal(typeof topPlaylist, 'function')
-      assert.equal(require.cache[server], undefined)
-      assert.equal(process.env.KUGOU_PACKAGED_ENV_MARKER, undefined)
-      process.stdout.write(JSON.stringify({ resolved, endpoint, serverLoaded: require.cache[server] != null }))
-    `
-    const child = spawnSync(process.execPath, ['-e', childScript], {
-      cwd: extractDir,
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        INIT_CWD: extractDir,
-        NODE_OPTIONS: '',
-        NODE_PATH: '',
-        LX_PACKAGED_ROOT: extractDir,
-        LX_PACKAGED_MAIN: extractedMain,
-        LX_PACKAGED_ENTRY: extractedEntry,
-        LX_PACKAGED_ENDPOINT: extractedEndpoint,
-      },
-      timeout: 30_000,
-      windowsHide: true,
-    })
-
-    assert.equal(child.status, 0, child.stderr || 'isolated packaged module load failed')
-    const result = JSON.parse(child.stdout)
-    assert.equal(path.resolve(result.resolved), path.resolve(extractedEntry))
-    assert.equal(isContained(extractDir, result.resolved), true)
-    assert.equal(path.resolve(result.endpoint), path.resolve(extractedEndpoint))
-    assert.equal(result.serverLoaded, false)
-  } finally {
-    fs.rmSync(extractDir, { recursive: true, force: true })
+  const main = extractVerifiedFile(mainPath).toString('utf8')
+  new vm.Script(main, { filename: mainPath })
+  // Only inspect chunks referenced by the webpack entry. Older builds may leave other files in dist.
+  const sources = [main]
+  for (const [, id] of main.matchAll(/\.e\((\d+)\)/g)) {
+    sources.push(extractVerifiedFile(path.posix.join(path.posix.dirname(mainPath), `${id}.js`)).toString('utf8'))
   }
+  for (const endpoint of ['/v2/get_userinfo_qrcode', '/v7/get_all_list', '/v2/special_recommend']) {
+    assert.ok(sources.some(source => source.includes(endpoint)), `missing bundled endpoint ${endpoint}`)
+  }
+  assert.ok(sources.some(source => /\.toDataURL\s*=\s*function/.test(source) && source.includes('data:image/png;base64,')))
 })

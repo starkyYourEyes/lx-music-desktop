@@ -1,74 +1,20 @@
-import { randomBytes } from 'node:crypto'
+import { mergeSetCookie } from '@common/platform-api/cookie'
+import {
+  NETEASE_QR_CODES,
+  createNeteaseLoginQrUrl,
+  isNeteaseQrAuthorized,
+  normalizeNeteaseProfile,
+  parseNeteaseLoginStatus,
+  parseNeteaseQrCheck,
+  parseNeteaseQrKey,
+} from '@common/platform-api/netease/account'
+import {
+  checkNeteaseLoginQr, createNeteaseLoginQrKey, getNeteaseLoginStatus, logoutNetease,
+} from '@common/platform-api/netease/endpoints'
+import type { NeteaseClient, NeteaseResponse } from '@common/platform-api/netease/request'
 import type { AccountRepository } from '@main/storage/accounts/accountRepository'
 import type { MusicUrlAuthorizationService } from '@main/services/musicUrlAuthorization'
-
-interface NeteaseAccountApi {
-  login_qr_key: (params?: Record<string, unknown>) => Promise<any>
-  login_qr_create: (params: Record<string, unknown>) => Promise<any>
-  login_qr_check: (params: Record<string, unknown>) => Promise<any>
-  login_status: (params: Record<string, unknown>) => Promise<any>
-  logout: (params: Record<string, unknown>) => Promise<any>
-}
-
-// Use one desktop browser profile on every host. The SDK otherwise combines
-// PC cookies with an iPhone User-Agent for its default eapi requests.
-const webRequestOptions = {
-  crypto: 'weapi',
-  domain: 'https://music.163.com',
-  ua: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome ?? '138.0.0.0'} Safari/537.36`,
-}
-
-const cookieAttributes = new Set(['path', 'domain', 'expires', 'max-age', 'samesite', 'secure', 'httponly', 'priority', 'partitioned'])
-
-// Accept both Cookie strings and the SDK's Set-Cookie arrays. Attributes must
-// never become cookies, and a partial response must not discard MUSIC_U.
-const mergeCookies = (...values: unknown[]): string => {
-  const cookies = new Map<string, string>()
-  for (const value of values.flat()) {
-    if (typeof value != 'string') continue
-    let currentName = ''
-    for (const part of value.split(';')) {
-      const separator = part.indexOf('=')
-      if (separator < 1) continue
-      const name = part.slice(0, separator).trim()
-      const content = part.slice(separator + 1).trim()
-      const attribute = name.toLowerCase()
-      if (cookieAttributes.has(attribute)) {
-        if (attribute == 'max-age' && Number(content) <= 0) cookies.delete(currentName)
-        continue
-      }
-      currentName = name
-      if (content) cookies.set(name, content)
-      else cookies.delete(name)
-    }
-  }
-  return [...cookies].map(([name, value]) => `${name}=${value}`).join('; ')
-}
-
-const webQuery = (cookie: string) => ({
-  ...webRequestOptions,
-  // The SDK encodes cookie objects on the wire. Decode stored cookie values
-  // here so a server-provided %2B, for example, is not sent back as %252B.
-  cookie: Object.fromEntries(cookie.split(';').flatMap(part => {
-    const separator = part.indexOf('=')
-    if (separator < 1) return []
-    const value = part.slice(separator + 1).trim()
-    let decoded = value
-    try { decoded = decodeURIComponent(value) } catch {}
-    return [[part.slice(0, separator).trim(), decoded]]
-  })),
-})
-
-const normalizeProfile = (profile: any): LX.Netease.Profile | null => {
-  if (!profile?.userId) return null
-  return {
-    userId: profile.userId,
-    nickname: profile.nickname ?? '',
-    avatarUrl: profile.avatarUrl ?? '',
-    backgroundUrl: profile.backgroundUrl,
-    signature: profile.signature,
-  }
-}
+import { assertNeteaseResponse, callNetease } from './client'
 
 const toRepositoryProfile = (profile: LX.Netease.Profile) => ({
   userId: profile.userId,
@@ -80,37 +26,38 @@ const toRepositoryProfile = (profile: LX.Netease.Profile) => ({
 
 export const createNeteaseAccountService = ({
   accounts,
-  api,
+  client,
   now = Date.now,
   musicUrlAuthorization,
 }: {
   accounts: AccountRepository
-  api: NeteaseAccountApi
+  client: NeteaseClient
   now?: () => number
   musicUrlAuthorization: Pick<MusicUrlAuthorizationService, 'transition'>
 }) => {
   let accountGeneration = 0
-  let qrRevision = 0
-  let qrSession: { key: string, cookie: string } | null = null
-  let deviceCookie: string | undefined
-
-  const getDeviceCookie = () => {
-    if (deviceCookie) return deviceCookie
-    const deviceId = randomBytes(16).toString('hex')
-    const nuid = randomBytes(16).toString('hex')
-    deviceCookie = `deviceId=${deviceId}; sDeviceId=${deviceId}; _ntes_nuid=${nuid}; _ntes_nnid=${nuid},${now()}; os=pc; osver=Microsoft-Windows-10-Professional-build-19045-64bit`
-    return deviceCookie
+  // Identifies the stored login for liked songs sync without exposing the cookie. It changes only
+  // when the stored account is replaced or removed; a status refresh of the same login keeps it, even
+  // when it fills in a missing profile or rotates cookies. accountGeneration cannot be used: it also
+  // advances on every QR poll while the saved account stays the same.
+  let accountSession = 0
+  let expiredSession = -1
+  const endSession = (loginExpired: boolean) => {
+    if (loginExpired) expiredSession = accountSession
+    accountSession++
   }
+  let qrRevision = 0
+  let qrSession: { key: string } | null = null
 
   const expiredQr = (): LX.Netease.LoginQrCheck => ({
-    code: 800, message: '二维码已过期，请重新获取', isLoggedIn: false, profile: null,
+    code: NETEASE_QR_CODES.expired, message: '二维码已过期，请重新获取', isLoggedIn: false, profile: null,
   })
 
   const getAccountData = () => {
     const status = accounts.getStatus('netease')
     return {
       cookie: accounts.getCookie('netease') ?? '',
-      profile: normalizeProfile(status.profile),
+      profile: normalizeNeteaseProfile(status.profile),
       updatedAt: status.updatedAtMs ?? 0,
       unavailableReason: status.unavailableReason,
     }
@@ -133,8 +80,8 @@ export const createNeteaseAccountService = ({
     generation: number,
     canReplaceSourceAccount = false,
     isRequesterCurrent: () => boolean = () => true,
-  ): Promise<LX.Netease.AccountStatus> => {
-    if (!cookie) return { isLoggedIn: false, profile: null }
+  ): Promise<LX.Netease.AccountStatus | null> => {
+    if (!cookie) return getLoggedOutStatus()
 
     const isCurrentRefresh = () => isRequesterCurrent() && (canReplaceSourceAccount
       ? isCurrentGeneration(generation) && (() => {
@@ -143,20 +90,32 @@ export const createNeteaseAccountService = ({
       })()
       : isCurrentAccount(sourceCookie, generation))
 
-    const result = await api.login_status(webQuery(cookie))
+    let result: NeteaseResponse
+    try {
+      result = await getNeteaseLoginStatus(client, cookie)
+    } catch {
+      return null
+    }
     if (!isCurrentRefresh()) return getLoggedOutStatus()
-    const profile = normalizeProfile(result.body?.data?.profile ?? result.body?.profile)
-    if (profile == null) {
+    // An inconclusive response keeps the saved login but cannot confirm a new scan.
+    const status = parseNeteaseLoginStatus(result)
+    if (status.kind == 'unknown' || status.kind == 'invalidProfile') return null
+    if (status.kind == 'noProfile') {
       await musicUrlAuthorization.transition('wy', async() => {
         if (!isCurrentRefresh()) return { status: 'unchanged', value: undefined }
+        // A refresh of the saved login found it expired; a failed QR confirmation is not an expiry.
+        endSession(!canReplaceSourceAccount)
         await accounts.clear('netease')
         return { status: 'changed', value: undefined }
       })
-      return { isLoggedIn: false, profile: null }
+      return getLoggedOutStatus()
     }
-    const mergedCookie = mergeCookies(cookie, result.body?.cookie, result.cookie)
+    const { profile } = status
+    const mergedCookie = mergeSetCookie(cookie, result.setCookie)
     const saved = await musicUrlAuthorization.transition('wy', async() => {
       if (!isCurrentRefresh()) return { status: 'unchanged', value: false }
+      // A QR login replaces the saved account; a status refresh keeps the same login.
+      if (canReplaceSourceAccount) endSession(false)
       await accounts.save('netease', {
         cookie: mergedCookie,
         profile: toRepositoryProfile(profile),
@@ -181,10 +140,8 @@ export const createNeteaseAccountService = ({
       return { isLoggedIn: true, profile: account.profile }
     }
     const generation = accountGeneration
-    return refreshLoginStatus(account.cookie, account.cookie, generation).catch(() => ({
-      isLoggedIn: !!account.profile,
-      profile: account.profile,
-    }))
+    const status = await refreshLoginStatus(account.cookie, account.cookie, generation).catch(() => null)
+    return status ?? { isLoggedIn: !!account.profile, profile: account.profile }
   }
 
   const createLoginQr = async(): Promise<LX.Netease.LoginQr> => {
@@ -192,17 +149,25 @@ export const createNeteaseAccountService = ({
     // logout or status refresh of the saved account, which a new QR code must not affect.
     const revision = ++qrRevision
     qrSession = null
-    const keyResult = await api.login_qr_key(webQuery(getDeviceCookie()))
+    const keyFailure = 'Failed to create login QR key'
+    const keyResult = await callNetease(keyFailure, () => createNeteaseLoginQrKey(client))
     if (revision != qrRevision) throw new Error('二维码已更新，请使用最新二维码')
-    const key = keyResult.body?.data?.unikey
-    if (!key) throw new Error('Failed to create login QR key')
-    const cookie = mergeCookies(getDeviceCookie(), keyResult.body?.cookie, keyResult.cookie)
-    const qrResult = await api.login_qr_create({ key, qrimg: true, platform: 'web', cookie })
+    assertNeteaseResponse(keyResult, keyFailure)
+    const key = parseNeteaseQrKey(keyResult.body)
+    if (typeof key != 'string' || !key) throw new Error(keyFailure)
+    const qrurl = createNeteaseLoginQrUrl(key)
+    let qrimg = ''
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires -- qrcode ships without type declarations
+      const qrcode = require('qrcode') as { toDataURL: (text: string) => Promise<string> }
+      qrimg = await qrcode.toDataURL(qrurl)
+    } catch {
+      // Check the revision before reporting an image failure for an obsolete key.
+    }
     if (revision != qrRevision) throw new Error('二维码已更新，请使用最新二维码')
-    const data = qrResult.body?.data
-    if (!data?.qrurl || !data?.qrimg) throw new Error('Failed to create login QR image')
-    qrSession = { key, cookie }
-    return { key, qrurl: data?.qrurl ?? '', qrimg: data?.qrimg ?? '' }
+    if (typeof qrimg != 'string' || !qrimg) throw new Error('Failed to create login QR image')
+    qrSession = { key }
+    return { key, qrurl, qrimg }
   }
 
   const checkLoginQr = async(key: string): Promise<LX.Netease.LoginQrCheck> => {
@@ -210,23 +175,29 @@ export const createNeteaseAccountService = ({
     if (!session || session.key != key) return expiredQr()
     const generation = ++accountGeneration
     const sourceAccount = getAccountData()
-    const result = await api.login_qr_check({ ...webQuery(session.cookie), key })
+    const checkFailure = 'Failed to check login QR status'
+    let result: NeteaseResponse | undefined
+    try {
+      result = await checkNeteaseLoginQr(client, key)
+    } catch {
+      // A superseded poll must still return the expired QR result before reporting a failure.
+    }
     if (qrSession !== session || !isCurrentGeneration(generation)) return expiredQr()
-    session.cookie = mergeCookies(session.cookie, result.body?.cookie, result.cookie)
-    const code = Number(result.body?.code ?? 0)
-    const message = result.body?.message ?? ''
-    if (code == 800) qrSession = null
-    if (code !== 803) {
-      return { code, message, isLoggedIn: false, profile: null }
+    // QR codes (including risk-control responses) are polling results, not HTTP errors.
+    if (!result || result.status < 200 || result.status >= 300) throw new Error(checkFailure)
+    const { code, message } = parseNeteaseQrCheck(result.body)
+    if (code == NETEASE_QR_CODES.expired) qrSession = null
+    if (!isNeteaseQrAuthorized(code)) {
+      return { code, message, ...getLoggedOutStatus() }
     }
     const status = await refreshLoginStatus(
-      session.cookie,
+      mergeSetCookie('', result.setCookie),
       sourceAccount.cookie,
       generation,
       true,
       // A newer QR code or a logout supersedes this scan even while its profile is confirming.
       () => qrSession === session,
-    )
+    ) ?? getLoggedOutStatus()
     if (qrSession === session) qrSession = null
     return { code, message, ...status }
   }
@@ -236,11 +207,18 @@ export const createNeteaseAccountService = ({
     const generation = ++accountGeneration
     ++qrRevision
     qrSession = null
-    if (account.cookie) await api.logout(webQuery(account.cookie)).catch(() => null)
+    if (account.cookie) {
+      try {
+        await logoutNetease(client, account.cookie)
+      } catch {
+        // Local logout must still complete when the remote request fails.
+      }
+    }
     await musicUrlAuthorization.transition('wy', async() => {
       if (!isCurrentGeneration(generation)) {
         return { status: 'unchanged', value: undefined }
       }
+      endSession(false)
       await accounts.clear('netease')
       return { status: 'changed', value: undefined }
     })
@@ -249,6 +227,10 @@ export const createNeteaseAccountService = ({
   return {
     getCookie: () => accounts.getCookie('netease') ?? '',
     getProfile: () => getAccountData().profile,
+    // '' when logged out; never derived from the cookie.
+    getAccountIdentity: () => accounts.getCookie('netease') ? `session:${accountSession}` : '',
+    // Whether the login of this identity ended because a status refresh found it expired.
+    wasLoginExpired: (identity: string) => identity != '' && identity == `session:${expiredSession}`,
     getAccountStatus,
     createLoginQr,
     checkLoginQr,

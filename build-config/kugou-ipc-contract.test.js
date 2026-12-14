@@ -2,6 +2,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { test } = require('node:test')
+const load = require('../scripts/test-utils/load-ts-module')
 
 const root = path.resolve(__dirname, '..')
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8')
@@ -21,6 +22,7 @@ const eventNames = [
   'kugou_music_get_style_recommendation',
   'kugou_music_get_private_fm',
   'kugou_music_get_rank_recommendation',
+  'kugou_music_get_playlist_detail',
 ]
 
 test('Kugou IPC names, registration, and wrappers are complete', () => {
@@ -35,8 +37,9 @@ test('Kugou IPC names, registration, and wrappers are complete', () => {
     'getKugouMusicAccountStatus', 'createKugouMusicLoginQr', 'checkKugouMusicLoginQr',
     'cancelKugouMusicLoginQr', 'logoutKugouMusic', 'getKugouPublicRecommendation',
     'getKugouDailyRecommendSongs', 'getKugouStyleRecommendation', 'getKugouPrivateFmSongs',
-    'getKugouRankRecommendation',
+    'getKugouRankRecommendation', 'getKugouMusicPlaylistDetail',
   ]) assert.match(rendererIpc, new RegExp(`export const ${wrapper}`))
+  assert.match(rendererIpc, /export const getKugouMusicPlaylistDetail\b[^}]*rendererInvoke[^}]*\.kugou_music_get_playlist_detail,\s*\{ id, page \}/)
 })
 
 test('Kugou handlers map each channel to its matching main accessor', () => {
@@ -51,6 +54,7 @@ test('Kugou handlers map each channel to its matching main accessor', () => {
     ['kugou_music_get_style_recommendation', 'getStyleRecommendation'],
     ['kugou_music_get_private_fm', 'getPrivateFmSongs'],
     ['kugou_music_get_rank_recommendation', 'getRankRecommendation'],
+    ['kugou_music_get_playlist_detail', 'getPlaylistDetail'],
   ]
   for (const [name, accessor] of mappings) {
     const start = handlers.indexOf(name)
@@ -60,6 +64,21 @@ test('Kugou handlers map each channel to its matching main accessor', () => {
   }
   assert.match(handlers, /UUID_V4_PATTERN/)
   assert.strictEqual((handlers.match(/assertRequestId\(requestId/g) || []).length, 4)
+})
+
+test('Kugou playlist detail handler forwards both the id and the requested page', async t => {
+  const names = load('src/common/ipcNames.ts')
+  const registered = new Map()
+  const getPlaylistDetail = t.mock.fn(async() => ({ list: [] }))
+  load('src/main/modules/winMain/rendererEvent/kugouMusic.ts', {
+    '@common/ipcNames': names,
+    '@common/mainIpc': { mainHandle: (name, handler) => registered.set(name, handler) },
+    '@main/services/recommendationSessions': {},
+    '@main/modules/kugouMusic': { getPlaylistDetail },
+  }).default()
+  const handler = registered.get(names.WIN_MAIN_RENDERER_EVENT_NAME.kugou_music_get_playlist_detail)
+  await handler({ params: { id: 'collection_42', page: 3 } })
+  assert.deepEqual(getPlaylistDetail.mock.calls[0].arguments, ['collection_42', 3])
 })
 
 test('Kugou IPC boundary excludes credentials, QR keys, and raw upstream values', () => {

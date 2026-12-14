@@ -141,7 +141,7 @@
           <button type="button" :class="$style.batchBtn" @click="handleBatchAddTo">{{ $t('list__add_to') }}</button>
           <button v-if="!isReadOnlyList" type="button" :class="$style.batchBtn" @click="handleBatchMoveTo">{{ $t('list__move_to') }}</button>
           <button v-if="isDownloadEnabled && !isWebDAVList" type="button" :class="$style.batchBtn" @click="handleBatchDownload">{{ $t('list__download') }}</button>
-          <button v-if="!isReadOnlyList" type="button" :class="[$style.batchBtn, $style.batchDangerBtn]" @click="handleBatchRemove">{{ $t('list__remove') }}</button>
+          <button v-if="canRemoveTracks" type="button" :class="[$style.batchBtn, $style.batchDangerBtn]" @click="handleBatchRemove">{{ $t('list__remove') }}</button>
           <button type="button" :class="$style.batchClearBtn" @click="removeAllSelect">{{ $t('list_profile__clear_selection') }}</button>
         </div>
       </div>
@@ -217,7 +217,9 @@ import { getListUpdateInfo, setUserListProfile } from '@renderer/utils/data'
 import { playList } from '@renderer/core/player'
 import { LIST_IDS } from '@common/constants'
 import {
+  getEditableLikedCopyProvider,
   getPlatformPlaylistFailure,
+  removeFromPlatformLikedCopy,
   retryPlatformUserPlaylistGroup,
 } from '@renderer/store/platformPlaylists/action'
 
@@ -244,6 +246,9 @@ export default {
     const isReadOnlyList = computed(() => isWebDAVList.value || props.listId.startsWith('platform:'))
     const isShowProfileEditModal = ref(false)
     const userListProfiles = ref({})
+    // 当前账号的平台"我喜欢"复制可以删歌（平台和本地"我喜欢"一起删），其他写操作仍然禁用
+    const likedCopyProvider = computed(() => getEditableLikedCopyProvider?.(props.listId, userListProfiles.value[props.listId]) ?? null)
+    const canRemoveTracks = computed(() => !isReadOnlyList.value || !!likedCopyProvider.value)
     const profileHeaderRef = ref(null)
     const filterText = ref('')
     const resolvedFirstCover = ref('')
@@ -387,7 +392,7 @@ export default {
       handleCopyName,
       handleDislikeMusic,
       handleRemoveMusic,
-    } = useMusicActions({ props, list, removeAllSelect, selectedList })
+    } = useMusicActions({ props, list, removeAllSelect, selectedList, likedCopyProvider, removeFromPlatformLikedCopy })
 
     const {
       menus,
@@ -397,6 +402,7 @@ export default {
       menuClick,
     } = useMenu({
       props,
+      likedCopyProvider,
       canStartPlayback,
       canOpenPrimaryDownload,
       emit,
@@ -614,7 +620,7 @@ export default {
       handleShowDownloadModal(0, false)
     }
     const handleBatchRemove = () => {
-      if (!selectedList.value.length || isReadOnlyList.value) return
+      if (!selectedList.value.length || !canRemoveTracks.value) return
       void handleRemoveMusic(0, false)
     }
     const scrollToTop = () => {
@@ -685,6 +691,7 @@ export default {
       isDownloadEnabled,
       isWebDAVList,
       isReadOnlyList,
+      canRemoveTracks,
 
       isShowListAdd,
       isMove,

@@ -14,7 +14,6 @@ import {
   getQQMusicUserPlaylists,
   isQQMusicLoginRequestId,
   dislikeMusic,
-  likeMusic,
   logout,
 } from '@main/modules/qqMusic'
 
@@ -94,15 +93,6 @@ export default () => {
   mainHandle<readonly LX.PlatformPlaylistKind[] | undefined, LX.PlatformPlaylistSummary[]>(
     WIN_MAIN_RENDERER_EVENT_NAME.qq_music_get_user_playlist_summaries,
     async({ params }) => getQQMusicUserPlaylists(params),
-  )
-
-  // eslint-disable-next-line @typescript-eslint/no-invalid-void-type
-  mainHandle<LX.Music.MusicInfo_tx, void>(
-    WIN_MAIN_RENDERER_EVENT_NAME.qq_music_like_music,
-    async({ params }) => {
-      params = assertQQMusicInfo(params)
-      await likeMusic(params)
-    },
   )
 
   // eslint-disable-next-line @typescript-eslint/no-invalid-void-type

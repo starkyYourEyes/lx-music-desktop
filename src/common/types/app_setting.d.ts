@@ -327,6 +327,11 @@ declare global {
       'player.soundEffect.pitchShifter.playbackRate': number
 
       /**
+       * 音效面板当前页
+       */
+      'player.soundEffect.panelTab': 'eq' | 'space' | 'pitch'
+
+      /**
        * 是否启用音频加载失败时自动切歌
        */
       'player.autoSkipOnError': boolean
@@ -776,10 +781,6 @@ declare global {
        * 同步服务端口号
        */
       'sync.server.port': '23332' | string
-      /** Allow remote devices to push executable custom source scripts. */
-      'sync.server.allowUserApiPush': boolean
-      /** Allow paired devices to pull this computer's custom source scripts. */
-      'sync.server.allowUserApiPull': boolean
 
       /**
        * 最大备份快照数

@@ -1,14 +1,24 @@
 <template>
-  <div :class="[$style.sliderContent, { [$style.disabled]: disabled }, className]">
+  <div
+    :class="[$style.sliderContent, { [$style.disabled]: disabled }, className]"
+    :role="keyboard ? 'slider' : undefined"
+    :tabindex="keyboard ? (disabled ? -1 : 0) : undefined"
+    :aria-valuemin="keyboard ? min : undefined"
+    :aria-valuemax="keyboard ? max : undefined"
+    :aria-valuenow="keyboard ? value : undefined"
+    :aria-disabled="keyboard ? disabled : undefined"
+    @keydown="handleKeydown"
+    @dblclick="handleDblclick"
+  >
     <div :class="[$style.slider]">
-      <div ref="dom_sliderBar" :class="$style.sliderBar" :style="{ transform: `scaleX(${(value - min) / (max - min) || 0})` }" />
+      <div ref="dom_sliderBar" :class="$style.sliderBar" :style="barStyle" />
     </div>
     <div :class="$style.sliderMask" @mousedown="handleSliderMsDown" />
   </div>
 </template>
 
 <script>
-import { ref, onBeforeUnmount } from '@common/utils/vueTools'
+import { ref, computed, onBeforeUnmount } from '@common/utils/vueTools'
 // import { player as eventPlayerNames } from '@renderer/event/names'
 
 export default {
@@ -37,8 +47,20 @@ export default {
       type: Boolean,
       default: false,
     },
+    origin: {
+      type: Number,
+      default: undefined,
+    },
+    defaultValue: {
+      type: Number,
+      default: undefined,
+    },
+    keyboard: {
+      type: Boolean,
+      default: false,
+    },
   },
-  emits: ['change'],
+  emits: ['change', 'commit'],
   setup(props, { emit }) {
     const sliderEvent = {
       isMsDown: false,
@@ -78,7 +100,9 @@ export default {
       sliderEvent.msDownRatio = getRange() === 0 ? 0 : (value - props.min) / getRange()
     }
     const handleSliderMsUp = () => {
+      if (!sliderEvent.isMsDown) return
       sliderEvent.isMsDown = false
+      emit('commit', props.value)
     }
     const handleSliderMsMove = event => {
       if (!sliderEvent.isMsDown || props.disabled) return
@@ -90,6 +114,55 @@ export default {
       emitSteppedValue(rawValue)
     }
 
+    const emitCommitted = value => {
+      emit('change', value)
+      emit('commit', value)
+    }
+    const handleKeydown = event => {
+      if (!props.keyboard || props.disabled) return
+      const step = props.step > 0 ? props.step : 1
+      let value
+      switch (event.key) {
+        case 'ArrowLeft':
+        case 'ArrowDown':
+          value = props.value - step
+          break
+        case 'ArrowRight':
+        case 'ArrowUp':
+          value = props.value + step
+          break
+        case 'Home':
+          value = props.min
+          break
+        case 'End':
+          value = props.max
+          break
+        default:
+          return
+      }
+      event.preventDefault()
+      emitCommitted(getSteppedValue(value))
+    }
+    const handleDblclick = () => {
+      if (props.disabled || props.defaultValue == null) return
+      emitCommitted(props.defaultValue)
+    }
+
+    const barStyle = computed(() => {
+      const range = props.max - props.min
+      if (props.origin == null) {
+        return { transform: `scaleX(${(props.value - props.min) / range || 0})` }
+      }
+      const toPercent = val => (clampValue(val) - props.min) / range * 100 || 0
+      const a = toPercent(props.origin)
+      const b = toPercent(props.value)
+      return {
+        left: `${Number(Math.min(a, b).toFixed(6))}%`,
+        width: `${Number(Math.abs(b - a).toFixed(6))}%`,
+        transform: 'none',
+      }
+    })
+
     document.addEventListener('mousemove', handleSliderMsMove)
     document.addEventListener('mouseup', handleSliderMsUp)
     onBeforeUnmount(() => {
@@ -99,6 +172,9 @@ export default {
 
     return {
       handleSliderMsDown,
+      handleKeydown,
+      handleDblclick,
+      barStyle,
       dom_sliderBar,
     }
   },

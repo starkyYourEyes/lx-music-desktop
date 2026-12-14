@@ -27,12 +27,6 @@ const handler: LX.Sync.ServerSyncHandlerActions<LX.Sync.Server.Socket> = {
       socket.moduleReadys.dislike = false
       if (feature.dislike) await modules.dislike.sync(socket).catch(_ => _)
     }
-
-    if (feature.userApi != null) {
-      beforeFeature.userApi = feature.userApi
-      socket.moduleReadys.userApi = false
-      if (feature.userApi) await modules.userApi.sync(socket).catch(_ => _)
-    }
   },
 }
 

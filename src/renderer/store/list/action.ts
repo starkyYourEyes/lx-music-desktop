@@ -12,63 +12,12 @@ import {
 import { setMusicList, stageMusicList } from '@renderer/store/list/listManage/action'
 import { toRaw } from '@common/utils/vueTools'
 import { LIST_IDS } from '@common/constants'
-import { likeNeteaseMusic, likeQQMusic, listWebDAVMusics, uploadLocalMusicToWebDAV } from '@renderer/utils/ipc'
+import { listWebDAVMusics, uploadLocalMusicToWebDAV } from '@renderer/utils/ipc'
 import { log } from '@common/utils'
 import { resolveUserListGroup } from '@common/listGroup'
 import { cacheUserListGroup, requestUserListReveal, setUserListGroup } from './group'
 
 const toCloneable = <T>(value: T): T => JSON.parse(JSON.stringify(toRaw(value)))
-
-// Adding hundreds of songs to favorites at once must not fire hundreds of like requests together:
-// the platforms rate-limit or flag bursts like that.
-const LIKE_SYNC_CONCURRENCY = 4
-
-const settleWithConcurrency = async<T>(
-  items: readonly T[],
-  run: (item: T) => Promise<void>,
-): Promise<Array<PromiseSettledResult<void>>> => {
-  const results = new Array<PromiseSettledResult<void>>(items.length)
-  let next = 0
-  const worker = async() => {
-    while (next < items.length) {
-      const index = next++
-      try {
-        await run(items[index])
-        results[index] = { status: 'fulfilled', value: undefined }
-      } catch (reason) {
-        results[index] = { status: 'rejected', reason }
-      }
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(LIKE_SYNC_CONCURRENCY, items.length) }, worker))
-  return results
-}
-
-export const syncNeteaseLikedMusics = async(musicInfos: LX.Music.MusicInfo[]) => {
-  const neteaseMusics = toCloneable(musicInfos).filter(musicInfo => musicInfo.source == 'wy')
-  if (!neteaseMusics.length) return
-
-  const results = await settleWithConcurrency(neteaseMusics, async musicInfo => {
-    await likeNeteaseMusic(musicInfo)
-  })
-  const failed = results.find((result): result is PromiseRejectedResult => result.status == 'rejected')
-  if (failed) throw failed.reason
-}
-
-export const syncQQMusicLikedMusics = async(musicInfos: LX.Music.MusicInfo[]) => {
-  const qqMusics = toCloneable(musicInfos)
-    .filter((musicInfo): musicInfo is LX.Music.MusicInfo_tx => musicInfo.source == 'tx')
-  if (!qqMusics.length) return
-
-  const results = await settleWithConcurrency(qqMusics, async musicInfo => {
-    await likeQQMusic(musicInfo)
-  })
-  for (const result of results) {
-    if (result.status == 'rejected') {
-      console.warn('Sync QQ Music liked music failed')
-    }
-  }
-}
 
 export const registerAction = (onListChanged: (listIds: string[]) => void) => {
   return registerListAction(appSetting, onListChanged)
@@ -154,10 +103,6 @@ const convertLocalMusicsToWebDAV = async(musicInfos: LX.Music.MusicInfo[]) => {
 }
 
 export const addListMusics = async(id: string, musicInfos: LX.Music.MusicInfo[], addMusicLocationType?: LX.AddMusicLocationType, options?: {
-  waitNeteaseSync?: boolean
-  skipNeteaseSync?: boolean
-  waitQQMusicSync?: boolean
-  skipQQMusicSync?: boolean
   skipLocalWebDAVSync?: boolean
 }) => {
   let rawMusicInfos = toCloneable(musicInfos)
@@ -169,26 +114,6 @@ export const addListMusics = async(id: string, musicInfos: LX.Music.MusicInfo[],
     musicInfos: rawMusicInfos,
     addMusicLocationType: addMusicLocationType ?? appSetting['list.addMusicLocationType'],
   })
-  if (id == LIST_IDS.LOVE && !options?.skipNeteaseSync) {
-    const syncPromise = syncNeteaseLikedMusics(rawMusicInfos)
-    if (options?.waitNeteaseSync) {
-      await syncPromise
-    } else {
-      void syncPromise.catch(err => {
-        console.warn('Sync Netease liked music failed:', err)
-      })
-    }
-  }
-  if (id == LIST_IDS.LOVE && !options?.skipQQMusicSync) {
-    const syncPromise = syncQQMusicLikedMusics(rawMusicInfos)
-    if (options?.waitQQMusicSync) {
-      await syncPromise
-    } else {
-      void syncPromise.catch(() => {
-        console.warn('Sync QQ Music liked music failed')
-      })
-    }
-  }
   return result
 }
 

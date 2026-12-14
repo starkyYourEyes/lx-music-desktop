@@ -114,10 +114,8 @@ const modules = {
     playback_resume_get: 'playback_resume_get',
     storage_shutdown_flush_request: 'storage_shutdown_flush_request',
     storage_shutdown_flush_ack: 'storage_shutdown_flush_ack',
-    get_sound_effect_eq_preset: 'get_sound_effect_eq_preset',
-    save_sound_effect_eq_preset: 'save_sound_effect_eq_preset',
-    get_sound_effect_convolution_preset: 'get_sound_effect_convolution_preset',
-    save_sound_effect_convolution_preset: 'save_sound_effect_convolution_preset',
+    get_sound_effect_state: 'get_sound_effect_state',
+    save_sound_effect_state: 'save_sound_effect_state',
     // get_sound_effect_pitch_shifter_preset: 'get_sound_effect_pitch_shifter_preset',
     // save_sound_effect_pitch_shifter_preset: 'save_sound_effect_pitch_shifter_preset',
     get_hot_key: 'get_hot_key',
@@ -134,7 +132,6 @@ const modules = {
     release_user_api_runtime: 'release_user_api_runtime',
     get_user_api_status: 'get_user_api_status',
     user_api_status: 'user_api_status',
-    user_api_list_change: 'user_api_list_change',
     user_api_show_update_alert: 'user_api_show_update_alert',
     user_api_set_allow_update_alert: 'user_api_set_allow_update_alert',
 
@@ -216,8 +213,6 @@ const modules = {
     netease_get_daily_song_categories: 'netease_get_daily_song_categories',
     netease_get_playlist_detail: 'netease_get_playlist_detail',
     netease_get_user_playlist_summaries: 'netease_get_user_playlist_summaries',
-    netease_get_music_url: 'netease_get_music_url',
-    netease_like_music: 'netease_like_music',
     netease_trash_private_fm_music: 'netease_trash_private_fm_music',
 
     qq_music_get_account_status: 'qq_music_get_account_status',
@@ -230,7 +225,6 @@ const modules = {
     qq_music_get_home_recommendation: 'qq_music_get_home_recommendation',
     qq_music_get_playlist_detail: 'qq_music_get_playlist_detail',
     qq_music_get_user_playlist_summaries: 'qq_music_get_user_playlist_summaries',
-    qq_music_like_music: 'qq_music_like_music',
     qq_music_dislike_music: 'qq_music_dislike_music',
 
     kugou_music_get_account_status: 'kugou_music_get_account_status',
@@ -243,7 +237,12 @@ const modules = {
     kugou_music_get_style_recommendation: 'kugou_music_get_style_recommendation',
     kugou_music_get_private_fm: 'kugou_music_get_private_fm',
     kugou_music_get_rank_recommendation: 'kugou_music_get_rank_recommendation',
+    kugou_music_get_playlist_detail: 'kugou_music_get_playlist_detail',
     kugou_music_get_user_playlist_summaries: 'kugou_music_get_user_playlist_summaries',
+
+    platform_liked_sync_failed: 'platform_liked_sync_failed',
+    platform_liked_changed: 'platform_liked_changed',
+    platform_liked_remove: 'platform_liked_remove',
   },
   winLyric: {
     close: 'close',

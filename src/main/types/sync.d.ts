@@ -17,7 +17,6 @@ declare global {
             list: boolean
             dislike: boolean
             party: boolean
-            userApi: boolean
             listProfile: boolean
           }
 
@@ -26,7 +25,6 @@ declare global {
           remoteQueueList: LX.Sync.ServerSyncListActions
           remoteQueueDislike: LX.Sync.ServerSyncDislikeActions
           remoteQueueParty: LX.Sync.ServerSyncPartyActions
-          remoteQueueUserApi: LX.Sync.ServerSyncUserApiActions
           remoteQueueListProfile: LX.Sync.ServerSyncListProfileActions
         }
 
@@ -48,7 +46,6 @@ declare global {
           moduleReadys: {
             list: boolean
             dislike: boolean
-            userApi: boolean
             listProfile: boolean
           }
 
@@ -58,7 +55,6 @@ declare global {
           remote: LX.Sync.ClientSyncActions
           remoteQueueList: LX.Sync.ClientSyncListActions
           remoteQueueDislike: LX.Sync.ClientSyncDislikeActions
-          remoteQueueUserApi: LX.Sync.ClientSyncUserApiActions
           remoteQueueListProfile: LX.Sync.ClientSyncListProfileActions
         }
         type SocketServer = WS.Server<Socket>

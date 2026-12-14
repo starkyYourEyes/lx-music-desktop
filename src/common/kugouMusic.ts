@@ -1,5 +1,17 @@
 export const KUGOU_AUTH_REQUIRED = 'KUGOU_AUTH_REQUIRED'
 
+export const kugouGlobalCollectionId = (id: string): string | null => {
+  if (typeof id != 'string') return null
+  if (/^https?:\/\//i.test(id)) {
+    try {
+      id = new URL(id).searchParams.get('global_collection_id') ?? ''
+    } catch {
+      return null
+    }
+  }
+  return /^collection_\w+$/.test(id) ? id : null
+}
+
 export const isKugouAuthError = (error: unknown): boolean => {
   const message = error instanceof Error
     ? error.message

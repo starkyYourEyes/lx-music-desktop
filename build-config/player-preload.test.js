@@ -121,10 +121,11 @@ test('an unavailable output device during buffer handoff plays the valid media i
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const sinkRequests = []
+  let deviceConnected = true
   class SinkAudio extends Audio {
     async setSinkId(id) {
       sinkRequests.push(id)
-      throw new DOMException('Requested device not found', 'NotFoundError')
+      if (!deviceConnected) throw new DOMException('Requested device not found', 'NotFoundError')
     }
   }
   const warnings = []
@@ -136,7 +137,10 @@ test('an unavailable output device during buffer handoff plays the valid media i
     location: { href: 'http://localhost/' },
   }, quietConsole)
   player.createAudio()
-  player.setAudioFeaturePolicy({ soundEffects: 'off', audioVisualization: 'off', mediaDeviceId: 'unplugged-dac' })
+  player.setAudioFeaturePolicy({ soundEffects: 'off', audioVisualization: 'off' })
+  await player.setMediaDeviceId('unplugged-dac')
+  deviceConnected = false
+  sinkRequests.length = 0
   const errors = []
   const canplays = []
   player.playerResourceController.onError(event => errors.push(event))

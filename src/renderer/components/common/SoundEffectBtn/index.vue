@@ -1,26 +1,37 @@
 <template>
-  <button v-if="enabled" :class="$style.btn" :aria-label="$t('player__sound_effect')" @click="visible = true">
+  <button v-if="enabled" :class="[$style.btn, { [$style.active]: audible }]" :aria-label="audible ? `${$t('player__sound_effect')} · ${$t('player__sound_effect_active')}` : $t('player__sound_effect')" @click="visible = true">
     <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" width="90%" viewBox="0 0 24 24" space="preserve">
       <use xlink:href="#icon-tune-variant" />
     </svg>
   </button>
   <material-modal v-if="enabled" :show="visible" bg-close="bg-close" :teleport="teleport" @close="visible = false">
-    <!-- <main :class="$style.main"> -->
-    <!-- <h2 :class="$style.title">{{ $t('theme_edit_modal__title') }}</h2> -->
-    <SoundEffectMode />
-    <div v-if="isEffectsMode" :class="$style.content">
-      <div :class="['scroll', $style.row]">
-        <AudioConvolution />
-        <PitchShifter />
-        <AudioPanner />
-      </div>
-      <div :class="['scroll', $style.row]">
-        <BiquadFilter />
-      </div>
+    <header :class="$style.top">
+      <SoundEffectMode compact />
+      <span :class="$style.device" :title="$t('player__sound_effect_device_memory_tip')">
+        <svg-icon name="headphones" :class="$style.deviceIcon" />
+        <span :class="$style.deviceName">{{ soundEffectState.deviceLabel || $t('player__sound_effect_device_default') }}</span>
+      </span>
+      <SceneBar />
+    </header>
+    <div :class="$style.tabs" role="tablist">
+      <button
+        v-for="tab in tabs"
+        :key="tab"
+        type="button"
+        role="tab"
+        :class="[$style.tab, { [$style.tabActive]: tab == panelTab }]"
+        :aria-selected="tab == panelTab"
+        @click="handleTab(tab)"
+      >
+        {{ $t(`player__sound_effect_tab_${tab}`) }}
+      </button>
+    </div>
+    <div v-if="isEffectsMode" :class="['scroll', $style.page]" role="tabpanel">
+      <EqualizerTab v-if="panelTab == 'eq'" />
+      <SpaceTab v-else-if="panelTab == 'space'" />
+      <PitchShifter v-else />
     </div>
     <p v-else :class="$style.disabledTip">{{ $t('player__sound_effect_mode_original_edit_tip') }}</p>
-    <p v-if="showTip" :class="$style.tip">{{ $t('player__sound_effect_features_tip') }}</p>
-    <!-- </main> -->
   </material-modal>
 </template>
 
@@ -32,13 +43,16 @@ import { computed, ref, watch } from '@common/utils/vueTools'
 // import { saveVolumeIsMute } from '@renderer/store/setting'
 // import { volume, isMute } from '@renderer/store/player/volume'
 // import fs from 'node:fs'
-import BiquadFilter from './BiquadFilter.vue'
-import AudioPanner from './AudioPanner.vue'
-import AudioConvolution from './AudioConvolution.vue'
+import EqualizerTab from './EqualizerTab.vue'
+import SpaceTab from './SpaceTab.vue'
 import PitchShifter from './PitchShifter.vue'
 import SoundEffectMode from './SoundEffectMode.vue'
-import { appSetting } from '@renderer/store/setting'
+import SceneBar from './SceneBar.vue'
+import { appSetting, updateSetting } from '@renderer/store/setting'
+import { soundEffectState } from '@renderer/core/soundEffect/state'
+import { isSoundEffectAudible } from '@renderer/utils/soundEffect'
 import { isFeatureEnabled } from '@common/performance/featurePolicy'
+import { effectiveBands } from '@common/soundEffect/eqMath'
 
 defineProps({
   teleport: {
@@ -50,14 +64,19 @@ defineProps({
 const visible = ref(false)
 const enabled = computed(() => isFeatureEnabled(appSetting, 'soundEffects'))
 watch(enabled, enabled => { if (!enabled) visible.value = false })
+const audible = computed(() => isSoundEffectAudible({
+  mode: appSetting['player.soundEffect.mode'],
+  bands: effectiveBands(soundEffectState),
+  space: soundEffectState.params.space,
+  pitchFactor: appSetting['player.soundEffect.pitchShifter.playbackRate'] ?? 1,
+}))
+const tabs = ['eq', 'space', 'pitch']
+const panelTab = computed(() => tabs.includes(appSetting['player.soundEffect.panelTab']) ? appSetting['player.soundEffect.panelTab'] : 'eq')
+const handleTab = tab => {
+  if (tab == panelTab.value) return
+  updateSetting({ 'player.soundEffect.panelTab': tab })
+}
 const isEffectsMode = computed(() => appSetting['player.soundEffect.mode'] == 'effects')
-
-const showTip = ref(false)
-
-watch(visible, (visible) => {
-  if (visible) showTip.value = appSetting['player.mediaDeviceId'] != 'default'
-})
-
 
 </script>
 
@@ -82,6 +101,16 @@ watch(visible, (visible) => {
     opacity: .6;
     filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.2));
   }
+  &.active:after {
+    .mixin-after();
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: var(--color-primary);
+  }
   &:hover {
     svg {
       opacity: .9;
@@ -94,67 +123,63 @@ watch(visible, (visible) => {
   }
 }
 
-.main {
-  min-width: 300px;
-  // max-height: 100%;
-  // overflow: hidden;
-  display: flex;
-  flex-flow: column nowrap;
-  justify-content: center;
-  min-height: 0;
-}
-// .title {
-//   flex: none;
-//   font-size: 16px;
-//   color: var(--color-font);
-//   line-height: 1.3;
-//   text-align: center;
-//   padding: 10px;
-// }
-.content {
+.top {
   display: flex;
   flex-flow: row nowrap;
-  padding: 0 5px;
-  margin: 15px 0;
+  align-items: center;
   gap: 10px;
-  position: relative;
-  min-height: 0;
-
-  &:before {
-    .mixin-after();
-    position: absolute;
-    left: 50%;
-    height: 100%;
-    border-left: 1px dashed var(--color-primary-light-100-alpha-700);
-  }
-  // width: 400px;
-
-  :global {
-    // .player__sound_effect_contnet {
-    //   display: flex;
-    // }
-    .player__sound_effect_title {
-      // margin-bottom: 10px;
-      font-size: 14px;
-      padding-bottom: 8px;
-    }
-  }
+  padding: 10px 15px 6px;
+  min-width: 0;
 }
-
-.row {
-  width: 50%;
+.device {
+  flex: none;
   display: flex;
-  gap: 15px;
-  flex-flow: column nowrap;
-  padding: 0 10px;
-}
-
-.tip {
-  padding: 0 15px 15px;
-  margin-top: 5px;
+  align-items: center;
+  gap: 4px;
+  max-width: 130px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 12px;
-  line-height: 1.25;
-  color: var(--color-font);
+  color: var(--color-font-label);
+}
+.deviceName {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.deviceIcon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 15px;
+  border-bottom: 1px solid var(--color-primary-light-100-alpha-700);
+}
+.tab {
+  border: none;
+  background: transparent;
+  color: var(--color-font-label);
+  padding: 6px 14px;
+  font-size: 13px;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  &.tabActive {
+    color: var(--color-primary-font);
+    border-bottom-color: var(--color-primary);
+  }
+}
+.page {
+  display: flex;
+  flex-flow: column nowrap;
+  gap: 15px;
+  padding: 15px;
+  min-height: 0;
 }
 
 .disabledTip {

@@ -39,9 +39,16 @@ jobs:
             $original = Get-FileHash (Join-Path 'build/win-unpacked' $file)
             if ($installed.Hash -ne $original.Hash) { throw "Installed $file differs from build" }
           }
-          $env:ELECTRON_RUN_AS_NODE = '1'
-          & "$dir/$name.exe" -e "if(process.platform!=='win32'||process.arch!=='x64')process.exit(1);console.log(process.versions.electron,process.arch)"
-          if ($LASTEXITCODE -ne 0) { throw "Installed runtime failed" }
+          # PowerShell can return before a GUI executable sets its exit code.
+          $env:INSTALLED_EXE = Join-Path $dir "$name.exe"
+          @'
+          const { execFileSync } = require('node:child_process')
+          const result = execFileSync(process.env.INSTALLED_EXE, [
+            '-e', 'console.log([process.platform, process.arch, process.versions.electron].join(" "))'
+          ], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 30000 })
+          console.log(result.trim())
+          require('node:assert/strict').equal(result.trim(), 'win32 x64 ' + require('electron/package.json').version)
+          '@ | node
       - run: npm run pack:win:portable:x64
       - run: npm run test:packaged-app
       - name: Compute SHA-256 checksums
@@ -69,3 +76,9 @@ jobs:
         run: |
           $env:LX_PORTABLE_ARTIFACT = (Get-Item 'build/*-x64-portable.exe').FullName
           node scripts/run-test-environment.js --test build-config/portable-packaged-bootstrap.test.js
+      - name: Test Windows path casing and artwork storage
+        run: node scripts/run-test-environment.js --test --test-name-pattern='Windows writes no artwork|accepts Windows root casing' build-config/storage/local-artwork-worker.test.js build-config/storage/storage-paths.test.js
+      - name: Check Windows database recovery
+        env:
+          ELECTRON_RUN_AS_NODE: '1'
+        run: node scripts/run-test-environment.js node_modules/electron/cli.js --test --test-name-pattern='uses only verified non-recursive cleanup' build-config/storage-electron/database-recovery.test.js

@@ -1,0 +1,71 @@
+name: Windows x64 packages
+
+on:
+  push:
+    branches:
+      - 'codex/windows-x64-*'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      IS_CI: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run pack:win:setup:x64
+      - run: npm run test:packaged-app
+      - name: Install and check the x64 app
+        timeout-minutes: 4
+        run: |
+          $setup = Get-Item 'build/*-x64-Setup.exe'
+          $dir = Join-Path $env:RUNNER_TEMP 'lx-install'
+          $installer = Start-Process -FilePath $setup.FullName -ArgumentList '/S', '/currentuser', "/D=$dir" -PassThru -Wait
+          if ($installer.ExitCode -ne 0) { throw "Setup exited with $($installer.ExitCode)" }
+          $name = (Get-Content package.json -Raw | ConvertFrom-Json).name
+          foreach ($file in @("$name.exe", 'resources/app.asar')) {
+            $installed = Get-FileHash (Join-Path $dir $file)
+            $original = Get-FileHash (Join-Path 'build/win-unpacked' $file)
+            if ($installed.Hash -ne $original.Hash) { throw "Installed $file differs from build" }
+          }
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          & "$dir/$name.exe" -e "if(process.platform!=='win32'||process.arch!=='x64')process.exit(1);console.log(process.versions.electron,process.arch)"
+          if ($LASTEXITCODE -ne 0) { throw "Installed runtime failed" }
+      - run: npm run pack:win:portable:x64
+      - run: npm run test:packaged-app
+      - name: Compute SHA-256 checksums
+        working-directory: build
+        run: |
+          $files = Get-Item '*-x64-Setup.exe', '*-x64-portable.exe'
+          if ($files.Count -ne 2) { throw 'Expected both Windows packages' }
+          $files | ForEach-Object {
+            "$((Get-FileHash $_.FullName).Hash.ToLowerInvariant())  $($_.Name)"
+          } | Set-Content SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
+      - name: Save packages for release verification
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64
+          path: |
+            build/*-x64-Setup.exe
+            build/*-x64-portable.exe
+            build/SHA256SUMS.txt
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - name: Test portable startup and multiple launches
+        timeout-minutes: 6
+        run: |
+          $env:LX_PORTABLE_ARTIFACT = (Get-Item 'build/*-x64-portable.exe').FullName
+          node scripts/run-test-environment.js --test build-config/portable-packaged-bootstrap.test.js

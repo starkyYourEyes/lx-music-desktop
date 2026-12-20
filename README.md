@@ -1,148 +1,147 @@
 # LX Music Desktop
 
-本仓库是由 `starkyYourEyes` 独立维护的 LX Music 桌面定制版（当前版本 `v3.0.0`）。软件界面显示名称与图标继续使用 `LX Music`，应用标识（`com.starkyyoureyes.lxmusic.desktop`）、发布渠道、存储目录、深链协议（`starkylx://`）、同步身份与备份扩展名（`.slxmc`）均由本仓库独立维护。
+LX Music 可以播放电脑和 WebDAV 云盘里的音乐，也能把在线歌曲和本地文件放进同一张歌单。这个桌面版由 [starkyYourEyes](https://github.com/starkyYourEyes/lx-music-desktop) 独立维护，支持 LX 和 MusicFree 两种音源框架。
 
-## 核心功能
+## 下载 Windows x64 版
 
-| 模块 | 主要能力 |
+| v3.0.0 | 大小 | 怎么用 |
+| --- | ---: | --- |
+| **[下载安装版](https://github.com/starkyYourEyes/lx-music-desktop/releases/download/v3.0.0-windows-x64/starky-lx-music-desktop-v3.0.0-x64-Setup.exe)** | 96.7 MiB | 日常使用选这个。运行安装向导，选择安装目录。 |
+| **[下载便携版](https://github.com/starkyYourEyes/lx-music-desktop/releases/download/v3.0.0-windows-x64/starky-lx-music-desktop-v3.0.0-x64-portable.exe)** | 87.4 MiB | 放在可写的文件夹中直接运行。换电脑时，把旁边的 `portable` 文件夹一起带走。 |
+
+两个版本均未签名。可在下载目录打开 PowerShell，运行 `Get-FileHash .\starky-lx-music-desktop-*.exe -Algorithm SHA256`，将结果与 [SHA256SUMS.txt](https://github.com/starkyYourEyes/lx-music-desktop/releases/download/v3.0.0-windows-x64/SHA256SUMS.txt) 中对应文件的值核对。
+
+应用不会自动检查更新。新版和变更说明请看 [GitHub Releases](https://github.com/starkyYourEyes/lx-music-desktop/releases/latest)。
+
+![「沿海慢车」歌单，左侧是个人歌单，右侧展示歌曲封面、专辑和时长，底部正在播放《海风来信》](./doc/images/my_list.png)
+
+*截图来自 Linux 上运行的桌面版。曲目、歌词和封面为演示制作，安装包不含这些歌曲。*
+
+## 第一次听歌
+
+播放本地音乐无需登录。
+
+1. 点击左下角「设置」，打开「本地音乐/WebDAV」，点「添加文件夹」。
+2. 从侧栏进入「本地音乐」。应用会读取曲名、歌手和内嵌封面，双击歌曲即可播放。
+3. 如果有歌词，把同名的 LRC 文件放在歌曲旁边，比如 `海风来信.flac` 和 `海风来信.lrc`。
+
+### 云盘和歌单
+
+- **听云盘里的歌**　打开「设置 → 本地音乐/WebDAV」，填入服务器地址、用户名和应用密码。点「测试连接」，成功后点「保存」，再从侧栏「我的云盘」浏览和播放。也可以在「本地音乐」里右键上传歌曲。
+- **找回平台歌单**　从侧栏登录网易云音乐、QQ 音乐或酷狗音乐，查看个人推荐和创建、收藏的歌单。拿到分享链接后，在歌单页点「打开歌单」，选择对应平台，粘贴完整链接或歌单 ID。
+- **整理自己的歌单**　点「我的列表」旁的加号创建歌单。点击歌单名旁的铅笔可以换封面、写简介。右键歌单可排序、查找重复歌曲或导出列表。
+
+## 播放和歌词
+
+点击播放栏左边的封面，打开黑胶唱片和滚动歌词。想反复听某一句，在「设置 → 播放」中开启「点击歌词跳转」，再点带时间标记的歌词。
+
+![播放详情页，黑胶唱片外圈显示进度，右侧高亮当前歌词](./doc/images/now_playing.png)
+
+在「设置 → 播放」中，先开启「提前缓冲下一首歌曲」，再开启「交叉淡化」，自动切歌时两首歌会短暂重叠。还可以设置淡入淡出、跳过片尾静音和优先音质。详见[播放音质与过渡设置](./doc/audio-playback.md)。
+
+<details>
+<summary>调整音效，试用「人声与空间」均衡器配置</summary>
+
+在播放详情页点音效按钮，选择「音效 → 高级均衡器」。下载[示例配置](./doc/advanced-eq.example.json)，点「导入 JSON」，再勾选「启用高级均衡器」。导入会覆盖当前选中的配置，有需要请先导出。
+
+可以把 A 复制到 B，只调 B 的频段，再来回切换试听。下图开启了 M/S 和输入频谱。要显示频谱，请在「设置 → 功能与内存」中把「音频可视化」设为「按需加载」。
+
+![高级均衡器的「人声与空间」配置，显示输入频谱、中置和侧向曲线](./doc/images/advanced_eq.png)
+
+</details>
+
+<details>
+<summary>换主题、调字号或开启桌面歌词</summary>
+
+打开「设置 → 外观 → 更多主题」即可切换配色，截图使用「青出于黑」。外观页也能调整侧栏字号和播放栏高度。
+
+先到「设置 → 功能与内存」将「桌面歌词」设为「按需加载」，再到「设置 → 歌词 → 桌面歌词」打开「显示歌词」。在同一页可以调整字体、翻译和罗马音。
+
+![外观设置中的主题选择、背景透明度和动画开关](./doc/images/appearance.png)
+
+</details>
+
+## 在线音源和离线播放
+
+在「设置 → 音源 → 音源框架」里选择以下三种模式之一。切换后，歌单里已有的歌曲仍保留原来的音源信息。
+
+| 模式 | 使用方法 |
 | --- | --- |
-| 多平台个性化推荐 | 接入**网易云音乐**（每日推荐、私人 FM、雷达歌单、风格分类推荐、相似歌曲）、**QQ 音乐**（猜你喜欢、每日 30 首、刷歌模式、私荐歌单）与**酷狗音乐**（每日推荐、风格推荐、私人 FM、精选歌单与榜单），支持扫码或账号登录授权 |
-| 歌单管理与平台歌单 | 自动同步并支持手动刷新三大平台“我创建的 / 我收藏的”歌单；本地个人歌单支持自定义分组、跨组移动、拖拽排序、歌曲去重、简介/封面编辑，以及通过链接或 ID 打开外部歌单 |
-| 播放与音源调度 | 支持本地 JS / 在线链接导入自定义源，内置 GitHub 音源仓库（`pdone`、`ikun`）分组测试与一键更新；内置“GD 音乐台”音源；支持主播放源按仓库筛选、**按平台指定音源**与**备用播放源**顺序回退 |
-| 边听边存与音效 | 本地流式代理音频缓存（可选 `1 GB`～`50 GB` 上限、仅缓存个人列表曲目、自定义目录，以及完整缓存自动归档到下载目录并保留 `.m4a` / `.ogg` 等原始扩展名）；支持提前缓冲下一首、自动切歌交叉淡化、10 段均衡器、卷积混响、3D 环绕与变调变速 |
-| 本地音乐与 WebDAV | 支持扫描多个本地音乐目录并解析音频标签与内嵌封面；接入 WebDAV 云盘（如坚果云、NAS）流式浏览播放，并支持将本地歌曲直接上传至 WebDAV 指定目录 |
-| 界面、详情页与桌面歌词 | 多套内置主题与自定义主题编辑器、预模糊背景与透明度调节、可调播放栏高度与音质徽标、侧栏字号与列表缩放；播放详情页提供黑胶唱针动画、封面氛围光效与环形进度；独立桌面歌词窗口支持逐字歌词（LXLRC）、翻译、罗马音、单双行自适应、置顶与穿透锁定 |
-| 数据同步、一起听与开放 API | 局域网/跨设备服务端与客户端同步（支持列表、不喜欢列表、`listProfile:1` 歌单资料及受控自定义源同步）；基于同步房间服务的“一起听”（共享播放状态与待播队列）；本地 HTTP 开放 API（状态查询、SSE 实时订阅与播放控制） |
-| 听歌统计与按需内存治理 | 按真实播放时长记录累计时长、今日与近 7 天趋势及常听歌曲排行；8 项可选功能模块支持 `关闭 / 按需加载 / 常驻` 策略，配合三档缓存策略、空闲音源回收与后台隐藏窗口内存裁剪 |
+| LX（默认） | 在「主播放源」中选择可用音源。「其他」分组下有适用于网易云曲目的 GD 音乐台。也可以在「自定义源管理」导入本地 JS 文件或脚本链接。 |
+| MF | 在「MusicFree 插件」中导入插件，回到搜索页选中插件，再输入歌名或歌手。 |
+| 双框架 | 在搜索页用 LX 和 MF 按钮切换。混合歌单中的每首歌会用各自的框架播放。 |
 
-## 界面预览
+只导入可信的脚本和插件。插件可以联网，也能收到搜索词、歌曲信息和歌单链接。安装、更新和换机步骤见 [LX 与 MusicFree 音源指南](./doc/music-free.md)。
 
-![推荐界面](./doc/images/recommendation.png)
+**搜得到却播不了？** 先确认音源支持这首歌所在的平台。LX 可以按平台指定音源，也能设置备用播放源。开启「严格音质」后，如果音源无法确认所选档位，播放和下载都会失败。接受较低音质时，可以关闭此选项再试。
 
-![我的列表界面](./doc/images/my_list.png)
+**想留着离线听？** 在「设置 → 功能与内存」将「下载」设为「按需加载」，到「设置 → 下载」选择保存目录，再从搜索结果或歌单下载。请遵守平台授权和使用条款。
 
-## 下载与反馈
+「边听边存」默认最多占用 2 GB，超出后会自动清理旧缓存。想保留已缓存完整的歌曲，可以在「设置 → 播放」开启「完整缓存后自动归档到下载目录」。
 
-- Releases：<https://github.com/starkyYourEyes/lx-music-desktop/releases>
-- Issues：<https://github.com/starkyYourEyes/lx-music-desktop/issues>
+## 备份和跨设备使用
 
-本项目**不包含内置自动更新检查**，请直接前往本仓库 Releases 页面获取新版本。提交问题前请先搜索现有 Issues，并附带系统环境、软件版本、复现步骤与相关日志信息。
+- **换电脑前**　先在「设置 → 备份与恢复」导出 `.slxmc` 备份。可以一起备份歌单和设置，也可以单独导出。恢复时也能读取旧版 `.lxmc` 和 JSON 备份。本地音频文件需要另行复制。
+- **同步歌单**　请在可信局域网中打开「设置 → 数据同步」。一台设备选择服务端模式，另一台选择客户端模式，用服务地址和连接码配对。可以同步个人歌单和「不喜欢的歌曲」。平台账号自动载入的歌单留在本机，自定义音源和插件需在各台设备分别配置。
+- **和朋友一起听**　连接支持房间功能的同步服务后，打开播放详情页，点「一起听」创建或加入房间，共享播放状态和待播队列。
 
-## 使用与设置说明
+## 开放 API 与开发
 
-设置页入口默认位于左侧栏底部（可在 `设置 -> 外观` 中切换至顶部账号菜单），左侧导航按功能划分为 **常用**（`通用`、`外观`、`播放`、`歌词`）、**音乐与内容**（`音源`、`列表与搜索`、`推荐`、`本地音乐与 WebDAV`、`下载`）、**连接**（`快捷键`、`数据同步`、`网络与开放 API`）、**系统**（`功能与内存`、`存储与缓存`、`备份与恢复`）以及底部的 `听歌时间` 与 `关于 LX Music`。
+<details>
+<summary>用本机 HTTP 接口读取歌词、控制播放</summary>
 
-### 1. 音源配置（`设置 -> 音源`）
+在「设置 → 网络与开放 API」启用服务，默认地址为 `http://127.0.0.1:23330`。下面的请求返回当前歌名、歌手和歌词行。
 
-- **音源框架**可选 LX（默认）、MF 或双框架。切换到 MF 或双框架后，可按[插件使用说明](./doc/music-free.md)安装 MusicFree 插件，用于搜索、导入歌单、播放和下载。未启用 MF 时，插件工作线程不会启动。
-- **自定义源管理**：支持导入本地 `.js` 脚本、通过 HTTP 链接在线导入，或对内置登记的 GitHub 音源仓库（`pdone/lx-music-source`、`Macrohard0001/lx-ikun-music-sources`）执行按仓库连接测试与一键覆盖更新（自动校验并跳过无效脚本，不影响其他仓库和本地导入的音源）。
-- **主播放源与备用播放源**：主播放源区域可按仓库分组（`pdone`、`ikun`、`其他`）快速筛选切换；在“备用播放源”中添加候选源并调整上下顺序后，当首选音源解析失败或返回无效媒体流时，播放器会按顺序回退尝试且不重复请求同一音源。
-- **按平台指定音源**：可分别为酷我、酷狗、QQ 音乐、网易云、咪咕单独指定优先音源，未指定的平台沿用主播放源。播放、预加载和下载均遵循该策略；所选自定义源被移除后，对应平台自动恢复沿用主播放源。
-- **GD 音乐台**：在主播放源 `其他` 分组下可直接启用内置的“GD 音乐台”，也可将其加入备用播放源，无需导入外部脚本。当前对接公开 API 的网易云曲目，支持 `128k`、`192k`、`320k`、`FLAC` 与 `24bit FLAC`（无可用地址时仅向较低音质降级尝试，歌词与封面沿用原有渠道）。
-
-### 2. 音频缓存与存储管理（`设置 -> 播放` / `存储与缓存`）
-
-- [播放音质、过渡和高级均衡器](./doc/audio-playback.md)介绍了高音质档位、严格音质、淡入淡出、交叉淡化、跳过片尾静音和均衡器配置。
-- 在 `设置 -> 播放 -> 音频缓存` 中可开启“边听边存”（默认启用，默认上限 `2 GB`，可选 `1 GB`、`2 GB`、`5 GB`、`10 GB`、`20 GB`、`50 GB`），支持限制“仅缓存我的列表中的歌曲”、自定义缓存目录，以及开启“完整缓存自动归档到下载目录”。
-- 在 `设置 -> 存储与缓存` 中可分别查看并清理资源缓存、换源匹配缓存、歌曲 URL 缓存、原始歌词缓存及本地音频流缓存（区分已完成与分片缓存数量）。
-
-### 3. 本地音乐、WebDAV 与外部歌单
-
-- **本地音乐与 WebDAV**：在 `设置 -> 本地音乐与 WebDAV` 中添加本地扫描目录，或配置 WebDAV 服务器地址（默认示例路径 `https://dav.jianguoyun.com/dav/starky-lx-music`）、用户名与应用密码。凭据保存后可在侧边栏“我的云盘”流式播放远端音乐，或在“本地音乐”页面将曲目上传至 WebDAV 目标目录。
-- **打开外部歌单**：在歌单页面点击“打开歌单”，选择对应音乐平台后输入歌单完整链接或纯歌单 ID 即可加载；若平台分享链接为短链，建议先在浏览器打开获取包含歌单 ID 的地址后再填入。
-
-### 4. 数据同步与自定义源同步（`设置 -> 数据同步`）
-
-- 支持 **服务端模式**（默认端口 `23332`）与 **客户端模式**，在可信局域网中通过连接地址与连接码完成首次配对认证，支持查看和移除已认证设备。
-- 支持同步个人列表、不喜欢列表以及可选的 `listProfile:1` 歌单扩展资料（歌单简介、封面链接、分组与创建时间，两端均支持时自动启用）。
-- **自定义源同步安全控制**：由于自定义源包含可执行脚本，服务端默认开启“允许其他设备拉取自定义源”，但**默认关闭“允许接收自定义源推送”**。如需从客户端向服务端推送合并或覆盖音源，请先在服务端显式开启该开关。
-
-### 5. 开放 API（`设置 -> 网络与开放 API`）
-
-启用开放 API（默认端口 `23330`，默认仅监听 `127.0.0.1`）后，可通过本地 HTTP 接口读取状态或控制播放器：
-
-- **只读与订阅接口**：
-  - `GET /status`：返回当前播放状态 JSON（可通过 `?filter=status,name,singer,albumName,lyricLineText,duration,progress,playbackRate` 按需筛选字段）。
-  - `GET /lyric`：返回当前歌曲 LRC 歌词纯文本。
-  - `GET /lyric-all`：返回包含原文、翻译、罗马音与逐字歌词的 JSON。
-  - `GET /subscribe-player-status`：通过 Server-Sent Events（SSE）实时订阅播放器状态变更（同样支持 `filter` 参数）。
-- **播放控制写接口**：
-  - `GET /play`、`/pause`、`/skip-next`、`/skip-prev`、`/collect`、`/uncollect`
-  - `GET /seek?offset=<秒>`、`/volume?volume=<0-100>`、`/mute?mute=<true|false>`
-- **局域网与跨站写保护**：本机访问已内置 `Host` 与 `Sec-Fetch-Site` 跨站拦截；当开启“允许局域网访问”绑定非回环地址时，所有控制类写请求**必须附带非空请求头 `X-LX-Open-API: 1`**（例如 `curl -H "X-LX-Open-API: 1" http://192.168.1.10:23330/pause`），否则服务端将返回 `403 Forbidden`。
-
-### 6. 功能与内存控制（`设置 -> 功能与内存`）
-
-可对 `网易云推荐`、`QQ 音乐推荐`、`酷狗推荐`、`下载`、`桌面歌词`、`音效`、`音频可视化` 与 `自定义托盘菜单` 共 8 项模块独立设置 `关闭`、`按需加载` 或 `常驻`，并调整内存缓存档位（`紧凑 / 均衡 / 宽裕`）、自定义源空闲卸载时间（`1 / 5 / 15 分钟` 或 `从不`）及“简化视觉效果”。主窗口最小化或隐藏至托盘满 2 分钟后，主进程会自动触发渲染进程内存裁剪。
-
-### 7. 深链协议（URL Scheme）
-
-应用注册并使用独立深链协议 `starkylx://`（不兼容旧版协议前缀），支持通过命令行参数或系统链接唤起动作，例如：
-
-- `starkylx://music/play?...` / `starkylx://music/search/...`
-- `starkylx://songlist/open?...`
-- `starkylx://player/play`、`starkylx://player/pause`、`starkylx://player/togglePlay`、`starkylx://player/skipNext`、`starkylx://player/skipPrev`
-
-## 数据存储与兼容性
-
-- **状态与缓存物理隔离**：个人歌单、播放统计与配置等持久状态与可重建缓存分别存放在独立的 SQLite 数据库中，长连接页缓存上限受控，并在启动阶段执行 Schema 校验、异常恢复检测与数据库备份轮转；平台登录 Cookie、WebDAV 凭据与同步密钥通过系统加密凭据库隔离保存。
-- **安装版目录与无损迁移**：首次使用当前技术标识启动时，若检测到旧版安装目录数据，会自动将其复制到新目录（`<appData>/starky-lx-music-desktop/LxDatas`），**旧目录不会被删除或修改**。缓存数据存放于系统缓存目录（Windows `%LOCALAPPDATA%/starky-lx-music-desktop/cache`、macOS `~/Library/Caches/starky-lx-music-desktop/cache`、Linux `${XDG_CACHE_HOME:-~/.cache}/starky-lx-music-desktop/cache`），Electron 会话与运行时独立存放在 `runtime` 目录。
-- **便携版目录与自动升级**：Windows 便携版在程序旁使用 `portable/` 目录，并按职责隔离为 `portable/profile`（用户数据）、`portable/cache`（缓存）、`portable/runtime`（Electron 运行时与会话）、`portable/temp`（临时目录）与 `portable/backups`（备份）。旧版 `portable/userData` 数据在首次启动时会通过带日志校验的迁移流程自动升级至 `portable/profile`。
-- **备份与导出兼容**：导出完整备份、列表备份与设置备份统一使用 `.slxmc` 扩展名（如 `starky_datas_v2.slxmc`、`starky_list.slxmc`、`starky_setting_v2.slxmc`，保留歌单分组与资料）；导入恢复时同时支持 `.slxmc`、旧版 `.lxmc` 与 JSON 备份文件，另支持导出 TXT / CSV 格式歌单列表。
-- **同步身份与协议兼容**：桌面同步默认优先使用当前定制版的桌面端与移动端身份（`starky_lx_music_desktop` / `starky_lx_music_mobile`），同时内置旧版同步协议兼容协商能力，已配对设备按各自绑定的协议通信。
-
-## 项目架构
-
-项目基于 **Electron 37 + Vue 3 + Vue Router 4 + TypeScript 5.9 + Webpack 5** 构建，生产环境并行编译 `main`、`renderer`、`renderer-lyric` 与 `renderer-scripts` 四个目标产物：
-
-```text
-├── src/
-│   ├── main/             # Electron 主进程：启动引导、存储协调、平台账号服务、音源沙箱、同步、WebDAV、开放 API、流式缓存代理
-│   │   └── worker/       # Node Worker 线程：better-sqlite3 主状态库与缓存库读写服务
-│   ├── renderer/         # 主窗口渲染进程（Vue 3）：多平台推荐、歌单分组、播放器与 Web Audio 音效、设置中心
-│   │   └── worker/       # Web Worker：音乐下载写入、本地音频元数据与封面解析
-│   ├── renderer-lyric/   # 桌面歌词独立窗口渲染进程
-│   ├── common/           # 跨进程共享模块：项目身份常量、存储契约校验、同步协议、性能策略、通用工具与类型定义
-│   └── lang/             # 多语言国际化资源（简体中文、繁体中文、英文）
-├── build-config/         # Webpack 多目标构建配置、electron-builder 打包钩子、原生模块补丁与单元/集成测试套件
-└── scripts/              # 测试环境隔离运行器与专项契约校验脚本
+```sh
+curl "http://127.0.0.1:23330/status?filter=name,singer,lyricLineText"
 ```
 
-## 开发与构建
+| 用途 | GET 路径 |
+| --- | --- |
+| 播放状态和实时订阅 | `/status`、`/subscribe-player-status`（SSE），都支持 `filter` |
+| 歌词原文和包含翻译、罗马音的完整数据 | `/lyric`、`/lyric-all` |
+| 播放、暂停、切歌 | `/play`、`/pause`、`/skip-prev`、`/skip-next` |
+| 定位到第 60 秒、音量调到 30、静音 | `/seek?offset=60`、`/volume?volume=30`、`/mute?mute=true` |
+| 收藏和取消收藏 | `/collect`、`/uncollect` |
 
-环境要求：**Node.js >= 22**，**npm >= 8.5.2**。
+仅在可信网络中开启局域网访问。开启后，控制类请求必须带有非空请求头，例如 `X-LX-Open-API: 1`。也可以通过系统注册的 `starkylx://player/togglePlay` 或 `starkylx://player/skipNext` 控制播放。
 
-```bash
-# 安装依赖
-npm install
+</details>
 
-# 启动开发环境（热重载）
+<details>
+<summary>从源码运行、测试和打包</summary>
+
+项目使用 Electron、Vue 3 和 TypeScript。请准备 Node.js 22 或更高版本和 npm 8.5.2 或更高版本。
+
+```sh
+git clone https://github.com/starkyYourEyes/lx-music-desktop.git
+cd lx-music-desktop
+npm ci
 npm run dev
-
-# 代码规范与类型检查
-npm run lint
-npm run typecheck
-
-# 运行全量默认测试（TypeScript 类型检查 + Node 单元测试 + 专项测试脚本，自动使用隔离的临时存储目录）
-npm test
-
-# 编译生产环境 bundle（输出至 dist/）
-npm run build
-
-# 打包未压缩的应用目录（输出至 build/，便于本地验证打包产物）
-npm run pack:dir
 ```
 
-常用平台打包命令（产物写入 `build/`）：
+用 `npm run lint` 检查代码风格，`npm test` 运行类型检查和默认测试。单独运行的 Electron 和打包测试见[测试说明](./build-config/TESTS.md)。
 
-- **Windows**：`npm run pack:win`（含安装包与 7z 绿色包）、`npm run pack:win:portable`（便携版）、`npm run pack:win:7z`
-- **macOS**：`npm run pack:mac`（`x64` 与 `arm64` DMG）
-- **Linux**：`npm run pack:linux`（`deb`、`AppImage`、`rpm`、`pacman`）
+在 Windows x64 上运行以下命令即可生成两种 EXE。**构建前请移走需要保留的产物，`npm run build` 会清空 `dist/` 和 `build/`。**
+
+```sh
+npm run build
+npm run pack:win:setup:x64
+npm run pack:win:portable:x64
+```
+
+产物写入 `build/`。自动化打包和安装验证步骤见 [Windows x64 工作流](./.github/workflows/windows-x64.yml)。在 macOS 和 Linux 上可分别运行 `npm run pack:mac` 和 `npm run pack:linux`。
+
+</details>
+
+## 反馈问题
+
+先在 [Issues](https://github.com/starkyYourEyes/lx-music-desktop/issues) 搜索相同问题。提交时请写明系统、应用版本、复现步骤、预期和实际结果。附上截图或日志前，请遮住账号、Cookie、连接码和私人路径。
 
 ## 许可证与来源
 
-代码继续按 [Apache License 2.0](./LICENSE) 发布，应用内补充协议与第三方许可证保留在 [`licenses/`](./licenses/) 目录。
+本项目基于 [lyswhut/lx-music-desktop](https://github.com/lyswhut/lx-music-desktop) v2.12.1，感谢原作者及贡献者。后续修改和发布由 starkyYourEyes 负责。上游版本及音频功能的来源见 [UPSTREAM.md](./UPSTREAM.md)。
 
-本项目基于 [lyswhut/lx-music-desktop](https://github.com/lyswhut/lx-music-desktop) v2.12.1，感谢原作者及贡献者。基线之后的修改和发布由当前维护者负责，详细说明见 [UPSTREAM.md](./UPSTREAM.md)。
+代码按 [Apache License 2.0](./LICENSE) 发布，补充协议与第三方许可证见 [licenses/](./licenses/)。
 
-GD 音乐台播放接口由 [GD音乐台（music.gdstudio.xyz）](https://music.gdstudio.xyz/) 提供，参数和音质处理参考 [Morpheus799/gdstudio-repo](https://github.com/Morpheus799/gdstudio-repo)。公开接口当前限制为每 5 分钟 50 次请求，客户端达到限制会停止请求并提示稍后重试；GD 返回的音频地址不写入网易云/QQ 的账号缓存。支持范围以[官方 API 文档](https://music-api.gdstudio.xyz/api.php)为准；酷我在本次验证中返回不支持，需签名服务的平台暂未接入。使用接口须遵守其学习参考、署名及非商业使用等声明。
+[GD 音乐台](https://music.gdstudio.xyz/) 提供播放接口，客户端每 5 分钟最多请求 50 次。参数和音质处理参考 [Morpheus799/gdstudio-repo](https://github.com/Morpheus799/gdstudio-repo)。使用时请遵守[接口说明](https://music-api.gdstudio.xyz/api.php)中的学习参考、署名和非商业使用要求。

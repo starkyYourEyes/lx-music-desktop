@@ -40,7 +40,7 @@ declare namespace LX {
 
     interface CacheOpenResult {
       status: 'ready' | 'created' | 'recreated' | 'unavailable'
-      schemaVersion: 3 | null
+      schemaVersion: 4 | null
       diagnostic: CacheDiagnosticCode | null
     }
 

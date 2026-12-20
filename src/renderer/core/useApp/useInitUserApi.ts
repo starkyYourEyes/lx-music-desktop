@@ -5,7 +5,7 @@ import { openUrl } from '@common/utils/electron'
 import { qualityList, userApi } from '@renderer/store'
 import { appSetting, updateSetting } from '@renderer/store/setting'
 import { dialog } from '@renderer/plugins/Dialog'
-import { setUserApi } from '@renderer/core/apiSource'
+import { setUserApi, suspendUserApi } from '@renderer/core/apiSource'
 import apiSourceInfo from '@renderer/utils/musicSdk/api-source-info'
 import { reconcilePlaybackSourceRegistry } from '@common/utils/playbackSourceSetting'
 import {
@@ -24,7 +24,7 @@ const buildPrimaryCompatibilityApis = () => {
   for (const source of compatibilitySources) {
     apis[source] = {
       getMusicUrl(info: LX.Music.MusicInfo, quality: LX.Quality | null) {
-        return requestPrimarySourceAction<{ type: LX.Quality | null, url: string }>({
+        return requestPrimarySourceAction<LX.UserApi.MusicUrlResponseData>({
           source, action: 'musicUrl', info, quality,
         })
       },
@@ -92,6 +92,7 @@ export default () => {
   )
 
   const rUserApiStatus = onUserApiStatus(({ params: runtime }) => {
+    if (appSetting['common.sourceFramework'] == 'mf') return
     userApi.runtimeStates[runtime.apiId] = runtime
     if (runtime.status && runtime.apiInfo?.sources) {
       userApi.capabilities[runtime.apiId] = { sources: runtime.apiInfo.sources }
@@ -144,14 +145,22 @@ export default () => {
     rUserApiShowUpdateAlert()
   })
 
-  return async() => {
+  const init = async() => {
+    if (appSetting['common.sourceFramework'] == 'mf') return
     void setUserApi(appSetting['common.apiSource'])
     void getUserApiList().then(list => {
       userApi.list = list
       userApi.listLoaded = true
-      void setUserApi(appSetting['common.apiSource'])
+      if (appSetting['common.sourceFramework'] != 'mf') void setUserApi(appSetting['common.apiSource'])
     }).catch(err => {
       console.log(err)
     })
   }
+  watch(() => appSetting['common.sourceFramework'], (mode, previous) => {
+    if (mode == 'mf') {
+      for (const id of Object.keys(userApi.runtimeStates)) primarySourceCapabilityController.invalidate(id)
+      suspendUserApi()
+    } else if (previous == 'mf') void init()
+  })
+  return init
 }

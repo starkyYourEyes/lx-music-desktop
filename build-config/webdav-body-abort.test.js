@@ -304,3 +304,34 @@ test('a player that stops a WebDAV stream part way does not raise an uncaught ab
 
   assert.deepEqual(uncaught, [], describeErrors(uncaught))
 })
+
+test('WebDAV reuses playback bytes and ignores nonzero ranges for quality detection', async t => {
+  const head = Buffer.alloc(128)
+  head.write('fLaC')
+  head[7] = 34
+  head.writeUInt16BE(4096, 8)
+  head.writeUInt16BE(4096, 10)
+  head.writeUInt32BE(44100 * 4096 + 512 + 15 * 16, 18)
+  const server = await startServer({ 'song.mp3': { head, size: head.length, type: 'audio/mpeg' } })
+  t.after(server.close)
+  let requests = 0
+  const webdav = loadWebDAV(server.rootUrl, async(...args) => {
+    requests++
+    return undici.request(...args)
+  })
+  const url = await webdav.getWebDAVMusicUrl({
+    id: 'webdav_song',
+    source: 'webdav',
+    meta: { url: server.rootUrl, path: 'song.mp3', ext: 'mp3' },
+  })
+  const token = url.split('/').pop()
+  const get = async range => {
+    const res = await undici.request(url, { headers: { Range: range } })
+    await res.body.dump()
+  }
+  await get('bytes=64-127')
+  assert.equal(webdav.getWebDAVStreamHeader?.(token) ?? null, null)
+  await get('bytes=0-63')
+  assert.deepEqual(webdav.getWebDAVStreamHeader?.(token), { codec: 'FLAC', sampleRate: 44100, bitDepth: 16, channels: 2 })
+  assert.equal(requests, 2)
+})

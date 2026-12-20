@@ -33,7 +33,7 @@ export default () => {
     await logout()
   })
 
-  mainHandle<undefined, LX.Music.MusicInfoOnline[]>(WIN_MAIN_RENDERER_EVENT_NAME.netease_get_recommend_songs, async({ event }) => {
+  mainHandle<undefined, LX.Netease.PlaylistDetailInfo['list']>(WIN_MAIN_RENDERER_EVENT_NAME.netease_get_recommend_songs, async({ event }) => {
     assertRecommendationRequest('neteaseRecommend', event)
     return getRecommendSongs()
   })

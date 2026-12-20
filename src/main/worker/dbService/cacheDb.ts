@@ -8,8 +8,9 @@ import {
   CACHE_SCHEMA_VERSION,
   migrateCacheSchemaV1ToV2,
   migrateCacheSchemaV2ToV3,
+  migrateCacheSchemaV3ToV4,
 } from './cacheMigrate'
-import { inspectCacheSchema, verifyCacheSchema, verifyCacheSchemaV1, verifyCacheSchemaV2 } from './cacheSchemaContract'
+import { inspectCacheSchema, verifyCacheSchema, verifyCacheSchemaV1, verifyCacheSchemaV2, verifyCacheSchemaV3 } from './cacheSchemaContract'
 import { getDatabaseInitialization } from './db'
 import { applyConnectionMemoryLimits } from './memoryPragmas'
 import { pruneCorruptArtifacts } from './artifactRetention'
@@ -63,7 +64,7 @@ export type CacheExecutionResult<T> =
 
 export interface CacheOpenResult {
   status: 'ready' | 'created' | 'recreated' | 'unavailable'
-  schemaVersion: 3 | null
+  schemaVersion: typeof CACHE_SCHEMA_VERSION | null
   diagnostic: CacheDiagnosticCode | null
 }
 
@@ -871,10 +872,10 @@ export const createCacheDatabaseService = (
   const verifyExistingCandidateInMemory = (
     snapshots: Map<CacheArtifactName, CacheArtifactSnapshot>,
     prepared: Extract<ReturnType<typeof prepareSqliteTarget>, { ok: true }>,
-  ): 1 | 2 | 3 => {
+  ): 1 | 2 | 3 | 4 => {
     let verificationDb: Database.Database | null = null
     let verificationError: Error | null = null
-    let recognizedVersion: 1 | 2 | 3 | null = null
+    let recognizedVersion: 1 | 2 | 3 | 4 | null = null
     try {
       const image = materializeExistingDatabase(snapshots, prepared, fileSystem)
       verificationDb = new Database(image, {
@@ -924,7 +925,7 @@ export const createCacheDatabaseService = (
     }
     let db: Database.Database | null = null
     let snapshots: Map<CacheArtifactName, CacheArtifactSnapshot> | null = null
-    let recognizedVersion: 1 | 2 | 3 | null = null
+    let recognizedVersion: 1 | 2 | 3 | 4 | null = null
     let guardDescriptor: number | null = prepared.guardDescriptor
     try {
       if (!validateCacheRoot(root, fileSystem) || prepared.realRoot != root.realPath) {
@@ -966,7 +967,7 @@ export const createCacheDatabaseService = (
           ? verifyCacheSchemaV1(db)
           : recognizedVersion == 2
             ? verifyCacheSchemaV2(db)
-            : verifyCacheSchema(db)
+            : recognizedVersion == 3 ? verifyCacheSchemaV3(db) : verifyCacheSchema(db)
         if (!verification.ok) throw fixedError(verification.diagnostic)
       }
       db.pragma('foreign_keys = ON')
@@ -974,14 +975,13 @@ export const createCacheDatabaseService = (
       if (!prepared.existed && String(db.pragma('journal_mode = WAL', { simple: true })).toLowerCase() != 'wal') {
         throw fixedError('cache_open_failed')
       }
-      if (prepared.existed && recognizedVersion == 1) {
-        migrateCacheSchemaV1ToV2(db, now(), candidate => verifyCacheSchemaV2(candidate).ok)
-        migrateCacheSchemaV2ToV3(db, now(), candidate => verifyCacheSchema(candidate).ok)
-      } else if (prepared.existed && recognizedVersion == 2) {
-        migrateCacheSchemaV2ToV3(db, now(), candidate => verifyCacheSchema(candidate).ok)
+      if (recognizedVersion == null) bootstrapCacheSchema(db, now())
+      else {
+        if (recognizedVersion == 1) migrateCacheSchemaV1ToV2(db, now(), candidate => verifyCacheSchemaV2(candidate).ok)
+        if (recognizedVersion <= 2) migrateCacheSchemaV2ToV3(db, now(), candidate => verifyCacheSchemaV3(candidate).ok)
+        if (recognizedVersion <= 3) migrateCacheSchemaV3ToV4(db, now(), candidate => verifyCacheSchema(candidate).ok)
       }
-      if (!prepared.existed) bootstrapCacheSchema(db, now())
-      if (!prepared.existed || recognizedVersion == 1 || recognizedVersion == 2) {
+      if (recognizedVersion != CACHE_SCHEMA_VERSION) {
         const verification = verifyCacheSchema(db)
         if (!verification.ok) throw fixedError(verification.diagnostic)
       }

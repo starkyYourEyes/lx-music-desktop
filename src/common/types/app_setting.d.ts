@@ -30,6 +30,9 @@ declare global {
        */
       'common.langId': I18n['locale'] | null
 
+      'common.sourceFramework': 'lx' | 'mf' | 'dual'
+      'common.mfFakeIpHosts': string
+
       /**
        * api id
        */
@@ -114,6 +117,14 @@ declare global {
        * 优先播放的音质
        */
       'player.playQuality': LX.Quality
+      'player.strictQuality': boolean
+      'player.fadeEnabled': boolean
+      'player.fadeDuration': number
+      'player.crossfadeEnabled': boolean
+      'player.crossfadeDuration': number
+      'player.skipSilentTail': boolean
+      'player.clickLyricSeek': boolean
+      'player.playButtonSeek': boolean
 
       /**
        * 是否开启边听边存（音频缓存）
@@ -329,7 +340,9 @@ declare global {
       /**
        * 音效面板当前页
        */
-      'player.soundEffect.panelTab': 'eq' | 'space' | 'pitch'
+      'player.soundEffect.panelTab': 'eq' | 'advanced' | 'space' | 'pitch'
+      'player.soundEffect.advancedEQ': boolean
+      'player.soundEffect.advancedProfiles': string
 
       /**
        * 是否启用音频加载失败时自动切歌

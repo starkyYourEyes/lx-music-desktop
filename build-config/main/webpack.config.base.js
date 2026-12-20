@@ -22,6 +22,7 @@ module.exports = {
   },
   resolve: {
     alias: {
+      'cheerio/slim$': require.resolve('cheerio/slim'),
       '@main': path.join(__dirname, '../../src/main'),
       '@renderer': path.join(__dirname, '../../src/renderer'),
       '@lyric': path.join(__dirname, '../../src/renderer-lyric'),
@@ -31,6 +32,8 @@ module.exports = {
   },
   module: {
     rules: [
+      { resourceQuery: /mfSource/, type: 'asset/source' },
+      { resourceQuery: /mfSource/, test: /[/\\](?:cheerio|buffer)[/\\]/, use: path.join(__dirname, 'mf-source-loader.js') },
       {
         test: /\.node$/,
         use: 'node-loader',

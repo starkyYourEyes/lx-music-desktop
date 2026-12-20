@@ -184,6 +184,7 @@
 </template>
 
 <script>
+import { getMusicQualityBadge } from '@renderer/components/material/musicQualityBadge'
 import { clipboardWriteText } from '@common/utils/electron'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from '@common/utils/vueTools'
 import { canOpenPrimaryDownload, canStartPlayback } from '@renderer/store/utils'
@@ -207,7 +208,6 @@ import useMusicToggle from './useMusicToggle'
 import {
   buildCoverUrl,
   filterPlaylistTracks,
-  getMusicQualityBadge,
   parsePlatformPlaylistIdentity,
 } from './utils'
 import { appSetting, setTogglePlayMode } from '@renderer/store/setting'

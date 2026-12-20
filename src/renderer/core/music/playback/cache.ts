@@ -1,3 +1,4 @@
+import { getQualityOrder } from '@common/utils/quality'
 import {
   MUSIC_URL_FALLBACK_TTL_MS,
   MUSIC_URL_MAX_TTL_MS,
@@ -111,13 +112,7 @@ interface PlaybackUrlCacheDependencies {
   now?: () => number
 }
 
-const ORDERED_PLAYBACK_QUALITIES: LX.Quality[] = ['flac24bit', 'flac', '320k', '128k']
-
-export const getPlaybackQualityOrder = (requested: LX.Quality): LX.Quality[] => {
-  const index = ORDERED_PLAYBACK_QUALITIES.indexOf(requested)
-  if (index >= 0) return ORDERED_PLAYBACK_QUALITIES.slice(index)
-  return requested == '128k' ? ['128k'] : [requested, '128k']
-}
+export const getPlaybackQualityOrder = getQualityOrder
 
 const getKeyId = (key: AuthorizedMusicUrlKeyV1) => JSON.stringify([
   key.authorization.version,

@@ -119,7 +119,8 @@ const createPlayer = ({ contextSinkError = null, constructorSinkError = null, ma
     AudioWorkletNode: function() {
       const worklet = node('worklet')
       worklet.parameters = new Map([['pitchFactor', param(1)]])
-      worklet.port = { close() {} }
+      worklet.messages = []
+      worklet.port = { postMessage(data) { worklet.messages.push(data) }, close() { worklet.closed = true } }
       return worklet
     },
     setTimeout(callback) {
@@ -987,4 +988,39 @@ test('the output limiter uses the fixed ceiling settings', () => {
   assert.equal(limiter.ratio.value, 20)
   assert.equal(limiter.attack.value, 0.003)
   assert.equal(limiter.release.value, 0.1)
+})
+
+test('advanced EQ replaces the ordinary EQ input, shares one context and releases the processor', async() => {
+  const { player, nodes, contexts, resolveWorklet, workletLoads } = createPlayer()
+  player.setSoundEffectMode('effects')
+  assert.equal(workletLoads(), 0)
+  const loading = player.enableAdvancedEq(() => {})
+  const source = nodes.find(node => node.kind == 'source')
+  const original = [...source.outputs]
+  resolveWorklet()
+  const node = await loading
+  assert.equal(node.kind, 'worklet')
+  assert.equal(contexts.length, 1)
+  assert.ok(source.outputs.has(node))
+  assert.equal(source.outputs.size, original.length)
+  player.disableAdvancedEq()
+  assert.deepEqual([...source.outputs], original)
+  assert.equal(node.outputs.size, 0)
+  assert.equal(node.messages.at(-1), null)
+  assert.equal(node.closed, true)
+  const next = await player.enableAdvancedEq(() => {})
+  assert.equal(workletLoads(), 1)
+  player.setSoundEffectMode('original')
+  assert.equal(next.closed, true)
+  assert.ok(!source.outputs.has(next))
+})
+
+test('disabling effects while the advanced processor loads leaves no orphaned worklet', async() => {
+  const { player, nodes, resolveWorklet } = createPlayer()
+  player.setSoundEffectMode('effects')
+  const pending = player.enableAdvancedEq(() => {})
+  player.disableAdvancedEq()
+  resolveWorklet()
+  assert.equal(await pending, null)
+  assert.ok(!nodes.some(node => node.kind == 'worklet'))
 })

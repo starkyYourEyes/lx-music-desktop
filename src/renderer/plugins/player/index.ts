@@ -1,5 +1,6 @@
 import type { PlaybackResource } from '@renderer/core/music/playback/coordinator'
 import type { FeatureLoadMode } from '@common/performance/featurePolicy'
+import type { createTransitions } from './transitions'
 
 interface HTMLAudioElementChrome extends HTMLAudioElement {
   setSinkId: (id: string) => Promise<void>
@@ -23,10 +24,13 @@ export interface SetResourceOptions {
   shouldPlay?: boolean
   resource: PlaybackResource
   preloadedAudio?: HTMLAudioElement | null
+  crossfadeMs?: number
 }
 
 export interface PlayerResourceController {
   setResource: (url: string, options: SetResourceOptions) => PlayerResourceContext
+  fadeOut: () => { promise: Promise<void> } | null
+  setPlaybackIntent: (play: boolean) => boolean
   setStop: () => void
   getResourceContext: () => PlayerResourceContext | null
   replaceResourceContext: (expected: PlayerResourceContext, resource: PlaybackResource) => boolean
@@ -41,7 +45,9 @@ export interface PlayerResourceController {
 
 export type CreatePlayerResourceController = (deps: {
   audio: HTMLAudioElement
-  adoptAudio?: (next: HTMLAudioElement) => Promise<void>
+  transitions?: () => ReturnType<typeof createTransitions> | undefined
+  adoptAudio?: (next: HTMLAudioElement, crossfadeMs: number) => Promise<void>
+  cancelMix?: () => void
   canonicalizeUrl: (value: string) => string
 }) => PlayerResourceController
 
@@ -177,6 +183,7 @@ let featurePolicy: Record<AudioFeature, FeatureLoadMode> = {
 let outputDeviceId = 'default'
 const contextSinkId = (id: string) => id == 'default' ? '' : id
 let maxOutputChannels = false
+let tailDetectionEnabled = false
 let analyserUsers = 0
 let effectDisposalTimer: ReturnType<typeof setTimeout> | null = null
 // The latest setEqualizer input, applied whenever the effects graph is (re)built or reactivated.
@@ -187,9 +194,9 @@ const effectsActive = () => effectsAllowed() && soundEffectMode == 'effects'
 const notifyFeatureState = () => { for (const listener of featureListeners) listener() }
 
 export const getAudioFeatureState = () => {
-  const outputRemovable = audioContext != null && !maxOutputChannels &&
+  const outputRemovable = audioContext != null && !maxOutputChannels && !tailDetectionEnabled &&
     featurePolicy.soundEffects == 'off' && featurePolicy.audioVisualization == 'off'
-  const effectsRestartRequired = featurePolicy.soundEffects == 'off' && (outputRemovable || pitchWorkletLoaded)
+  const effectsRestartRequired = featurePolicy.soundEffects == 'off' && (outputRemovable || pitchWorkletLoaded || advancedModuleLoaded)
   return {
     effectsLoaded: equalizerChain != null,
     effectsActive: equalizerChain != null && effectsActive(),
@@ -252,6 +259,107 @@ export const acquireAnalyser = () => {
 }
 
 
+let transitions: ReturnType<typeof createTransitions> | undefined
+let attachTransitions: (() => void) | undefined
+const silentEndListeners = new Set<() => void>()
+
+// Only the current and the already-buffered element participate. The retiring
+// element keeps its existing output path until the handoff is complete.
+let mix: { finish: () => void, volume: (value: number) => void, outgoing: HTMLAudioElement } | undefined
+export const isCrossfading = () => mix != null
+export const cancelCrossfade = () => { mix?.finish() }
+export const getCrossfadeMs = (seconds: number) => {
+  if (!audio || mix != null || audio.paused || audio.ended || audio.seeking || audio.loop || audio.readyState < 3) return 0
+  if (transitions && (transitions.pausing() || transitions.changing())) return 0
+  if (!Number.isFinite(seconds) || seconds <= 0) return 0
+  const ms = (audio.duration - audio.currentTime) * 1000 / audio.playbackRate
+  return ms >= 150 && ms <= Math.min(10, seconds) * 1000 ? ms : 0
+}
+
+const releaseAudio = (element: HTMLAudioElement, source?: MediaElementAudioSourceNode) => {
+  source?.disconnect()
+  element.autoplay = false
+  element.pause()
+  element.removeAttribute('src')
+  element.load()
+}
+
+const startCrossfade = (
+  outgoing: HTMLAudioElement, incoming: HTMLAudioElement, source: MediaElementAudioSourceNode | undefined, duration: number,
+) => {
+  let volume = incoming.volume
+  let timer: ReturnType<typeof setTimeout>
+  let started = false
+  let fraction = 0
+  const startVolume = volume ? outgoing.volume / volume : 1
+  const render = () => {
+    const angle = fraction * Math.PI / 2
+    outgoing.volume = Math.min(1, volume * startVolume * Math.cos(angle))
+    incoming.volume = volume * Math.sin(angle)
+  }
+  const finish = () => {
+    if (mix?.outgoing !== outgoing) return
+    mix = undefined
+    clearTimeout(timer)
+    for (const el of [incoming, outgoing]) {
+      for (const event of ['ended', 'error', 'pause', 'emptied']) el.removeEventListener(event, finish)
+    }
+    incoming.removeEventListener('playing', begin)
+    releaseAudio(outgoing, source)
+    incoming.volume = volume
+  }
+  const begin = () => {
+    if (started || mix?.outgoing !== outgoing) return
+    started = true
+    clearTimeout(timer)
+    const start = performance.now()
+    const ms = Math.min(duration, (outgoing.duration - outgoing.currentTime) * 1000 / outgoing.playbackRate)
+    const tick = () => {
+      const elapsed = performance.now() - start
+      if (!(elapsed < ms)) {
+        finish()
+        return
+      }
+      fraction = elapsed / ms
+      render()
+      timer = setTimeout(tick, Math.min(16, Math.ceil(ms - elapsed)))
+    }
+    tick()
+  }
+  mix = { outgoing, finish, volume(value) { volume = value; render() } }
+  incoming.volume = 0
+  for (const el of [incoming, outgoing]) {
+    for (const event of ['ended', 'error', 'pause', 'emptied']) el.addEventListener(event, finish)
+  }
+  incoming.addEventListener('playing', begin)
+  // Bound ownership even when the output device or the new decoder stalls.
+  timer = setTimeout(finish, duration + 250)
+}
+
+export const configureTransitions = (create: typeof createTransitions, fadeMs: number, skipTail: boolean) => {
+  cancelCrossfade()
+  if (tailDetectionEnabled != skipTail) {
+    tailDetectionEnabled = skipTail
+    notifyFeatureState()
+  }
+  if (!fadeMs && !skipTail) {
+    transitions?.configure(0, false)
+    transitions?.dispose()
+    transitions = attachTransitions = undefined
+    return
+  }
+  attachTransitions = () => {
+    transitions ??= create(audio!, () => {
+      initAdvancedAudioFeatures()
+      return mediaSource
+    }, () => {
+      for (const listener of silentEndListeners) listener()
+    })
+    transitions.configure(fadeMs, skipTail)
+  }
+  attachTransitions()
+}
+
 export const createAudio = () => {
   if (audio) return
   audio = new window.Audio() as HTMLAudioElementChrome
@@ -261,8 +369,14 @@ export const createAudio = () => {
   audio.crossOrigin = 'anonymous'
   resourceControllerInstance = createPlayerResourceController({
     audio,
-    async adoptAudio(next) {
+    transitions: () => transitions,
+    cancelMix: cancelCrossfade,
+    async adoptAudio(next, crossfadeMs) {
       const previous = audio!
+      const previousSource = audioContext ? mediaSource : undefined
+      const level = previous.volume
+      transitions?.dispose()
+      transitions = undefined
       for (const [name, listeners] of audioListeners) {
         for (const listener of listeners) {
           previous.removeEventListener(name, listener)
@@ -277,12 +391,12 @@ export const createAudio = () => {
       next.loop = previous.loop
       next.preload = 'auto'
       audio = next as HTMLAudioElementChrome
-      previous.autoplay = false
-      previous.pause()
-      previous.removeAttribute('src')
-      previous.load()
+      attachTransitions?.()
+      if (crossfadeMs > 0 && !previous.paused && !previous.ended && next.readyState >= 3) {
+        previous.volume = level
+        startCrossfade(previous, next, previousSource, crossfadeMs)
+      } else releaseAudio(previous, previousSource)
       if (audioContext) {
-        mediaSource.disconnect()
         mediaSource = audioContext.createMediaElementSource(next)
         handleMediaListChange()
       } else if (outputDeviceId != 'default') {
@@ -495,10 +609,11 @@ const initEffectNodes = () => {
 }
 
 const handleMediaListChange = () => {
+  transitions?.releaseMeter()
   mediaSource.disconnect()
   mediaSource.connect(originalGainNode)
   if (analyser) mediaSource.connect(analyser)
-  if (equalizerChain && isConnected) mediaSource.connect(equalizerGainNode)
+  if (equalizerChain && isConnected) mediaSource.connect(advancedNode ?? equalizerGainNode)
 }
 
 // let isConnected = true
@@ -598,7 +713,68 @@ const applySoundEffectMode = () => {
   }
 }
 
+// The module stays registered on the shared context. Only an enabled EQ owns a processor.
+let advancedModule: Promise<void> | null = null
+let advancedModuleLoaded = false
+let advancedNode: AudioWorkletNode | null = null
+let advancedGeneration = 0
+
+export const disableAdvancedEq = () => {
+  advancedGeneration++
+  const node = advancedNode
+  if (!node) return
+  advancedNode = null
+  if (isConnected) {
+    mediaSource.disconnect(node)
+    mediaSource.connect(equalizerGainNode)
+  }
+  node.onprocessorerror = null
+  node.port.postMessage(null)
+  node.port.close()
+  node.disconnect()
+}
+
+export const enableAdvancedEq = async(onError: () => void, getInitialConfig?: () => object) => {
+  if (!effectsActive()) return null
+  if (advancedNode) return advancedNode
+  const generation = ++advancedGeneration
+  initEffectNodes()
+  advancedModule ??= audioContext.audioWorklet.addModule(new URL(
+    /* webpackChunkName: 'advanced_eq.audioWorklet' */
+    './advancedEq/processor.js',
+    import.meta.url,
+  )).then(() => {
+    advancedModuleLoaded = true
+    notifyFeatureState()
+  }).catch(error => {
+    advancedModule = null
+    throw error
+  })
+  await advancedModule
+  if (generation != advancedGeneration || !effectsActive() || !equalizerChain) return null
+
+  return connectAdvancedEq(onError, getInitialConfig?.())
+}
+
+const connectAdvancedEq = (onError: () => void, processorOptions?: object) => {
+  const node = new AudioWorkletNode(audioContext, 'blive-advanced-eq', { outputChannelCount: [2], processorOptions })
+  node.onprocessorerror = () => {
+    if (advancedNode != node) return
+    disableAdvancedEq()
+    onError()
+  }
+  // Select one EQ path. Pitch, space and the final limiter remain downstream of either one.
+  node.connect(equalizerOutputNode)
+  if (isConnected) {
+    mediaSource.disconnect(equalizerGainNode)
+    mediaSource.connect(node)
+  }
+  advancedNode = node
+  return node
+}
+
 const releaseEffects = () => {
+  disableAdvancedEq()
   pitchLoadGeneration++
   if (pitchShifterNodeLoadStatus == 'loading') pitchShifterNodeLoadStatus = 'none'
   if (!equalizerChain) return
@@ -1009,7 +1185,7 @@ export const startPanner = () => {
 let isConnected = true
 const connectNode = () => {
   if (isConnected) return
-  if (equalizerChain) mediaSource.connect(equalizerGainNode)
+  if (equalizerChain) mediaSource.connect(advancedNode ?? equalizerGainNode)
   isConnected = true
   if (pitchShifterNodeTempValue == 1 && pitchShifterNodeLoadStatus == 'connected') {
     disconnectPitchShifterNode()
@@ -1017,7 +1193,7 @@ const connectNode = () => {
 }
 const disconnectNode = () => {
   if (!isConnected) return
-  if (equalizerChain) mediaSource.disconnect(equalizerGainNode)
+  if (equalizerChain) mediaSource.disconnect(advancedNode ?? equalizerGainNode)
   isConnected = false
   if (pitchShifterNodeTempValue == 1 && pitchShifterNodeLoadStatus == 'connected') {
     disconnectPitchShifterNode()
@@ -1134,12 +1310,15 @@ export const createPlayerResourceController: CreatePlayerResourceController = de
   const installed = new Map<keyof typeof handlers, EventListener>()
   let removePendingSeek: (() => void) | null = null
   let pendingOutput: Promise<void> | null = null
+  let shouldPlay = false
 
   const clearAudio = () => {
+    deps.cancelMix?.()
     removePendingSeek?.()
     removePendingSeek = null
     resourceContext = null
     deps.audio.pause()
+    deps.transitions?.()?.stop()
     deps.audio.removeAttribute('src')
     deps.audio.load()
   }
@@ -1173,7 +1352,22 @@ export const createPlayerResourceController: CreatePlayerResourceController = de
   }
 
   return {
+    fadeOut() {
+      deps.cancelMix?.()
+      const fading = deps.transitions?.()?.fadeOut()
+      if (!fading) return null
+      // Ignore stale media callbacks immediately, while letting the old audio fade.
+      resourceContext = null
+      removePendingSeek?.()
+      removePendingSeek = null
+      return fading
+    },
+    setPlaybackIntent(play) {
+      shouldPlay = play
+      return pendingOutput != null
+    },
     setResource(url, options) {
+      deps.cancelMix?.()
       removePendingSeek?.()
       removePendingSeek = null
       const buffered = options.preloadedAudio
@@ -1184,11 +1378,12 @@ export const createPlayerResourceController: CreatePlayerResourceController = de
         buffered.removeAttribute('src')
         buffered.load()
       }
+      const crossfadeMs = adopting && options.shouldPlay !== false && !options.startTime ? options.crossfadeMs ?? 0 : 0
       let adopted: Promise<void> | undefined
       if (adopting) {
         for (const [name, listener] of installed) deps.audio.removeEventListener(name, listener)
         installed.clear()
-        adopted = deps.adoptAudio?.(buffered)
+        adopted = deps.adoptAudio?.(buffered, crossfadeMs)
         pendingOutput = adopted ?? null
         deps.audio = buffered
       }
@@ -1196,7 +1391,8 @@ export const createPlayerResourceController: CreatePlayerResourceController = de
       const context = { ...options.resource, resourceGeneration: ++nextResourceGeneration }
       resourceContext = context
       installResourceListeners(context.resourceGeneration)
-      const shouldPlay = options.shouldPlay != false
+      shouldPlay = options.shouldPlay != false
+      if (!crossfadeMs) deps.transitions?.()?.prepare(shouldPlay)
       deps.audio.autoplay = adopting || outputReady ? false : shouldPlay
       if (!shouldPlay) deps.audio.pause()
       if ((options.startTime ?? 0) > 0) {
@@ -1225,8 +1421,16 @@ export const createPlayerResourceController: CreatePlayerResourceController = de
           installed.get('loadeddata')?.(new Event('loadeddata'))
           if (deps.audio.readyState >= 3) installed.get('canplay')?.(new Event('canplay'))
         }
-        if (shouldPlay) void deps.audio.play().catch(() => {})
-        else deps.audio.pause()
+        if (resourceContext?.resourceGeneration != context.resourceGeneration) return
+        if (!shouldPlay) {
+          deps.audio.pause()
+          return
+        }
+        void deps.audio.play().catch(() => {
+          if (!crossfadeMs || !shouldPlay || resourceContext?.resourceGeneration != context.resourceGeneration) return
+          deps.cancelMix?.()
+          if (!deps.audio.error) installed.get('error')?.(new Event('error'))
+        })
       }
       if (adopting || outputReady) {
         void Promise.resolve(outputReady).then(() => {
@@ -1274,6 +1478,8 @@ const requireResourceController = (): PlayerResourceController => {
 
 export const playerResourceController: PlayerResourceController = {
   setResource: (...args) => requireResourceController().setResource(...args),
+  fadeOut: () => requireResourceController().fadeOut(),
+  setPlaybackIntent: play => requireResourceController().setPlaybackIntent(play),
   setStop: () => { requireResourceController().setStop() },
   getResourceContext: () => requireResourceController().getResourceContext(),
   replaceResourceContext: (...args) => requireResourceController().replaceResourceContext(...args),
@@ -1299,17 +1505,25 @@ export const clearResourceIf: PlayerResourceController['clearResourceIf'] = (...
 )
 
 export const setPlay = () => {
-  void audio?.play()
+  if (resourceControllerInstance?.setPlaybackIntent(true)) return
+  if (transitions) transitions.play()
+  else void audio?.play()
 }
 
 export const setPause = () => {
-  audio?.pause()
+  cancelCrossfade()
+  resourceControllerInstance?.setPlaybackIntent(false)
+  if (audio) audio.autoplay = false
+  if (transitions) transitions.pause()
+  else audio?.pause()
 }
 
-export const isEmpty = (): boolean => !audio?.src
+export const pausing = () => transitions?.pausing() ?? false
+export const isEmpty = (): boolean => !audio?.src || !!transitions?.changing()
 
 export const setLoopPlay = (isLoop: boolean) => {
   if (audio) audio.loop = isLoop
+  transitions?.resetTail()
 }
 
 export const getPlaybackRate = (): number => {
@@ -1318,6 +1532,7 @@ export const getPlaybackRate = (): number => {
 
 export const setPlaybackRate = (rate: number) => {
   if (!audio) return
+  if (mix) mix.outgoing.playbackRate = rate
   audio.defaultPlaybackRate = rate
   audio.playbackRate = rate
 }
@@ -1332,21 +1547,28 @@ export const getMute = (): boolean => {
 }
 
 export const setMute = (isMute: boolean) => {
+  if (mix) mix.outgoing.muted = isMute
   if (audio) audio.muted = isMute
+  transitions?.releaseMeter()
 }
 
 export const getCurrentTime = () => {
+  if (transitions) return transitions.position()
   // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   return audio?.currentTime || 0
 }
 
-export const setCurrentTime = (time: number) => {
-  if (audio) audio.currentTime = time
+export const setCurrentTime = (time: number, interactive = false) => {
+  cancelCrossfade()
+  if (transitions) transitions.seek(time, interactive)
+  else if (audio) audio.currentTime = time
 }
 
 export const setMediaDeviceId = async(mediaDeviceId: string): Promise<void> => {
+  cancelCrossfade()
   outputDeviceId = mediaDeviceId
   if (!audio) return
+  transitions?.releaseMeter()
   // Keep the element's sink in step too: it is what plays until a context captures the element.
   const pending = [audio.setSinkId(mediaDeviceId)]
   if (audioContext) pending.push(applyContextSink(mediaDeviceId))
@@ -1354,10 +1576,13 @@ export const setMediaDeviceId = async(mediaDeviceId: string): Promise<void> => {
 }
 
 export const setVolume = (volume: number) => {
-  if (audio) audio.volume = volume
+  if (transitions) transitions.volume(volume)
+  else if (audio) audio.volume = volume
+  mix?.volume(volume)
 }
 
 export const getDuration = () => {
+  if (transitions?.changing()) return 0
   // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
   return audio?.duration || 0
 }
@@ -1371,9 +1596,10 @@ type Noop = () => void
 export const onPlaying = (callback: Noop) => {
   if (!audio) throw new Error('audio not defined')
 
-  addAudioListener('playing', callback)
+  const playing = () => { if (!transitions?.changing()) callback() }
+  addAudioListener('playing', playing)
   return () => {
-    removeAudioListener('playing', callback)
+    removeAudioListener('playing', playing)
   }
 }
 
@@ -1389,9 +1615,12 @@ export const onPause = (callback: Noop) => {
 export const onEnded = (callback: Noop) => {
   if (!audio) throw new Error('audio not defined')
 
-  addAudioListener('ended', callback)
+  const ended = () => { if (!transitions?.suppressEnded()) callback() }
+  silentEndListeners.add(callback)
+  addAudioListener('ended', ended)
   return () => {
-    removeAudioListener('ended', callback)
+    silentEndListeners.delete(callback)
+    removeAudioListener('ended', ended)
   }
 }
 

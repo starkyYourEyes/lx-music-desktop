@@ -3,7 +3,7 @@ import { getPlaybackPrimarySource } from '@common/utils/playbackSourceSetting'
 type PlaybackSettingSnapshot = Pick<
 LX.AppSetting,
 'common.apiSource' | 'common.apiFallbackSources'
-> & Partial<Pick<LX.AppSetting, 'common.apiSourceByPlatform'>>
+> & Partial<Pick<LX.AppSetting, 'common.apiSourceByPlatform' | 'common.sourceFramework'>>
 
 export const canStartPlaybackWithRegistry = (
   source: LX.Source,
@@ -11,6 +11,8 @@ export const canStartPlaybackWithRegistry = (
   installedApiIds: ReadonlySet<string>,
 ): boolean => {
   if (source == 'local' || source == 'webdav') return true
+  if (source == 'mf') return setting['common.sourceFramework'] == 'mf' || setting['common.sourceFramework'] == 'dual'
+  if (setting['common.sourceFramework'] == 'mf') return false
   return [getPlaybackPrimarySource(setting, source), ...setting['common.apiFallbackSources']]
     .some(apiId => installedApiIds.has(apiId))
 }
@@ -32,7 +34,7 @@ export const canOpenPrimaryDownloadWithRegistry = (
   installedCustomIds: ReadonlySet<string>,
   knownCapabilities: Readonly<Record<string, LX.Playback.SourceCapabilities>>,
 ): boolean => {
-  if (source == 'local' || source == 'webdav') return false
+  if (source == 'local' || source == 'webdav' || source == 'mf') return false
   const builtin = builtinQualitys[primaryId]
   if (builtin) return (builtin[source] ?? []).length > 0
   if (!installedCustomIds.has(primaryId)) return false

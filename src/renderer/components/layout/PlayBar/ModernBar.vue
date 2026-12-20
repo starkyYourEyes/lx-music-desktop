@@ -18,13 +18,15 @@
           >
             {{ musicInfo.name || 'LX Music' }}
           </div>
-          <span v-if="currentPlaybackQuality" class="badge badge-theme-primary" :class="$style.quality">
-            {{ currentPlaybackQuality }}
-          </span>
           <control-btns :class="$style.favoriteControls" show-favorite :show-add-to="false" :show-lyric="false" :show-volume="false" :show-play-mode="false" compact />
         </div>
-        <div :class="$style.singer" :title="playbackNotice || status || musicInfo.singer" aria-live="polite" :aria-label="playbackNotice || status || (musicInfo.singer + $t('copy_tip'))" @click="!playbackNotice && !status && handleCopy(musicInfo.singer)">
-          {{ playbackNotice || status || musicInfo.singer }}
+        <div :class="$style.singerRow">
+          <span v-if="currentPlaybackQuality" class="badge badge-theme-primary" :class="$style.quality" :title="currentPlaybackQuality == 'unverified' ? $t('quality__unverified') : currentPlaybackQuality.detail || currentPlaybackQuality">
+            {{ currentPlaybackQuality == 'unverified' ? '?' : currentPlaybackQuality.label || currentPlaybackQuality }}
+          </span>
+          <div :class="$style.singer" :title="playbackNotice || status || musicInfo.singer" aria-live="polite" :aria-label="playbackNotice || status || (musicInfo.singer + $t('copy_tip'))" @click="!playbackNotice && !status && handleCopy(musicInfo.singer)">
+            {{ playbackNotice || status || musicInfo.singer }}
+          </div>
         </div>
       </div>
     </div>
@@ -32,7 +34,7 @@
     <div :class="$style.centerSection">
       <control-btns :show-favorite="false" :show-add-to="false" :show-lyric="false" :show-volume="false" show-play-mode compact />
       <div :class="$style.playButtons">
-        <button type="button" :class="$style.playBtn" :aria-label="$t('player__prev')" @click="playPrev()">
+        <button type="button" :class="$style.playBtn" :aria-label="$t('player__prev')" @click="playPrev()" v-on="playButtonEvents.prev">
           <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" space="preserve">
             <use xlink:href="#icon-prevMusic" />
           </svg>
@@ -45,7 +47,7 @@
             <use xlink:href="#icon-play" />
           </svg>
         </button>
-        <button type="button" :class="$style.playBtn" :aria-label="$t('player__next')" @click="playNext()">
+        <button type="button" :class="$style.playBtn" :aria-label="$t('player__next')" @click="playNext()" v-on="playButtonEvents.next">
           <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" space="preserve">
             <use xlink:href="#icon-nextMusic" />
           </svg>
@@ -112,6 +114,7 @@ import {
   setMusicInfo,
   setShowPlayerDetail,
 } from '@renderer/store/player/action'
+import { playButtonEvents } from '@renderer/core/player/playButtonEvents'
 import { togglePlay, playNext, playPrev } from '@renderer/core/player'
 import { LIST_IDS } from '@common/constants'
 import { party } from '@renderer/store/party'
@@ -224,6 +227,7 @@ export default {
       togglePlay,
       playNext,
       playPrev,
+      playButtonEvents,
       handleToMusicLocation,
       isShowPlayerDetail,
       isShowPlayQueue,
@@ -381,7 +385,7 @@ export default {
   opacity: .75;
 }
 
-// The heart matches the song title: as tall as its font, on the same line after the quality label.
+// The heart matches the song title: as tall as its font, on the same line right after the title.
 .favoriteControls {
   align-self: center;
   height: 20px;
@@ -398,9 +402,19 @@ export default {
   }
 }
 
-.singer {
-  max-width: 100%;
+// The quality label sits before the singer name, on the line under the title.
+.singerRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
   margin-top: 3px;
+}
+
+.singer {
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: 12px;
   color: var(--color-font-label);
   .mixin-ellipsis-1();

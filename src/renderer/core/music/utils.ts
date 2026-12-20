@@ -1,3 +1,4 @@
+import { PREMIUM_QUALITIES, matchesQuality, missingPremiumQualities, normalizeQuality } from '@common/utils/quality'
 import { qualityList, userApi } from '@renderer/store'
 import { getPlaybackPrimarySource } from '@common/utils/playbackSourceSetting'
 import { isLoggedIn as isNeteaseLoggedIn } from '@renderer/store/netease'
@@ -313,7 +314,7 @@ export const getOnlineOtherSourcePicByLocal = async(musicInfo: LX.Music.MusicInf
   return reserved.result
 }
 
-export const TRY_QUALITYS_LIST = ['flac24bit', 'flac', '320k'] as const
+export const TRY_QUALITYS_LIST = [...PREMIUM_QUALITIES, 'flac', '320k'] as const
 const getPlatformQualitys = (source: LX.OnlineSource): LX.Quality[] => {
   const apiId = getPlaybackPrimarySource(appSetting, source)
   const builtin = (supportQuality as Record<string, LX.QualityList>)[apiId]
@@ -326,6 +327,7 @@ const getPlatformQualitys = (source: LX.OnlineSource): LX.Quality[] => {
   return appSetting['common.apiSourceByPlatform']?.[source] ? [] : qualityList.value[source] ?? []
 }
 export const getPlayQuality = (highQuality: LX.Quality, musicInfo: LX.Music.MusicInfoOnline): LX.Quality => {
+  if (appSetting['player.strictQuality']) return highQuality
   return selectPlaybackQuality(
     highQuality,
     musicInfo,
@@ -333,21 +335,49 @@ export const getPlayQuality = (highQuality: LX.Quality, musicInfo: LX.Music.Musi
   ) ?? '128k'
 }
 
-export const getOnlineOtherSourceMusicUrl = async({ musicInfos, quality, onToggleSource, isRefresh, retryedSource = [] }: {
+interface OnlineUrlResult extends LX.Music.MusicUrlResult {
+  isFromCache: boolean
+  persistentCache: boolean
+  cacheKey: AuthorizedMusicUrlKeyV1 | null
+  expiresAtMs?: number
+}
+
+const requestOnlineUrl = async(
+  musicInfo: LX.Music.MusicInfoOnline,
+  requested: LX.Quality,
+  strict: boolean,
+  cacheKey: AuthorizedMusicUrlKeyV1 | null,
+): Promise<OnlineUrlResult> => {
+  const result: LX.Playback.MusicUrlResult = await musicSdk[musicInfo.source].getMusicUrl(
+    toOldMusicInfo(musicInfo), requested, strict,
+  ).promise
+  const { url, persistentCache = true, expiresAtMs } = result
+  const reportedQuality = normalizeQuality(result.type)
+  const quality = reportedQuality ?? normalizeQuality(result.resolvedQuality) ?? requested
+  if (!matchesQuality(requested, reportedQuality, strict) || !matchesQuality(requested, quality, strict)) {
+    throw new Error(window.i18n.t('download_status_error_quality'))
+  }
+  return {
+    musicInfo,
+    url,
+    quality,
+    ...(reportedQuality ? { reportedQuality } : {}),
+    isFromCache: false,
+    persistentCache,
+    cacheKey: persistentCache && cacheKey != null ? { ...cacheKey, quality } : null,
+    ...(expiresAtMs == null ? {} : { expiresAtMs }),
+  }
+}
+
+export const getOnlineOtherSourceMusicUrl = async({ musicInfos, quality, onToggleSource, isRefresh, retryedSource = [], strict = appSetting['player.strictQuality'] }: {
   musicInfos: LX.Music.MusicInfoOnline[]
   quality?: LX.Quality
   onToggleSource: (musicInfo?: LX.Music.MusicInfoOnline) => void
   isRefresh: boolean
   retryedSource?: LX.OnlineSource[]
-}): Promise<{
-  url: string
-  musicInfo: LX.Music.MusicInfoOnline
-  quality: LX.Quality
-  isFromCache: boolean
-  persistentCache: boolean
-  cacheKey: AuthorizedMusicUrlKeyV1 | null
-  expiresAtMs?: number
-}> => {
+  strict?: boolean
+}): Promise<OnlineUrlResult> => {
+  const requested = quality ?? appSetting['player.playQuality']
   let musicInfo: LX.Music.MusicInfoOnline | null = null
   let itemQuality: LX.Quality | null = null
   // eslint-disable-next-line no-cond-assign
@@ -355,11 +385,13 @@ export const getOnlineOtherSourceMusicUrl = async({ musicInfos, quality, onToggl
     if (retryedSource.includes(musicInfo.source)) continue
     retryedSource.push(musicInfo.source)
     if (!assertApiSupport(musicInfo.source)) continue
-    itemQuality = selectPlaybackQuality(
-      quality ?? appSetting['player.playQuality'],
-      musicInfo,
-      getPlatformQualitys(musicInfo.source),
-    )
+    const supported = getPlatformQualitys(musicInfo.source)
+    const missing = missingPremiumQualities(musicInfo, supported, requested, strict)
+    if (missing.length) {
+      const { refreshMusicQuality } = await import('@renderer/utils/musicSdk/qualityDetail')
+      await refreshMusicQuality(musicInfo, missing)
+    }
+    itemQuality = selectPlaybackQuality(requested, musicInfo, supported, strict)
     if (!itemQuality) continue
 
     console.log('try toggle to: ', musicInfo.source, musicInfo.name, musicInfo.singer, musicInfo.interval)
@@ -370,106 +402,59 @@ export const getOnlineOtherSourceMusicUrl = async({ musicInfos, quality, onToggl
 
   const cacheKey = await getMusicUrlCacheKey(musicInfo, itemQuality)
   const cachedEntry = cacheKey == null ? null : await getStoreMusicUrl(cacheKey)
-  const cachedUrl = cachedEntry?.url ?? ''
-  if (cachedUrl && !isRefresh) {
+  const reportedQuality = normalizeQuality(cachedEntry?.reportedQuality)
+  if (cachedEntry?.url && !isRefresh && matchesQuality(itemQuality, reportedQuality, strict)) {
     return {
-      url: cachedUrl,
+      url: cachedEntry.url,
       musicInfo,
-      quality: itemQuality,
+      quality: reportedQuality ?? itemQuality,
+      ...(reportedQuality ? { reportedQuality } : {}),
       isFromCache: true,
       persistentCache: true,
       cacheKey,
-      ...(cachedEntry?.expiresAtMs == null ? {} : { expiresAtMs: cachedEntry.expiresAtMs }),
+      expiresAtMs: cachedEntry.expiresAtMs,
     }
   }
 
-  let reqPromise
   try {
-    reqPromise = musicSdk[musicInfo.source].getMusicUrl(toOldMusicInfo(musicInfo), itemQuality).promise
+    return await requestOnlineUrl(musicInfo, itemQuality, strict, cacheKey)
   } catch (err: any) {
-    reqPromise = Promise.reject(err)
-  }
-  // retryedSource.includes(musicInfo.source)
-  // eslint-disable-next-line @typescript-eslint/promise-function-async
-  return reqPromise.then(({ url, type, persistentCache = true, expiresAtMs }: LX.Playback.MusicUrlResult) => {
-    const responseCacheKey = persistentCache && cacheKey != null ? { ...cacheKey, quality: type } : null
-    return {
-      musicInfo,
-      url,
-      quality: type,
-      isFromCache: false,
-      persistentCache,
-      cacheKey: responseCacheKey,
-      ...(expiresAtMs == null ? {} : { expiresAtMs }),
-    }
-    // eslint-disable-next-line @typescript-eslint/promise-function-async
-  }).catch((err: any) => {
     if (err.message == requestMsg.tooManyRequests) throw err
-    console.log(err)
-    return getOnlineOtherSourceMusicUrl({ musicInfos, quality, onToggleSource, isRefresh, retryedSource })
-  })
+    return getOnlineOtherSourceMusicUrl({ musicInfos, quality, onToggleSource, isRefresh, retryedSource, strict })
+  }
 }
 
 /**
  * 获取在线音乐URL
  */
-export const handleGetOnlineMusicUrl = async({ musicInfo, quality, onToggleSource, isRefresh, allowToggleSource, cacheKey }: {
+export const handleGetOnlineMusicUrl = async({ musicInfo, quality, onToggleSource, isRefresh, allowToggleSource, cacheKey, strict = appSetting['player.strictQuality'] }: {
   musicInfo: LX.Music.MusicInfoOnline
   quality?: LX.Quality
   isRefresh: boolean
   allowToggleSource: boolean
   onToggleSource: (musicInfo?: LX.Music.MusicInfoOnline) => void
   cacheKey: AuthorizedMusicUrlKeyV1 | null
-}): Promise<{
-  url: string
-  musicInfo: LX.Music.MusicInfoOnline
-  quality: LX.Quality
-  isFromCache: boolean
-  persistentCache: boolean
-  cacheKey: AuthorizedMusicUrlKeyV1 | null
-  expiresAtMs?: number
-}> => {
-  // console.log(musicInfo.source)
-  const candidateProvider = createOnlineCandidateProvider(musicInfo, findPlaybackCandidates)
+  strict?: boolean
+}): Promise<OnlineUrlResult> => {
   const targetQuality = quality ?? getPlayQuality(appSetting['player.playQuality'], musicInfo)
-  let reqPromise
   try {
-    reqPromise = musicSdk[musicInfo.source].getMusicUrl(toOldMusicInfo(musicInfo), targetQuality).promise
+    return await requestOnlineUrl(musicInfo, targetQuality, strict, cacheKey)
   } catch (err: any) {
-    reqPromise = Promise.reject(err)
-  }
-  return reqPromise.then(({ url, type, persistentCache = true, expiresAtMs }: LX.Playback.MusicUrlResult) => {
-    const responseCacheKey = persistentCache && cacheKey != null ? { ...cacheKey, quality: type } : null
-    return {
-      musicInfo,
-      url,
-      quality: type,
-      isFromCache: false,
-      persistentCache,
-      cacheKey: responseCacheKey,
-      ...(expiresAtMs == null ? {} : { expiresAtMs }),
-    }
-  }).catch(async(err: any) => {
-    console.log(err)
     if (!allowToggleSource || err.message == requestMsg.tooManyRequests) throw err
     onToggleSource()
-    // eslint-disable-next-line @typescript-eslint/promise-function-async
-    return candidateProvider.getMatched().then(otherSource => {
-      console.log('find otherSource', otherSource)
-      if (otherSource.length) {
-        return getOnlineOtherSourceMusicUrl({
-          musicInfos: [...otherSource],
-          onToggleSource,
-          quality,
-          isRefresh,
-          retryedSource: [musicInfo.source],
-        })
-      }
-      throw err
+    const candidateProvider = createOnlineCandidateProvider(musicInfo, findPlaybackCandidates)
+    const matched = await candidateProvider.getMatched()
+    if (!matched.length) throw err
+    return getOnlineOtherSourceMusicUrl({
+      musicInfos: [...matched],
+      onToggleSource,
+      quality,
+      strict,
+      isRefresh,
+      retryedSource: [musicInfo.source],
     })
-  })
+  }
 }
-
 
 export const getOnlineOtherSourcePicUrl = async({ musicInfos, onToggleSource, isRefresh, retryedSource = [] }: {
   musicInfos: LX.Music.MusicInfoOnline[]

@@ -21,12 +21,16 @@ before(async() => {
     ['src/common/soundEffect/types.ts', 'types.js'],
   ]) {
     const source = await fs.readFile(path.join(root, file), 'utf8')
-    // The worklet is not used here; CommonJS cannot parse its import.meta URL.
-    const { outputText } = ts.transpileModule(source.replaceAll('import.meta.url', "'file:///unused-worklet.js'"), {
+    // Resolve the real worklet relative to the isolated Electron page.
+    const { outputText } = ts.transpileModule(source.replaceAll('import.meta.url', 'window.location.href'), {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
     })
     await fs.writeFile(path.join(outputPath, name), outputText)
   }
+  await fs.mkdir(path.join(outputPath, 'advancedEq'))
+  const worklet = 'advancedEq/processor.js'
+  await fs.copyFile(path.join(root, 'src/renderer/plugins/player', worklet), path.join(outputPath, worklet))
+  await fs.writeFile(path.join(outputPath, 'index.html'), '<!doctype html>')
   const env = { ...process.env }
   delete env.ELECTRON_RUN_AS_NODE
   await promisify(execFile)(require('electron'), [
@@ -51,6 +55,8 @@ for (const [scenario, description] of [
   ['reenabled', 'replacing and re-enabling convolution does not duplicate the dry path'],
   ['eq', 'EQ without convolution is not subject to hidden compression'],
   ['original', 'original mode bypasses saved EQ and convolution even before graph initialization'],
+  ['advanced', 'the real advanced worklet replaces the standard curve and keeps the output limiter'],
+  ['advanced-off', 'disabling the advanced worklet restores the ordinary EQ'],
   ['restore-effects', 'returning to effects restores the saved equalizer'],
   ['boost', 'boosted equalizer includes automatic input headroom'],
   ['eq-reset', 'resetting boosted EQ restores unity gain'],

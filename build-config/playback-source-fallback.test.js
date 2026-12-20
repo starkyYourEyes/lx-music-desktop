@@ -394,7 +394,7 @@ test('custom source requests preserve the legacy music-info contract', async() =
   })
 })
 
-for (const reportedQuality of ['128k', '192k', '320k', 'flac', 'flac24bit', 'ape', 'wav']) {
+for (const reportedQuality of ['128k', '192k', '320k', 'flac', 'flac24bit', 'ape', 'wav', 'master', 'atmos', 'atmos_plus']) {
   test(`custom source preserves reported quality ${reportedQuality}`, async() => {
     const adapter = createAdapterHarness({
       request: async() => ({
@@ -427,11 +427,14 @@ test('missing and invalid custom quality use only the requested resolved quality
   }
 })
 
-test('downloaded resource carries trusted download metadata quality', async() => {
+test('downloaded resource only publishes quality explicitly reported by the source', async() => {
   const harness = createMusicFacadeHarness()
   const result = await harness.createPlaybackRequest({ musicInfo: downloadItem, reason: 'initial' })
   assert.equal(result.kind, 'direct')
-  assert.equal(result.resource.reportedQuality, downloadItem.metadata.quality)
+  assert.equal(result.resource.reportedQuality, undefined)
+  assert.equal(result.resource.quality, downloadItem.metadata.quality)
+  const confirmed = { ...downloadItem, metadata: { ...downloadItem.metadata, reportedQuality: '320k' } }
+  assert.equal((await harness.createPlaybackRequest({ musicInfo: confirmed, reason: 'initial' })).resource.reportedQuality, '320k')
 })
 
 test('direct local and WebDAV resources omit reported quality', async() => {
@@ -521,7 +524,7 @@ test('built-in source validates reported type instead of casting it', async() =>
   }), { url: 'https://audio/valid', resolvedQuality: 'ape', reportedQuality: 'ape' })
 
   const invalid = createAdapterHarness({
-    builtinRequest: async() => ({ type: 'hires', url: 'https://audio/invalid' }),
+    builtinRequest: async() => ({ type: 'unknown', url: 'https://audio/invalid' }),
   })
   assert.deepEqual(await invalid.getMusicUrl({
     apiId: 'builtin', requestId: 'r2', musicInfo: onlineMusic,
@@ -531,6 +534,7 @@ test('built-in source validates reported type instead of casting it', async() =>
 
 test('source candidate carries reported quality independently from resolved quality', async() => {
   const harness = createSessionHarness({
+    requestedQuality: '320k',
     request: async() => ({
       url: 'https://audio/source', resolvedQuality: '320k', reportedQuality: '192k',
     }),
@@ -542,6 +546,7 @@ test('source candidate carries reported quality independently from resolved qual
 
 test('source candidate omits unreported quality while retaining its resolved key quality', async() => {
   const harness = createSessionHarness({
+    requestedQuality: '320k',
     request: async() => ({ url: 'https://audio/source', resolvedQuality: '320k' }),
   })
   const candidate = await harness.nextCandidate()
@@ -1069,6 +1074,7 @@ test('playback cache preserves reported metadata with exact quality lookup only'
 
 test('accepted source candidate commits its optional reported quality and expiry', async() => {
   const harness = createSessionHarness({
+    requestedQuality: '320k',
     request: async() => ({
       url: 'https://source/value', resolvedQuality: '320k', reportedQuality: '192k', expiresAtMs: 500_000,
     }),
@@ -1090,6 +1096,7 @@ test('accepted source candidate commits its optional reported quality and expiry
 test('accepted cache candidate does not rewrite disk or extend expiresAtMs', async() => {
   const clock = createFakeClock(10_000)
   const harness = createSessionHarness({
+    requestedQuality: '320k',
     clock,
     cachedValue: { url: 'https://cache/valid', reportedQuality: '320k', expiresAtMs: 50_000 },
   })
@@ -1422,7 +1429,7 @@ test('exact-quality completed audio cache hit returns direct local file with zer
     requestedQuality: 'flac',
     lookupAudioCacheComplete: async input => {
       lookups.push(input)
-      if (input.quality == 'flac') return { filePath: '/cache/audio-cache/abc.flac', quality: 'flac', ext: 'flac' }
+      if (input.quality == 'flac') return { filePath: '/cache/audio-cache/abc.flac', quality: 'flac', qualityConfirmed: true, ext: 'flac' }
       return null
     },
   })
@@ -1540,7 +1547,7 @@ test('exhausted online sources fall back to best local completed audio cache wit
     sourceIds: ['a', 'b'],
     requestedQuality: 'flac',
     request: async({ apiId }) => { throw playbackError('source', 'request', apiId) },
-    findOfflineFallback: async() => ({ url: 'encoded:/cache/audio-cache/best320.mp3', quality: '320k' }),
+    findOfflineFallback: async() => ({ url: 'encoded:/cache/audio-cache/best320.mp3', quality: '320k', qualityConfirmed: true }),
   })
 
   const fallback = await session.nextCandidate()

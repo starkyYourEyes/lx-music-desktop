@@ -17,7 +17,8 @@ test('worker metadata operation returns the actual metadata completion promise',
   const write = deferred()
   const common = loadTs('src/renderer/worker/download/common.ts', {
     '@common/utils/musicMeta': { setMeta: () => write.promise },
-    './lrcTool': { buildLyrics: () => 'lyric' }, './utils': { saveLrc() {} },
+    './lrcTool': { buildLyrics: () => 'lyric' },
+    './utils': { saveLrc() {} },
   })
   let settled = false
   const done = Promise.resolve(common.writeMeta({ filePath: 'one.mp3' }, { lyric: '' })).then(() => { settled = true })
@@ -37,7 +38,8 @@ test('metadata dispatcher preserves mp3 and flac completion promises', async() =
 test('mp3 metadata waits for cover download, tag write, and temporary cover removal', async() => {
   const download = deferred(); const unlink = deferred(); const calls = []
   const write = loadJs('src/common/utils/musicMeta/mp3Meta.js', {
-    'node-id3': { write: () => { calls.push('tag'); return true } },
+    'node-id3': { create: () => Buffer.from('tag') },
+    './rewrite': { tempPath: () => 'cover.tmp', rewrite: async() => { calls.push('tag') } },
     fs: { promises: { unlink: () => { calls.push('unlink'); return unlink.promise } } },
     './downloader': () => download.promise,
   })
@@ -54,26 +56,39 @@ test('flac metadata waits for the output stream and final file replacement', asy
   const reader = new PassThrough()
   const writer = new Writable({ write(_chunk, _encoding, callback) { callback() } })
   class Processor extends PassThrough { writeMeta() {} }
-  const write = loadJs('src/common/utils/musicMeta/flacMeta.js', {
+  const rewrite = loadJs('src/common/utils/musicMeta/rewrite.js', {
     fs: {
-      promises: { unlink: async() => { calls.push('unlink') }, rename: () => { calls.push('rename'); return rename.promise } },
-      createReadStream: () => reader, createWriteStream: () => writer,
+      promises: {
+        open: async() => ({ createWriteStream: () => writer, close: async() => {} }),
+        unlink: async() => { calls.push('unlink') },
+        rename: () => { calls.push('rename'); return rename.promise },
+      },
     },
-    'image-size': () => ({}), './downloader': async() => false, './flac-metadata/index': Processor,
+  })
+  const write = loadJs('src/common/utils/musicMeta/flacMeta.js', {
+    './rewrite': rewrite,
+    fs: { createReadStream: () => reader },
+    'image-size': () => ({}),
+    './downloader': async() => false,
+    './flac-metadata/index': Processor,
   })
   let settled = false
   const done = Promise.resolve(write('one.flac', {})).then(() => { settled = true })
   await tick(); assert.equal(settled, false)
   reader.end(Buffer.from('audio')); await tick()
-  assert.deepEqual(calls, ['unlink', 'rename']); assert.equal(settled, false)
+  assert.deepEqual(calls, ['rename']); assert.equal(settled, false)
   rename.resolve(); await done
 })
 
 test('lyric saving resolves only when the file write completes and propagates failure', async() => {
   const write = deferred()
   const api = loadTs('src/renderer/worker/download/utils.ts', {
-    '@common/constants': {}, '@common/utils/common': {}, './lrcTool': { buildLyrics: () => 'lyric' },
-    '@common/utils/tools': {}, fs: { promises: { writeFile: () => write.promise }, writeFile() {} },
+    '@common/utils/quality': loadTs('src/common/utils/quality.ts'),
+    '@common/constants': {},
+    '@common/utils/common': {},
+    './lrcTool': { buildLyrics: () => 'lyric' },
+    '@common/utils/tools': {},
+    fs: { promises: { writeFile: () => write.promise }, writeFile() {} },
     'iconv-lite': { encode: () => Buffer.from('lyric') },
   })
   let settled = false
@@ -97,10 +112,16 @@ const coverHarness = (options = {}) => {
     return req
   }
   const api = loadJs('src/common/utils/musicMeta/downloader.js', {
-    http: { request: request('http') }, https: { request: request('https') },
-    tunnel: {}, fs: {
+    http: { request: request('http') },
+    https: { request: request('https') },
+    tunnel: {},
+    fs: {
       promises: { unlink: options.unlink ?? (async() => {}) },
-      createWriteStream: () => new Writable({ write(_chunk, _encoding, callback) { callback() }, final: options.final ?? (callback => callback()) }),
+      createWriteStream: () => {
+        const stream = new Writable({ write(_chunk, _encoding, callback) { callback() }, final: options.final ?? (callback => callback()) })
+        queueMicrotask(() => stream.emit('open'))
+        return stream
+      },
     },
   })
   return { api, response, calls }
@@ -138,4 +159,49 @@ test('failed cover waits for partial-file cleanup before settling', async() => {
   assert.equal(settled, false)
   unlink.resolve()
   assert.equal(await done, false)
+})
+
+test('MP3 tagging streams past the previous ID3 header without reading the entire track', async t => {
+  const fixture = require('../storage/helpers/test-storage-root').createTestStorageRoot('mf-tags')
+  t.after(() => fixture.cleanup())
+  const target = path.join(fixture.path, 'sample.mp3')
+  const id3 = require('node-id3')
+  const audio = Buffer.alloc(512 * 1024, 0x73)
+  const previous = id3.create({ title: 'before', artist: 'a'.repeat(40000) })
+  fs.writeFileSync(target, Buffer.concat([previous, audio]))
+  const tag = require('../../src/common/utils/musicMeta/mp3Meta')
+  const read = fs.readFileSync
+  const spy = t.mock.method(fs, 'readFileSync', function(file, ...args) {
+    assert.notEqual(file, target, 'must not buffer the complete song')
+    return read.call(this, file, ...args)
+  })
+  await tag(target, { title: 'after', lyrics: 'line' })
+  spy.mock.restore()
+  const result = fs.readFileSync(target)
+  assert.equal(id3.read(result).title, 'after')
+  assert.equal(id3.read(result).unsynchronisedLyrics.text, 'line')
+  assert.deepEqual(result.subarray(-audio.length), audio)
+  assert.deepEqual(fs.readdirSync(fixture.path).filter(name => name != path.basename(fixture.ownershipMarkerPath)), ['sample.mp3'])
+  const size = result.length
+  await tag(target, { title: 'after', lyrics: 'line' })
+  assert.equal(fs.statSync(target).size, size)
+})
+
+test('oversized covers are discarded without waiting for an unlimited body', async() => {
+  const h = coverHarness()
+  const done = h.api('https://cover.test/huge.jpg', 'cover.jpg')
+  h.response.end(Buffer.alloc(4 * 1024 * 1024 + 1))
+  assert.equal(await done, false)
+})
+
+test('MP3 rewrite leaves the original file intact when a leading ID3 tag is truncated', async t => {
+  const fixture = require('../storage/helpers/test-storage-root').createTestStorageRoot('mf-tag-error')
+  t.after(() => fixture.cleanup())
+  const file = path.join(fixture.path, 'bad.mp3')
+  const original = Buffer.from('4944330300000000100001', 'hex')
+  fs.writeFileSync(file, original)
+  const files = fs.readdirSync(fixture.path)
+  await assert.rejects(require('../../src/common/utils/musicMeta/mp3Meta')(file, { title: 'Test' }), /Incomplete/)
+  assert.deepEqual(fs.readFileSync(file), original)
+  assert.deepEqual(fs.readdirSync(fixture.path), files)
 })

@@ -112,6 +112,15 @@ CREATE INDEX audio_cache_entries_lru
 ON audio_cache_entries(state COLLATE BINARY, last_accessed_at_ms, created_at_ms,
   provider COLLATE BINARY, source_track_id COLLATE BINARY, quality COLLATE BINARY);`
 
-export const CACHE_SCHEMA_SOURCE = `${CACHE_SCHEMA_V2_SOURCE}\n\n${AUDIO_CACHE_ENTRIES_TABLE_SQL}`
+export const CACHE_SCHEMA_V3_SOURCE = `${CACHE_SCHEMA_V2_SOURCE}\n\n${AUDIO_CACHE_ENTRIES_TABLE_SQL}`
 
+// V1–V3 DDL is immutable: installed databases carry its checksums.
+const legacyQualities = "'128k','192k','320k','flac','flac24bit','ape','wav'"
+export const CACHE_V4_QUALITIES = `${legacyQualities},'atmos','atmos_plus','master'`
+export const CACHE_SCHEMA_V4_SOURCE = CACHE_SCHEMA_V3_SOURCE
+  .replaceAll(legacyQualities, CACHE_V4_QUALITIES)
+  .replace('  PRIMARY KEY(provider, source_track_id, quality)', `  quality_confirmed INTEGER CHECK(quality_confirmed IN (0,1)),
+  PRIMARY KEY(provider, source_track_id, quality)`)
+
+export const CACHE_SCHEMA_SOURCE = CACHE_SCHEMA_V4_SOURCE
 export default CACHE_SCHEMA_SOURCE

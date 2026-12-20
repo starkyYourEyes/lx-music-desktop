@@ -1,3 +1,4 @@
+import { isPlatformList, syncListAction, syncListData } from '../../../common/utils/listSyncScope'
 import { LIST_IDS } from '@common/constants'
 
 // 构建列表信息对象，用于统一字段位置顺序
@@ -20,7 +21,8 @@ export const getLocalListData = async(): Promise<LX.Sync.List.ListData> => {
   }
 
   const userListInfos = await global.lx.worker.dbService.getAllUserList()
-  for await (const list of userListInfos) {
+  for (const list of userListInfos) {
+    if (isPlatformList(list.id)) continue
     lists.userList.push(await global.lx.worker.dbService.getListMusics(list.id)
       .then(musics => buildUserListInfoFull({ ...list, list: musics })))
   }
@@ -29,18 +31,22 @@ export const getLocalListData = async(): Promise<LX.Sync.List.ListData> => {
 }
 
 export const setLocalListData = async(listData: LX.Sync.List.ListData) => {
-  await global.lx.event_list.list_data_overwrite(listData, true)
+  await global.lx.event_list.list_data_overwrite(syncListData(listData), true)
 }
 
 
-export const registerListActionEvent = (sendListAction: (action: LX.Sync.List.ActionList) => (void | Promise<void>)) => {
+export const registerListActionEvent = (send: (action: LX.Sync.List.ActionList) => (void | Promise<void>)) => {
+  const sendListAction = async(message: LX.Sync.List.ActionList) => {
+    const action = syncListAction(message)
+    if (action) await send(action)
+  }
   const list_data_overwrite = async(listData: MakeOptional<LX.List.ListDataFull, 'tempList'>, isRemote: boolean = false) => {
     if (isRemote) return
     await sendListAction({ action: 'list_data_overwrite', data: listData })
   }
-  const list_create = async(position: number, listInfos: LX.List.UserListInfo[], isRemote: boolean = false) => {
+  const list_create = async(position: number, listInfos: LX.List.UserListInfo[], isRemote: boolean = false, sharedPosition = position) => {
     if (isRemote) return
-    await sendListAction({ action: 'list_create', data: { position, listInfos } })
+    await sendListAction({ action: 'list_create', data: { position: sharedPosition, listInfos } })
   }
   const list_remove = async(ids: string[], isRemote: boolean = false) => {
     if (isRemote) return
@@ -50,9 +56,9 @@ export const registerListActionEvent = (sendListAction: (action: LX.Sync.List.Ac
     if (isRemote) return
     await sendListAction({ action: 'list_update', data: lists })
   }
-  const list_update_position = async(position: number, ids: string[], isRemote: boolean = false) => {
+  const list_update_position = async(position: number, ids: string[], isRemote: boolean = false, sharedPosition = position) => {
     if (isRemote) return
-    await sendListAction({ action: 'list_update_position', data: { position, ids } })
+    await sendListAction({ action: 'list_update_position', data: { position: sharedPosition, ids } })
   }
   const list_music_overwrite = async(listId: string, musicInfos: LX.Music.MusicInfo[], isRemote: boolean = false) => {
     if (isRemote || listId == LIST_IDS.TEMP) return
@@ -111,15 +117,29 @@ export const registerListActionEvent = (sendListAction: (action: LX.Sync.List.Ac
   }
 }
 
-export const handleRemoteListAction = async({ action, data }: LX.Sync.List.ActionList) => {
-  // console.log('handleRemoteListAction', action)
+// Wire positions count shared lists only. Moved rows are removed before insertion.
+const localPosition = async(position: number, moved: string[] = []) => {
+  if (position < 0) return position
+  const omit = new Set(moved)
+  const lists = (await global.lx.worker.dbService.getAllUserList()).filter(list => !omit.has(list.id))
+  let index = 0
+  for (const [offset, list] of lists.entries()) {
+    if (!isPlatformList(list.id) && index++ == position) return offset
+  }
+  return lists.length
+}
+
+export const handleRemoteListAction = async(message: LX.Sync.List.ActionList) => {
+  const shared = syncListAction(message)
+  if (!shared) return
+  const { action, data } = shared
 
   switch (action) {
     case 'list_data_overwrite':
       await global.lx.event_list.list_data_overwrite(data, true)
       break
     case 'list_create':
-      await global.lx.event_list.list_create(data.position, data.listInfos, true)
+      await global.lx.event_list.list_create(await localPosition(data.position), data.listInfos, true)
       break
     case 'list_remove':
       await global.lx.event_list.list_remove(data, true)
@@ -128,7 +148,7 @@ export const handleRemoteListAction = async({ action, data }: LX.Sync.List.Actio
       await global.lx.event_list.list_update(data, true)
       break
     case 'list_update_position':
-      await global.lx.event_list.list_update_position(data.position, data.ids, true)
+      await global.lx.event_list.list_update_position(await localPosition(data.position, data.ids), data.ids, true)
       break
     case 'list_music_add':
       await global.lx.event_list.list_music_add(data.id, data.musicInfos, data.addMusicLocationType, true)
@@ -154,4 +174,5 @@ export const handleRemoteListAction = async({ action, data }: LX.Sync.List.Actio
     default:
       throw new Error('unknown list sync action')
   }
+  return shared
 }

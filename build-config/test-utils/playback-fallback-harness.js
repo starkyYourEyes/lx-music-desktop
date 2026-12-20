@@ -1225,6 +1225,8 @@ const createResolveSessionHarness = (options, musicInfo, candidateProvider) => {
     musicInfo,
     sourceIds,
     requestedQuality: options.requestedQuality ?? '128k',
+    strictQuality: options.strictQuality,
+    refreshMusicQuality: options.refreshMusicQuality,
     cacheMode: options.cacheMode ?? (options.cachedValue || options.cachedUrl ? 'lookup' : 'bypass'),
     adapter,
     cache: observedCache,
@@ -1465,6 +1467,8 @@ const createMusicFacadeHarness = (options = {}) => {
     ),
   })
   const facade = playbackModule.createPlaybackMusicFacade({
+    framework: options.framework,
+    getMFMedia: options.getMFMedia,
     getDownloadFilePath: async(item, savePath) => {
       if (options.resolveDownloadFilePath) return options.resolveDownloadFilePath(item, savePath)
       return options.downloadedFileExists === false
@@ -1480,6 +1484,7 @@ const createMusicFacadeHarness = (options = {}) => {
     },
     getDownloadList: () => options.downloadList ?? [],
     getRequestedQuality: () => sessionSettings.requestedQuality,
+    isStrictQuality: () => options.strictQuality,
     isAudioCacheEnabled: () => options.audioCacheEnabled ?? true,
     ...(options.lookupAudioCacheComplete ? { lookupAudioCacheComplete: options.lookupAudioCacheComplete } : {}),
     ...(options.deleteAudioCacheEntry ? { deleteAudioCacheEntry: options.deleteAudioCacheEntry } : {}),
@@ -2084,6 +2089,7 @@ const loadPlayerIntegrationFactories = () => {
     playbackResolutionCoordinator: {},
   }
   const baseMocks = {
+    '@renderer/core/music/playback/inspectHeader': {},
     '@common/utils': { log: { debug: noop, error: noop } },
     '@common/utils/vueTools': { onBeforeUnmount: noop, watch: noop },
     '@common/utils/playbackSourceError': errorModule,

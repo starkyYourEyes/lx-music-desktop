@@ -76,7 +76,7 @@ export const createGdStudioApi = (request: Request = httpFetch as unknown as Req
   const requestedAt: number[] = []
 
   return {
-    getMusicUrl(songInfo: { songmid?: unknown }, quality: LX.Quality | null) {
+    getMusicUrl(songInfo: { songmid?: unknown }, quality: LX.Quality | null, strictQuality = false) {
       let currentRequest: HttpRequest | null = null
       let cancelled = false
       let settled = false
@@ -89,7 +89,7 @@ export const createGdStudioApi = (request: Request = httpFetch as unknown as Req
         const startIndex = quality == null ? -1 : QUALITY_ORDER.indexOf(quality)
         if (startIndex < 0) throw failure('unsupported', 'GD 音乐台不支持所选音质')
 
-        for (const type of QUALITY_ORDER.slice(startIndex)) {
+        for (const type of QUALITY_ORDER.slice(startIndex, strictQuality ? startIndex + 1 : undefined)) {
           if (cancelled) throw failure('cancelled', 'GD 音乐台请求已取消')
           const timestamp = now()
           while (requestedAt.length && requestedAt[0] <= timestamp - RATE_WINDOW) requestedAt.shift()
@@ -104,10 +104,10 @@ export const createGdStudioApi = (request: Request = httpFetch as unknown as Req
           const url = parseUrl(data.url)
           if (!url) continue
           const bitrate = Number(data.br)
-          const actualQuality = Number.isFinite(bitrate) && bitrate > 0
-            ? QUALITY_ORDER.find(item => bitrate >= BITRATES[item]!) ?? '128k'
-            : type
-          return { url, type: actualQuality, source: 'wy' as const, persistentCache: false }
+          // Only documented codes identify a tier. A raw bitrate cannot prove bit depth.
+          const actualQuality = QUALITY_ORDER.find(item => bitrate === BITRATES[item])
+          if (strictQuality && actualQuality !== quality) throw failure('unsupported', 'GD 音乐台未确认所选音质')
+          return { url, ...(actualQuality ? { type: actualQuality } : { resolvedQuality: type }), source: 'wy' as const, persistentCache: false }
         }
         throw failure('emptyUrl', 'GD 音乐台未找到这首歌的可播放地址')
       }

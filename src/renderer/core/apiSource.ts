@@ -61,6 +61,17 @@ const applyUserApi = async(apiId: string, invocation: number) => {
   if (isCurrent() && apiId != appSetting['common.apiSource']) setApiSource(apiId)
 }
 
+export const suspendUserApi = () => {
+  invocationSequence++
+  activeInvocation = null
+  apiSource.value = null
+  qualityList.value = {}
+  userApi.runtimeStates = {}
+  userApi.capabilities = {}
+  userApi.status = false
+  userApi.message = undefined
+}
+
 export const setUserApi = async(apiId: string): Promise<void> => {
   if (activeInvocation?.apiId == apiId && apiSource.value == apiId) return activeInvocation.promise
   const builtin = (supportQuality as Record<string, LX.QualityList>)[apiId]

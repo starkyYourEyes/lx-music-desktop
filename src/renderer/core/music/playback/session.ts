@@ -1,3 +1,4 @@
+import { matchesQuality, missingPremiumQualities } from '@common/utils/quality'
 import { createPlaybackSourceError, isPlaybackSourceError } from '@common/utils/playbackSourceError'
 import type { AuthorizedMusicUrlKeyV1 } from '@common/storage/cache'
 import type { PlaybackSourceAdapter } from './sourceAdapter'
@@ -27,6 +28,7 @@ export interface AudioStreamCacheSessionBridge {
     provider: LX.OnlineSource
     sourceTrackId: string
     quality: LX.Quality
+    qualityConfirmed?: boolean
     upstreamUrl: string
     musicInfo: LX.Music.MusicInfoOnline
   }) => Promise<{ token: string, proxyUrl: string } | null>
@@ -38,6 +40,8 @@ export interface CreatePlaybackResolveSessionOptions {
   musicInfo: LX.Music.MusicInfoOnline | LX.Music.MusicInfoLocal
   sourceIds: readonly string[]
   requestedQuality: LX.Quality
+  strictQuality?: boolean
+  refreshMusicQuality?: (song: LX.Music.MusicInfoOnline, wanted: readonly LX.Quality[]) => Promise<void>
   cacheMode: 'lookup' | 'bypass'
   adapter: PlaybackSourceAdapter
   cache: PlaybackUrlCache
@@ -47,7 +51,7 @@ export interface CreatePlaybackResolveSessionOptions {
   diagnostics: { record: (value: SourceAttemptDiagnostic) => void }
   reportPersistenceFailure: (value: PlaybackCachePersistenceFailure) => void
   audioStreamCache?: AudioStreamCacheSessionBridge
-  findOfflineFallback?: () => Promise<{ url: string, quality: LX.Quality } | null>
+  findOfflineFallback?: () => Promise<{ url: string, quality: LX.Quality, qualityConfirmed?: boolean } | null>
 }
 
 export type CreatePlaybackResolveSession = (
@@ -326,7 +330,8 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
       registered = await options.audioStreamCache.registerStream({
         provider: ownerMusicInfo.source,
         sourceTrackId: ownerMusicInfo.id,
-        quality: candidate.quality,
+        quality: candidate.reportedQuality ?? candidate.quality,
+        qualityConfirmed: candidate.reportedQuality != null,
         upstreamUrl: candidate.url,
         musicInfo: ownerMusicInfo,
       })
@@ -410,10 +415,10 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
         )
       const hit = await Promise.race([lookup, timeout, cancellation.promise])
       throwIfSessionCancelled(sessionController.signal)
-      if (!hit) return null
+      if (!hit || !matchesQuality(options.requestedQuality, hit.reportedQuality, options.strictQuality)) return null
       const candidate = makeCandidate({
         origin: 'cache',
-        quality: hit.quality,
+        quality: hit.reportedQuality ?? hit.quality,
         url: hit.url,
         ...(hit.reportedQuality == null ? {} : { reportedQuality: hit.reportedQuality }),
         expiresAtMs: hit.expiresAtMs,
@@ -433,7 +438,8 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
   const getSupportedPlatforms = (attempt: SourceAttempt) => {
     const supported = new Set<LX.OnlineSource>()
     for (const [platform, capability] of Object.entries(attempt.capabilities?.sources ?? {})) {
-      if (platform != 'local' && capability?.actions.includes('musicUrl')) {
+      if (platform != 'local' && capability?.actions.includes('musicUrl') &&
+        capability.qualitys.some(quality => matchesQuality(options.requestedQuality, quality, options.strictQuality))) {
         supported.add(platform as LX.OnlineSource)
       }
     }
@@ -450,6 +456,7 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
     }
     if (!attempt.matchedCandidates) {
       const supported = getSupportedPlatforms(attempt)
+      if (!supported.size) return null
       attempt.matchedCandidates = await awaitWithinAttempt(
         attempt,
         async() => provider.getMatched(supported),
@@ -554,6 +561,11 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
         if (!musicInfo) break
         const capability = attempt.capabilities.sources[musicInfo.source]
         if (!capability?.actions.includes('musicUrl')) continue
+        const refresh = options.refreshMusicQuality
+        const missing = missingPremiumQualities(musicInfo, capability.qualitys, options.requestedQuality, options.strictQuality)
+        if (refresh && missing.length) {
+          await awaitWithinAttempt(attempt, async() => refresh(musicInfo, missing), options.clock, sessionController.signal)
+        }
         // Matched search results must advertise a quality; the original song is always requested.
         const selectQuality = isOnlineProvider(provider) && musicInfo === provider.getOriginal()
           ? selectOriginalPlaybackQuality
@@ -562,6 +574,7 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
           options.requestedQuality,
           musicInfo,
           capability.qualitys,
+          options.strictQuality,
         )
         if (!quality) continue
         attempt.activeMusicInfo = musicInfo
@@ -583,6 +596,7 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
             async signal => options.adapter.getMusicUrl({
               apiId: attempt.apiId,
               requestId: `${id}:${attempt.sourceRank}:${attempt.candidateCursor}`,
+              strictQuality: options.strictQuality,
               musicInfo,
               quality,
               signal,
@@ -590,6 +604,8 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
             options.clock,
             sessionController.signal,
           )
+          if (!matchesQuality(quality, resolved.reportedQuality, options.strictQuality) ||
+            !matchesQuality(quality, resolved.resolvedQuality, options.strictQuality)) continue
           attempt.resolvedQuality = resolved.resolvedQuality
           const candidate = makeCandidate({
             origin: 'source',
@@ -601,7 +617,7 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
             ...(resolved.expiresAtMs == null ? {} : { expiresAtMs: resolved.expiresAtMs }),
             ...(authorizedKey == null
               ? {}
-              : { cacheKey: { ...authorizedKey, quality: resolved.resolvedQuality } satisfies AuthorizedMusicUrlKeyV1 }),
+              : { cacheKey: { ...authorizedKey, quality: resolved.reportedQuality ?? resolved.resolvedQuality } satisfies AuthorizedMusicUrlKeyV1 }),
             deadlineAt: options.clock.now() + MEDIA_VALIDATION_TIMEOUT,
           })
           return wrapCandidateWithStreamCache(
@@ -660,18 +676,19 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
     }
     if (!offlineFallbackTried && options.findOfflineFallback != null) {
       offlineFallbackTried = true
-      let fallback: { url: string, quality: LX.Quality } | null = null
+      let fallback: { url: string, quality: LX.Quality, qualityConfirmed?: boolean } | null = null
       try {
         fallback = await options.findOfflineFallback()
       } catch {
         fallback = null
       }
       if (state != 'active') throw terminalFailure ?? createSessionCancellation('stop')
-      if (fallback != null) {
+      if (fallback != null && matchesQuality(options.requestedQuality, fallback.quality, options.strictQuality) &&
+        (!options.strictQuality || fallback.qualityConfirmed)) {
         const candidate = makeCandidate({
           origin: 'cache',
           quality: fallback.quality,
-          reportedQuality: fallback.quality,
+          ...(fallback.qualityConfirmed ? { reportedQuality: fallback.quality } : {}),
           url: fallback.url,
           deadlineAt: options.clock.now() + MEDIA_VALIDATION_TIMEOUT,
         })

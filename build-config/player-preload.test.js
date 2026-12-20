@@ -177,7 +177,7 @@ test('preloading starts at five seconds even without known track duration', asyn
   harness.dispose()
 })
 
-const createQueueHarness = () => {
+const createQueueHarness = (resource = {}) => {
   const state = stateModule()
   const requests = []
   let stops = 0
@@ -194,7 +194,7 @@ const createQueueHarness = () => {
     playbackNotice: { value: '' },
   }
   const actions = load(path.join(root, 'src/renderer/core/player/action.ts'), {
-    '@renderer/plugins/player': { playerResourceController: { setStop() { stops++ }, setResource() {} } },
+    '@renderer/plugins/player': { playerResourceController: { setStop() { stops++ }, setResource() {}, ...resource }, setPause() {} },
     '@renderer/store/player/state': player,
     '@renderer/store/player/action': {
       getList: () => list,
@@ -296,6 +296,25 @@ const withPlaybackWindow = async work => {
   try { await work(events); await flush() } finally { global.window = previous }
 }
 
+test('successive selections during fade only load the final resource and respect a pause request', async() => withPlaybackWindow(async() => {
+  const fading = Promise.withResolvers()
+  const loads = []
+  const h = createQueueHarness({
+    fadeOut: () => fading,
+    setResource(url, options) { loads.push([url, options.shouldPlay]) },
+  })
+  h.actions.initializePlaybackActionController()
+  h.actions.playListById('list', 'bad1')
+  h.actions.playListById('list', 'good')
+  h.actions.pause()
+  await flush()
+  assert.deepEqual(loads, [])
+  fading.resolve()
+  await flush()
+  assert.deepEqual(h.requests, ['good'])
+  assert.deepEqual(loads, [['https://test/good', false]])
+}))
+
 test('automatic next consumes the successful preview while skipping failed temporary entries', async() => withPlaybackWindow(async() => {
   const h = createQueueHarness()
   h.actions.initializePlaybackActionController()
@@ -345,6 +364,8 @@ const createLivePreloadHarness = () => {
   let elapsed = 0
   let position = 0
   let tick
+  const mixes = []
+  let mixing = false
   let settingsChanged
   let queueChanged
   let selectionCalls = 0
@@ -355,8 +376,14 @@ const createLivePreloadHarness = () => {
   const hook = load(path.join(root, 'src/renderer/core/useApp/usePlayer/usePreloadNextMusic.ts'), {
     '@common/utils': { log: { debug() {} } },
     '@common/utils/playbackSourceError': load(path.join(root, 'src/common/utils/playbackSourceError.ts')),
-    '@common/utils/vueTools': { onBeforeUnmount: fn => { dispose = fn }, watch: (_, fn) => { if (!settingsChanged) settingsChanged = fn; else queueChanged = fn; return () => {} } },
-    '@renderer/plugins/player': { getCurrentTime: () => position, onTimeupdate: fn => { tick = fn; return () => {} } },
+    '@common/utils/vueTools': { onBeforeUnmount: fn => { dispose = fn }, watch: (_, fn, opts) => { if (opts?.deep) settingsChanged = fn; else queueChanged = fn; return () => {} } },
+    '@renderer/plugins/player': {
+      getCurrentTime: () => position,
+      onTimeupdate: fn => { tick = fn; return () => {} },
+      getCrossfadeMs: seconds => 200 - position <= seconds ? (200 - position) * 1000 : 0,
+      isCrossfading: () => mixing,
+      cancelCrossfade() { mixing = false },
+    },
     '@renderer/store/player/playProgress': { playProgress: { nowPlayTime: 0, maxPlayTime: 200 } },
     '@renderer/store/player/state': player,
     '@renderer/store/party': { party: {} },
@@ -364,6 +391,13 @@ const createLivePreloadHarness = () => {
     '@renderer/store/setting': { appSetting: settings },
     '@renderer/core/player': {
       resetRandomNextMusicInfo() {},
+      playNext: async(options, guard) => {
+        const ms = guard('wy:next0')
+        if (ms) {
+          mixes.push([options.reason, ms])
+          mixing = true
+        }
+      },
       getNextPlayMusicInfo: async excluded => {
         selectionCalls++
         const info = list.find(item => !excluded.has(`wy:${item.id}`))
@@ -373,6 +407,7 @@ const createLivePreloadHarness = () => {
     '@renderer/core/music/playback': {
       getPlaybackSongIdentity: coordinatorModule.getPlaybackSongIdentity,
       playbackResolutionCoordinator: {
+        canCrossfade: id => id == 'wy:' + starts.at(-1),
         startPreload: async info => { starts.push(info.id) },
         cancelPreload: reason => cancels.push(reason),
         onPreloadFailure: handler => { failed = handler; return () => {} },
@@ -383,6 +418,7 @@ const createLivePreloadHarness = () => {
   return {
     starts,
     cancels,
+    mixes,
     emitter,
     settings,
     player,
@@ -469,5 +505,66 @@ test('steady playback reuses the queue preview, while queue edits recheck it wit
     await flush()
     assert.equal(h.selectionCalls, 2)
     assert.deepEqual(h.starts, ['next0'])
+  } finally { h.dispose() }
+})
+
+test('crossfade accepts only the validated, still playable preview of the selected track', async() => {
+  const { coordinator, audios } = directCoordinator()
+  await coordinator.startPreload(song('next'))
+  const audio = audios[0]
+  Object.assign(audio, { readyState: 4, duration: 180, paused: true })
+  assert.equal(coordinator.canCrossfade('wy:next'), false)
+  audio.emit('canplay')
+  assert.equal(coordinator.canCrossfade('wy:next'), true)
+  assert.equal(coordinator.canCrossfade('wy:other'), false)
+  audio.error = new Error('broken')
+  assert.equal(coordinator.canCrossfade('wy:next'), false)
+  coordinator.cancelPreload('preloadReplaced')
+  assert.equal(coordinator.canCrossfade('wy:next'), false)
+})
+
+test('a stale overlap never consumes the queue, a confirmed overlap bypasses normal fade and stop', async() => withPlaybackWindow(async() => {
+  const mix = []
+  const h = createQueueHarness({
+    fadeOut() { throw new Error('unexpected fade') },
+    setResource(url, options) { mix.push(options.crossfadeMs) },
+  })
+  h.actions.initializePlaybackActionController()
+  const options = { automatic: true, reason: 'natural_end', startReason: 'auto' }
+  h.player.tempPlayList.push({ musicInfo: song('queued'), listId: null, isTempPlay: true })
+  await h.actions.playNext(options, () => 0)
+  assert.equal(h.player.tempPlayList.length, 1)
+  assert.equal(h.player.playMusicInfo.musicInfo.id, 'current')
+  await h.actions.playNext(options, id => id == 'wy:queued' ? 2400 : 0)
+  await flush()
+  assert.equal(h.stops, 0)
+  assert.deepEqual(mix, [2400])
+  assert.equal(h.player.tempPlayList.length, 0)
+}))
+
+test('only a stable enabled lookahead starts overlapping once, never loading a third track', async() => {
+  const h = createLivePreloadHarness()
+  try {
+    global.window.lx = { isPlayedStop: false }
+    h.settings['player.crossfadeDuration'] = 3
+    h.emitter.emit('playerPlaying')
+    h.tick(5000, 5)
+    await flush()
+    h.tick(197000, 197)
+    assert.equal(h.mixes.length, 0)
+    h.settings['player.crossfadeEnabled'] = true
+    global.window.lx.isPlayedStop = true
+    h.tick(197500, 197.5)
+    assert.equal(h.mixes.length, 0)
+    global.window.lx.isPlayedStop = false
+    h.tick(198000, 198)
+    await flush()
+    h.tick(199000, 199)
+    assert.deepEqual(h.mixes, [['natural_end', 2000]])
+    h.emitter.emit('musicToggled')
+    h.emitter.emit('playerPlaying')
+    h.tick(204500, 5.5)
+    await flush()
+    assert.equal(h.starts.length, 1)
   } finally { h.dispose() }
 })

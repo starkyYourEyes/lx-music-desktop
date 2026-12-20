@@ -36,6 +36,7 @@ export const createDownload = ({
   path,
   fileName,
   method = 'get',
+  headers,
   forceResume,
   proxy,
   // resumeTime = 5000,
@@ -47,6 +48,7 @@ export const createDownload = ({
   onProgress = noop,
 }: Options) => {
   const dl = new Downloader(url, path, fileName, {
+    mediaHeaders: headers,
     requestOptions: {
       method,
       headers: {
@@ -62,7 +64,6 @@ export const createDownload = ({
   dl.on('completed', () => {
     onCompleted()
   }).on('error', (err: any) => {
-    if (err.message === 'socket hang up') return
     onError(err)
   }).on('start', () => {
     onStart()

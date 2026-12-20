@@ -1,4 +1,5 @@
 import { useRouter } from '@common/utils/vueRouter'
+import { getMFDetailPage } from '@common/musicFree'
 import musicSdk from '@renderer/utils/musicSdk'
 import { openUrl } from '@common/utils/electron'
 import { checkPath } from '@common/utils/nodejs'
@@ -25,8 +26,8 @@ export default ({ list, selectedList, removeAllSelect }) => {
 
   const handleOpenMusicDetail = index => {
     const task = list.value[index]
-    const mInfo = toOldMusicInfo(task.metadata.musicInfo)
-    const url = musicSdk[mInfo.source]?.getMusicDetailPageUrl?.(mInfo)
+    const info = task.metadata.musicInfo
+    const url = info.source == 'mf' ? getMFDetailPage(info) : musicSdk[info.source]?.getMusicDetailPageUrl?.(toOldMusicInfo(info))
     if (!url) return
     openUrl(url)
   }

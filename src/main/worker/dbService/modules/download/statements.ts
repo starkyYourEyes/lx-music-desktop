@@ -4,11 +4,12 @@ import { getAppDB } from '../../db'
  * 创建下载列表查询语句
  * @returns 查询语句
  */
-export const createQueryStatement = () => {
+export const createQueryStatement = (count = 0) => {
   const db = getAppDB()
-  return db.prepare<[]>(`
+  return db.prepare<string[]>(`
     SELECT "id", "isComplate", "status", "statusText", "progress_downloaded", "progress_total", "url", "quality", "ext", "fileName", "filePath", "musicInfo", "position"
     FROM download_list
+    ${count ? `WHERE "id" IN (${Array(count).fill('?').join(',')})` : ''}
     ORDER BY "position" ASC
   `)
 }
@@ -55,7 +56,8 @@ export const createUpdateStatement = () => {
   const db = getAppDB()
   return db.prepare<[LX.DBService.DownloadMusicInfo]>(`
     UPDATE "main"."download_list"
-    SET "isComplate"=@isComplate, "status"=@status, "statusText"=@statusText, "progress_downloaded"=@progress_downloaded, "progress_total"=@progress_total, "url"=@url, "filePath"=@filePath
+    SET "isComplate"=@isComplate, "status"=@status, "statusText"=@statusText, "progress_downloaded"=@progress_downloaded, "progress_total"=@progress_total, "url"=@url, "filePath"=@filePath,
+        "quality"=@quality, "ext"=@ext, "fileName"=@fileName, "musicInfo"=@musicInfo
     WHERE "id"=@id`)
 }
 

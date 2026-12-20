@@ -47,9 +47,11 @@
               </div>
               <div class="list-item-cell auto name">
                 <material-music-title-cell :music-info="item.playablePayload" :title="item.name" :artist="item.singer || '--/--'" :artwork-size="artworkSize">
-                  <span v-if="item.playablePayload?.meta?._qualitys?.flac24bit" class="no-select badge badge-theme-primary">{{ $t('tag__lossless_24bit') }}</span>
-                  <span v-else-if="item.playablePayload?.meta?._qualitys?.ape || item.playablePayload?.meta?._qualitys?.flac || item.playablePayload?.meta?._qualitys?.wav" class="no-select badge badge-theme-primary">{{ $t('tag__lossless') }}</span>
-                  <span v-else-if="item.playablePayload?.meta?._qualitys?.['320k']" class="no-select badge badge-theme-secondary">{{ $t('tag__high_quality') }}</span>
+                  <span
+                    v-if="getMusicQualityBadge(item.playablePayload)"
+                    class="no-select badge"
+                    :class="`badge-theme-${getMusicQualityBadge(item.playablePayload).variant}`"
+                  >{{ $t(getMusicQualityBadge(item.playablePayload).key) }}</span>
                 </material-music-title-cell>
               </div>
               <div class="list-item-cell" style="flex: 0 0 22%;"><span class="select" :aria-label="item.playablePayload?.meta?.albumName">{{ item.playablePayload?.meta?.albumName || '--/--' }}</span></div>
@@ -77,6 +79,7 @@
 </template>
 
 <script setup>
+import { getMusicQualityBadge } from '@renderer/components/material/musicQualityBadge'
 import { computed, ref } from '@common/utils/vueTools'
 import { formatPlayTime2 } from '@common/utils/common'
 import { useI18n } from '@root/lang'

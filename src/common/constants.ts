@@ -93,6 +93,6 @@ export const DOWNLOAD_STATUS = {
   COMPLETED: 'completed',
 } as const
 
-export const QUALITYS = ['flac24bit', 'flac', 'wav', 'ape', '320k', '192k', '128k'] as const
+export { QUALITY_ORDER as QUALITYS } from './utils/quality'
 
 export const TRAY_AUTO_ID = -1

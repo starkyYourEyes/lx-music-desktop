@@ -46,10 +46,11 @@ export const parseEnvParams = (argv = process.argv): { cmdParams: LX.CmdParams, 
 
 const primitiveType = ['string', 'boolean', 'number']
 const checkPrimitiveType = (val: any): boolean => val === null || primitiveType.includes(typeof val)
-const checkSettingValueType = (val: any, key: keyof LX.AppSetting): boolean => (
-  checkPrimitiveType(val) || Array.isArray(val) ||
-  (key == 'common.apiSourceByPlatform' && typeof val == 'object')
-)
+const checkSettingValueType = (val: any, key: keyof LX.AppSetting): boolean => {
+  if (key == 'common.sourceFramework') return val === 'lx' || val === 'mf' || val === 'dual'
+  return checkPrimitiveType(val) || Array.isArray(val) ||
+    (key == 'common.apiSourceByPlatform' && typeof val == 'object')
+}
 const checkSameSettingValue = (a: any, b: any, key: keyof LX.AppSetting): boolean => {
   if (key == 'common.apiSourceByPlatform' && a && b &&
     typeof a == 'object' && typeof b == 'object' && !Array.isArray(a) && !Array.isArray(b)) {

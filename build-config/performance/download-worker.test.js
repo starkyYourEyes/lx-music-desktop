@@ -6,10 +6,13 @@ const harness = (options = {}) => {
   let created = 0
   const api = loadTs('src/renderer/worker/download/download.ts', {
     '@common/utils/download': { createDownload: () => { created++; return { stop: options.stop ?? (async() => {}) } } },
-    './utils': {}, '@common/constants': { DOWNLOAD_STATUS: {} },
+    './utils': {},
+    '@common/constants': { DOWNLOAD_STATUS: {} },
     '@common/utils/nodejs': {
-      checkAndCreateDir: options.mkdir ?? (async() => true), checkPath: options.pathExists ?? (async() => false),
-      getFileStats: options.stat ?? (async() => null), removeFile: async() => {},
+      checkAndCreateDir: options.mkdir ?? (async() => true),
+      checkPath: options.pathExists ?? (async() => false),
+      getFileStats: options.stat ?? (async() => null),
+      removeFile: async() => {},
     },
   })
   const info = { id: 'one', downloaded: 0, metadata: { url: 'https://audio.test', filePath: 'out/one.mp3', fileName: 'one.mp3' } }
@@ -96,4 +99,60 @@ test('a failed disk close remains retryable on the next pause', async() => {
   await assert.rejects(dl.stop(), /close failed/)
   await dl.stop()
   assert.equal(attempts, 2)
+})
+
+test('slow disks stop the response until drain, and stale drains never restart a cancelled response', async() => {
+  const { EventEmitter } = require('node:events')
+  const { default: Downloader } = loadTs('src/common/utils/download/Downloader.ts', {
+    './util': { STATUS: { idle: 'idle', running: 'running', stopped: 'stopped' } }, './request': {},
+  })
+  const dl = new Downloader('https://audio.test', 'out', 'one.mp3')
+  dl.status = 'running'
+  dl.__startTimeout = () => {}
+  const stream = dl.ws = Object.assign(new EventEmitter(), { write: () => false })
+  const flow = []
+  const response = { pause: () => flow.push('pause'), resume: () => flow.push('resume') }
+  dl.__handleWriteData(Buffer.from('audio'), response)
+  assert.deepEqual(flow, ['pause'])
+  stream.emit('drain')
+  dl.__handleWriteData(Buffer.from('next'), response)
+  dl.status = 'stopped'
+  stream.emit('drain')
+  assert.deepEqual(flow, ['pause', 'resume', 'pause'])
+})
+
+test('MF audio headers are replaced on refresh and never forwarded through redirects, including chunked audio', async t => {
+  const fs = require('node:fs')
+  const http = require('node:http')
+  const path = require('node:path')
+  const { once } = require('node:events')
+  const fixture = require('../storage/helpers/test-storage-root').createTestStorageRoot('mf-download')
+  const root = fixture.path
+  const seen = []
+  const server = http.createServer((req, res) => {
+    seen.push(req.headers.referer)
+    if (req.url == '/redirect') {
+      res.writeHead(302, { Location: '/song' })
+      res.end()
+    } else {
+      res.write('audio')
+      res.end('data')
+    }
+  })
+  t.after(() => { server.close(); fixture.cleanup() })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const { default: Downloader } = loadTs('src/common/utils/download/Downloader.ts', {
+    './util': loadTs('src/common/utils/download/util.ts'),
+    './request': loadTs('src/common/utils/download/request.ts'),
+  }, { Buffer, URL })
+  const url = 'http://127.0.0.1:' + server.address().port + '/redirect'
+  const dl = new Downloader(url, root, 'one.mp3', { mediaHeaders: { Referer: 'old' } })
+  dl.refreshUrl(url, { Referer: 'new' })
+  const done = once(dl, 'completed', { signal: AbortSignal.timeout(3000) })
+  await dl.start()
+  await done
+  assert.deepEqual(seen, ['new', undefined])
+  assert.equal(fs.readFileSync(path.join(root, 'one.mp3'), 'utf8'), 'audiodata')
+  assert.equal(dl.progress.total, 9)
 })

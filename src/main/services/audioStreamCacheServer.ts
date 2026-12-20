@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import http from 'node:http'
 import { fetch as undiciFetch, ProxyAgent } from 'undici'
+import { AudioHeaderProbe, type AudioHeader } from '../../common/utils/audioHeader'
 import {
   AUDIO_CACHE_DEFAULT_MAX_BYTES,
   type AudioCacheCompletedEventV1,
@@ -30,6 +31,7 @@ export interface AudioCacheDatabaseBridge {
   audioCacheFindBestComplete: (input: {
     provider: LX.OnlineSource
     sourceTrackId: string
+    maxQuality?: LX.Quality
     nowMs?: number
   }) => Promise<CacheReadResultV1<AudioCacheEntryV1>>
   audioCacheUpsertPartial: (input: AudioCacheUpsertPartialInputV1) => Promise<CacheWriteResultV1>
@@ -45,6 +47,7 @@ export interface StreamSessionRegistrationInput {
   provider: LX.OnlineSource
   sourceTrackId: string
   quality: LX.Quality
+  qualityConfirmed?: boolean
   upstreamUrl: string
   musicInfo: LX.Music.MusicInfoOnline
 }
@@ -61,12 +64,14 @@ export interface AudioStreamCacheServer {
    */
   initialize: () => Promise<void>
   registerStreamSession: (input: StreamSessionRegistrationInput) => Promise<RegisteredStreamSession>
+  getStreamAudioHeader: (token: string) => AudioHeader | null
   confirmSessionValidated: (token: string) => Promise<void>
   abortStreamSession: (token: string, options?: { discardPartial?: boolean }) => Promise<void>
   lookupCompleteFile: (input: AudioCacheKeyV1) => Promise<{ filePath: string, entry: AudioCacheEntryV1 } | null>
   findBestCompleteFile: (input: {
     provider: LX.OnlineSource
     sourceTrackId: string
+    maxQuality?: LX.Quality
   }) => Promise<{ filePath: string, entry: AudioCacheEntryV1 } | null>
   getStats: () => Promise<AudioCacheStatsV1>
   pruneNow: (maxBytesOverride?: number) => Promise<void>
@@ -82,6 +87,7 @@ interface TrackCacheState {
   provider: LX.OnlineSource
   sourceTrackId: string
   quality: LX.Quality
+  qualityConfirmed?: boolean
   fileKey: string
   state: 'empty' | 'partial' | 'complete'
   ext: string
@@ -98,10 +104,12 @@ interface TrackCacheState {
 
 interface StreamSessionRecord {
   token: string
+  header?: AudioHeaderProbe
   fileKey: string
   provider: LX.OnlineSource
   sourceTrackId: string
   quality: LX.Quality
+  qualityConfirmed?: boolean
   upstreamUrl: string
   musicInfo: LX.Music.MusicInfoOnline
   validated: boolean
@@ -110,6 +118,16 @@ interface StreamSessionRecord {
   lastUsedAtMs: number
   activeControllers: Set<AbortController>
   activeStreams: Set<Promise<void>>
+}
+
+// Probe only bytes already being served, without keeping the backing network buffer.
+const observeHeader = (session: StreamSessionRecord, offset: number, bytes: Uint8Array) => {
+  if (session.header?.finished) return
+  if (!session.header) {
+    if (offset != 0) return
+    session.header = new AudioHeaderProbe()
+  }
+  session.header.push(offset, bytes)
 }
 
 const SESSION_TTL_MS = 60 * 60 * 1000
@@ -144,7 +162,7 @@ const inferExtensionAndMime = (
     if (pathname.endsWith('.mp3')) return { ext: 'mp3', mimeType: 'audio/mpeg' }
   } catch {}
 
-  if (quality == 'flac' || quality == 'flac24bit') return { ext: 'flac', mimeType: 'audio/flac' }
+  if (['flac', 'flac24bit', 'master', 'atmos_plus', 'atmos'].includes(quality)) return { ext: 'flac', mimeType: 'audio/flac' }
   if (quality == 'wav') return { ext: 'wav', mimeType: 'audio/wav' }
   if (quality == 'ape') return { ext: 'ape', mimeType: 'audio/ape' }
   return { ext: 'mp3', mimeType: 'audio/mpeg' }
@@ -344,6 +362,7 @@ export const createAudioStreamCacheServer = ({
             provider,
             sourceTrackId,
             quality,
+            qualityConfirmed: entry.qualityConfirmed === true,
             fileKey: entry.fileKey,
             state: 'complete',
             ext: entry.ext,
@@ -369,6 +388,7 @@ export const createAudioStreamCacheServer = ({
               provider,
               sourceTrackId,
               quality,
+              qualityConfirmed: entry.qualityConfirmed === true,
               fileKey: entry.fileKey,
               state: 'partial',
               ext: entry.ext,
@@ -394,6 +414,7 @@ export const createAudioStreamCacheServer = ({
               provider,
               sourceTrackId,
               quality,
+              qualityConfirmed: entry.qualityConfirmed === true,
               fileKey: entry.fileKey,
               ext: entry.ext,
               mimeType: entry.mimeType,
@@ -406,6 +427,7 @@ export const createAudioStreamCacheServer = ({
               provider,
               sourceTrackId,
               quality,
+              qualityConfirmed: entry.qualityConfirmed === true,
               fileKey: entry.fileKey,
               state: 'complete',
               ext: entry.ext,
@@ -471,13 +493,21 @@ export const createAudioStreamCacheServer = ({
     session: StreamSessionRecord,
     state: TrackCacheState,
   ): Promise<void> => {
-    if (state.state == 'complete') return
+    if (state.state == 'complete' || session.qualityConfirmed !== state.qualityConfirmed) return
+    // Correct the container before promotion, never the requested tier or strict eligibility.
+    const codec = session.header?.result?.codec
+    // Raw ADTS has no extension in the download archive schema. Keep the existing inference for it.
+    if (codec && codec != 'AAC') {
+      state.ext = codec == 'Opus' || codec == 'Vorbis' ? 'ogg' : codec.toLowerCase()
+      state.mimeType = codec == 'MP3' ? 'audio/mpeg' : codec == 'M4A' ? 'audio/mp4' : 'audio/' + state.ext
+    }
     if (session.aborted) {
       if (state.ranges.length > 0 && state.totalBytes > 0) {
         await db.audioCacheUpsertPartial({
           provider: state.provider,
           sourceTrackId: state.sourceTrackId,
           quality: state.quality,
+          qualityConfirmed: state.qualityConfirmed === true,
           fileKey: state.fileKey,
           ext: state.ext,
           mimeType: state.mimeType,
@@ -502,6 +532,7 @@ export const createAudioStreamCacheServer = ({
         provider: state.provider,
         sourceTrackId: state.sourceTrackId,
         quality: state.quality,
+        qualityConfirmed: state.qualityConfirmed === true,
         fileKey: state.fileKey,
         ext: state.ext,
         mimeType: state.mimeType,
@@ -519,6 +550,7 @@ export const createAudioStreamCacheServer = ({
           provider: state.provider,
           sourceTrackId: state.sourceTrackId,
           quality: state.quality,
+          qualityConfirmed: state.qualityConfirmed === true,
           fileKey: state.fileKey,
           ext: state.ext,
           mimeType: state.mimeType,
@@ -538,6 +570,7 @@ export const createAudioStreamCacheServer = ({
             provider: state.provider,
             sourceTrackId: state.sourceTrackId,
             quality: state.quality,
+            qualityConfirmed: state.qualityConfirmed === true,
             ext: state.ext,
             musicInfo: session.musicInfo,
           })
@@ -553,6 +586,7 @@ export const createAudioStreamCacheServer = ({
         provider: state.provider,
         sourceTrackId: state.sourceTrackId,
         quality: state.quality,
+        qualityConfirmed: state.qualityConfirmed === true,
         fileKey: state.fileKey,
         ext: state.ext,
         mimeType: state.mimeType,
@@ -581,6 +615,9 @@ export const createAudioStreamCacheServer = ({
     state.completeFilePath = null
     state.promotedEventEmitted = false
     state.generation++
+    for (const session of sessions.values()) {
+      if (session.fileKey == state.fileKey) session.header = undefined
+    }
   }
 
   const openUpstream = async(
@@ -603,12 +640,15 @@ export const createAudioStreamCacheServer = ({
   }
 
   const streamLocalFileRange = async(
+    session: StreamSessionRecord,
+    state: TrackCacheState,
     filePath: string,
     start: number,
     end: number,
     res: http.ServerResponse,
     isDisconnected: () => boolean,
   ): Promise<boolean> => {
+    const generation = state.generation
     const fs = await import('node:fs/promises')
     const handle = await fs.open(filePath, 'r')
     let cursor = start
@@ -619,7 +659,9 @@ export const createAudioStreamCacheServer = ({
         const toRead = Math.min(chunkSize, end - cursor)
         const { bytesRead } = await handle.read(buf, 0, toRead, cursor)
         if (bytesRead <= 0) break
-        const ok = await writeChunkToResponse(res, buf.subarray(0, bytesRead))
+        const slice = buf.subarray(0, bytesRead)
+        if (state.generation == generation) observeHeader(session, cursor, slice)
+        const ok = await writeChunkToResponse(res, slice)
         if (!ok) break
         cursor += bytesRead
       }
@@ -630,6 +672,7 @@ export const createAudioStreamCacheServer = ({
   }
 
   const streamUpstreamSegment = async(
+    session: StreamSessionRecord,
     response: Awaited<ReturnType<typeof undiciFetch>>,
     segmentStart: number,
     segmentEnd: number,
@@ -693,6 +736,7 @@ export const createAudioStreamCacheServer = ({
           chunkEnd = state.totalBytes
         }
         const value = received.subarray(0, chunkEnd - chunkStart)
+        if (state.generation == generation) observeHeader(session, chunkStart, value)
 
         // Persist every received byte at its exact offset in .part, unless a directory switch or a
         // clear is under way: the bytes would land in a file about to be overwritten or deleted.
@@ -725,6 +769,7 @@ export const createAudioStreamCacheServer = ({
   }
 
   const relayUncached = async(
+    session: StreamSessionRecord,
     response: Awaited<ReturnType<typeof undiciFetch>>,
     res: http.ServerResponse,
     headOnly: boolean,
@@ -747,11 +792,17 @@ export const createAudioStreamCacheServer = ({
       return
     }
     const reader = body.getReader()
+    let offset = resolveBodyStart(response, parseContentRange(contentRange))
     try {
       while (!isDisconnected()) {
         const { done, value } = await reader.read()
         if (done) break
-        if (value != null && value.byteLength > 0 && !await writeChunkToResponse(res, value)) break
+        if (!value?.byteLength) continue
+        if (offset != null) {
+          observeHeader(session, offset, value)
+          offset += value.length
+        }
+        if (!await writeChunkToResponse(res, value)) break
       }
       if (isDisconnected()) await reader.cancel().catch(() => {})
     } finally {
@@ -799,7 +850,7 @@ export const createAudioStreamCacheServer = ({
     // Caching is best effort: when the cache cannot be used, the client still gets the upstream bytes.
     const relayDirect = async() => {
       const response = await openUpstream(session, req.headers.range, controller)
-      await relayUncached(response, res, req.method == 'HEAD', isDisconnected)
+      await relayUncached(session, response, res, req.method == 'HEAD', isDisconnected)
     }
     // A response that cannot deliver its declared range is aborted, never ended short: a short
     // body with a full Content-Length leaves the client waiting or decoding misplaced bytes.
@@ -817,9 +868,21 @@ export const createAudioStreamCacheServer = ({
       }
       let state: TrackCacheState
       try {
-        state = await withTrackLock(session.fileKey, async() =>
-          loadTrackState(session.provider, session.sourceTrackId, session.quality, session.fileKey),
-        )
+        const loaded = await withTrackLock(session.fileKey, async() => {
+          const track = await loadTrackState(session.provider, session.sourceTrackId, session.quality, session.fileKey)
+          // A bare URL may actually be a downgraded file. Never mix its byte ranges with a
+          // confirmed stream or overwrite a confirmed file with an unverified replacement.
+          if (track.qualityConfirmed != null && track.qualityConfirmed !== session.qualityConfirmed) {
+            if (track.qualityConfirmed || [...sessions.values()].some(other =>
+              other != session && other.fileKey == session.fileKey && other.activeStreams.size,
+            )) return null
+            await resetTrackStateLocked(track)
+          }
+          track.qualityConfirmed = session.qualityConfirmed
+          return track
+        })
+        if (!loaded) return relayDirect()
+        state = loaded
       } catch {
         await relayDirect()
         return
@@ -845,7 +908,7 @@ export const createAudioStreamCacheServer = ({
           ...(parsed.isPartial ? { 'Content-Range': `bytes ${parsed.start}-${parsed.end - 1}/${state.totalBytes}` } : {}),
         })
         const delivered = req.method == 'HEAD' ||
-          await streamLocalFileRange(state.completeFilePath, parsed.start, parsed.end, res, isDisconnected)
+          await streamLocalFileRange(session, state, state.completeFilePath, parsed.start, parsed.end, res, isDisconnected)
         finishResponse(delivered)
         return
       }
@@ -864,14 +927,14 @@ export const createAudioStreamCacheServer = ({
         const contentRange = parseContentRange(response.headers.get('content-range'))
         if (resolveBodyStart(response, contentRange) == null) {
           // Byte offsets are unknown: relay the response as-is and cache nothing.
-          await relayUncached(response, res, req.method == 'HEAD', isDisconnected)
+          await relayUncached(session, response, res, req.method == 'HEAD', isDisconnected)
           return
         }
         const contentLengthHeader = Number(response.headers.get('content-length') ?? '0')
         const totalBytes = contentRange?.total ?? (Number.isSafeInteger(contentLengthHeader) && contentLengthHeader > 0 ? contentLengthHeader : 0)
         if (totalBytes <= 0) {
           // Unknown length (e.g. a chunked 200): no range can be answered or recorded, so relay it.
-          await relayUncached(response, res, req.method == 'HEAD', isDisconnected)
+          await relayUncached(session, response, res, req.method == 'HEAD', isDisconnected)
           return
         }
         const upstreamStart = contentRange?.start ?? 0
@@ -914,6 +977,7 @@ export const createAudioStreamCacheServer = ({
           return
         }
         const forwardedTo = await streamUpstreamSegment(
+          session,
           response,
           respStart,
           respEnd,
@@ -1026,7 +1090,7 @@ export const createAudioStreamCacheServer = ({
           const localFilePath = state.state == 'complete' && state.completeFilePath
             ? state.completeFilePath
             : partPath
-          delivered = await streamLocalFileRange(localFilePath, seg.start, seg.end, res, isDisconnected)
+          delivered = await streamLocalFileRange(session, state, localFilePath, seg.start, seg.end, res, isDisconnected)
         } else {
           let opened: { response: Awaited<ReturnType<typeof undiciFetch>>, upstreamStart: number } | null
           if (prefetchedRemote && prefetchedRemote.index == i) {
@@ -1040,6 +1104,7 @@ export const createAudioStreamCacheServer = ({
           // of the segment for as long as each response moves it forward.
           while (opened != null) {
             const reached = await streamUpstreamSegment(
+              session,
               opened.response,
               forwardedTo,
               seg.end,
@@ -1124,6 +1189,7 @@ export const createAudioStreamCacheServer = ({
       provider: input.provider,
       sourceTrackId: input.sourceTrackId,
       quality: input.quality,
+      qualityConfirmed: input.qualityConfirmed === true,
       upstreamUrl: input.upstreamUrl,
       musicInfo: input.musicInfo,
       validated: false,
@@ -1180,6 +1246,7 @@ export const createAudioStreamCacheServer = ({
     if (!isCacheUsable()) return null
     const result = await db.audioCacheGet({ ...input, nowMs: now() })
     if (result.status != 'hit' || result.value.state != 'complete') return null
+    if (input.qualityConfirmed && !result.value.qualityConfirmed) return null
     const filePath = await storage.verifyCompleteFile(
       result.value.fileKey,
       result.value.ext,
@@ -1315,6 +1382,7 @@ export const createAudioStreamCacheServer = ({
       provider: input.provider,
       sourceTrackId: input.sourceTrackId,
       quality: input.quality,
+      qualityConfirmed: input.qualityConfirmed === true,
     })
     if (!found) return false
     await storage.copyCompleteFileAtomically(
@@ -1354,6 +1422,7 @@ export const createAudioStreamCacheServer = ({
   return {
     initialize,
     registerStreamSession,
+    getStreamAudioHeader: token => sessions.get(token)?.header?.result ?? null,
     confirmSessionValidated,
     abortStreamSession,
     lookupCompleteFile,

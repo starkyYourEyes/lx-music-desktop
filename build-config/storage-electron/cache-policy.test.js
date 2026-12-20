@@ -553,6 +553,26 @@ describe('deterministic cache policy', () => {
     }
   })
 
+  it('preserves confirmed high qualities and limits offline fallback to the requested tier', async() => {
+    await createFixture('audio-cache-quality')
+    const audioCache = require('../../src/main/worker/dbService/modules/audio_cache/index.ts')
+    const track = { provider: 'tx', sourceTrackId: 'song' }
+    for (const quality of ['flac', 'atmos', 'atmos_plus', 'master']) {
+      const saved = await audioCache.audioCachePromoteComplete({
+        ...track, quality, qualityConfirmed: quality != 'flac',
+        fileKey: crypto.createHash('sha256').update(quality).digest('hex'),
+        ext: 'flac', mimeType: 'audio/flac', totalBytes: 234, etag: null, lastModified: null, nowMs: 1,
+      })
+      assert.equal(saved.status, 'stored')
+    }
+    assert.equal((await audioCache.audioCacheFindBestComplete(track)).value.quality, 'master')
+    await assert.rejects(audioCache.audioCacheFindBestComplete({ ...track, maxQuality: 'unknown' }), /audio_cache_input_invalid/)
+    const best = await audioCache.audioCacheFindBestComplete({ ...track, maxQuality: 'atmos' })
+    assert.equal(best.value.quality, 'atmos')
+    assert.equal(best.value.qualityConfirmed, true)
+    assert.equal((await audioCache.audioCacheFindBestComplete({ ...track, maxQuality: '320k' })).status, 'miss')
+  })
+
   it('prunes idle partial audio cache entries before complete entries and enforces maxBytes quota', async() => {
     const fixture = await createFixture('audio-cache-policy')
     const audioCache = require('../../src/main/worker/dbService/modules/audio_cache/index.ts')

@@ -1,4 +1,4 @@
-import { QUALITYS } from '@common/constants'
+import { normalizeQuality } from '@common/utils/quality'
 import type { AuthorizedMusicUrlKeyV1 } from '@common/storage/cache'
 import { toOldMusicInfo } from '@common/utils/tools'
 import { createPlaybackSourceError, isPlaybackSourceError, toPlaybackSourceError } from '@common/utils/playbackSourceError'
@@ -29,6 +29,7 @@ export interface PlaybackSourceAdapter {
     requestId: string
     musicInfo: LX.Music.MusicInfoOnline
     quality: LX.Quality
+    strictQuality?: boolean
     signal: AbortSignal
   }) => Promise<PlaybackSourceResult>
   getLocalMusicUrl: (request: {
@@ -59,7 +60,7 @@ export interface PlaybackSourceAdapterDependencies {
   releaseRuntime: (params: LX.UserApi.UserApiRuntimeLeaseParams) => void
   getBuiltinCapabilities: (apiId: string) => LX.Playback.SourceCapabilities | undefined
   getBuiltinApi: (apiId: string, platform: LX.OnlineSource) => {
-    getMusicUrl: (info: ReturnType<typeof toOldMusicInfo>, quality: LX.Quality | null) => unknown
+    getMusicUrl: (info: ReturnType<typeof toOldMusicInfo>, quality: LX.Quality | null, strictQuality?: boolean) => unknown
   }
   getMusicUrlCacheKey: (
     musicInfo: LX.Music.MusicInfo,
@@ -102,10 +103,6 @@ const validateUrl = (apiId: string, platform: LX.OnlineSource | undefined, resul
   return value.url
 }
 
-const isPlaybackQuality = (value: unknown): value is LX.Quality => (
-  typeof value == 'string' && (QUALITYS as readonly string[]).includes(value)
-)
-
 const MIN_EXPIRY_TIMESTAMP_MS = 1_500_000_000_000
 const MAX_EXPIRY_TIMESTAMP_MS = 4_102_444_800_000
 
@@ -141,9 +138,11 @@ const toQualityResult = (
 ): PlaybackSourceResult => {
   const expiresAtMs = toSafeExpiryMs((rawResult as { expiresAtMs?: unknown } | undefined)?.expiresAtMs) ??
     extractUrlExpiresAtMs(url)
-  return isPlaybackQuality(value)
-    ? { url, resolvedQuality: value, reportedQuality: value, ...(expiresAtMs == null ? {} : { expiresAtMs }) }
-    : { url, resolvedQuality: fallback, ...(expiresAtMs == null ? {} : { expiresAtMs }) }
+  const reportedQuality = normalizeQuality(value)
+  const resolvedQuality = reportedQuality ?? normalizeQuality((rawResult as { resolvedQuality?: unknown })?.resolvedQuality) ?? fallback
+  return reportedQuality
+    ? { url, resolvedQuality, reportedQuality, ...(expiresAtMs == null ? {} : { expiresAtMs }) }
+    : { url, resolvedQuality, ...(expiresAtMs == null ? {} : { expiresAtMs }) }
 }
 
 export const createPlaybackSourceAdapter = (
@@ -234,13 +233,14 @@ export const createPlaybackSourceAdapter = (
     apiId: string
     musicInfo: LX.Music.MusicInfoOnline
     quality: LX.Quality
+    strictQuality?: boolean
     signal: AbortSignal
   }) => {
     if (request.signal.aborted) throw failureFromAbort(request.apiId, request.signal)
     let abort: (() => void) | undefined
     try {
       const returned = deps.getBuiltinApi(request.apiId, request.musicInfo.source)
-        .getMusicUrl(toOldMusicInfo(request.musicInfo), request.quality) as Promise<unknown> | {
+        .getMusicUrl(toOldMusicInfo(request.musicInfo), request.quality, request.strictQuality) as Promise<unknown> | {
         promise: Promise<unknown>
         cancelHttp?: () => void
         canceleFn?: () => void

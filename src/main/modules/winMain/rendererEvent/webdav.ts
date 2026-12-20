@@ -1,10 +1,12 @@
 import { WIN_MAIN_RENDERER_EVENT_NAME } from '@common/ipcNames'
+import type { AudioHeader } from '@common/utils/audioHeader'
 import { mainHandle } from '@common/mainIpc'
 import {
   getWebDAVCredentialStatus,
   getWebDAVMusicLyric,
   getWebDAVMusicPic,
   getWebDAVMusicUrl,
+  getWebDAVStreamHeader,
   listWebDAVMusics,
   removeWebDAVCredentials,
   setWebDAVCredentials,
@@ -29,6 +31,9 @@ export default () => {
   })
   mainHandle<LX.Music.MusicInfoWebDAV, string>(WIN_MAIN_RENDERER_EVENT_NAME.webdav_get_music_url, async({ params }) => {
     return getWebDAVMusicUrl(params)
+  })
+  mainHandle<{ token: string }, AudioHeader | null>(WIN_MAIN_RENDERER_EVENT_NAME.webdav_stream_header, async({ params }) => {
+    return getWebDAVStreamHeader(params?.token)
   })
   mainHandle<LX.Music.MusicInfoWebDAV, string>(WIN_MAIN_RENDERER_EVENT_NAME.webdav_get_music_pic, async({ params }) => {
     return getWebDAVMusicPic(params)

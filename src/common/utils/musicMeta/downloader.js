@@ -4,6 +4,17 @@ const fs = require('fs')
 const { pipeline } = require('stream/promises')
 const { httpOverHttp, httpsOverHttp } = require('tunnel')
 
+const MAX_COVER_BYTES = 4 * 1024 * 1024
+
+async function * limitCover(source) {
+  let size = 0
+  for await (const chunk of source) {
+    size += chunk.length
+    if (size > MAX_COVER_BYTES) throw new Error('Cover is too large')
+    yield chunk
+  }
+}
+
 const httpsRxp = /^https:/
 const getRequestAgent = (url, proxy) => {
   return proxy ? (httpsRxp.test(url) ? httpsOverHttp : httpOverHttp)({ proxy }) : undefined
@@ -41,8 +52,9 @@ module.exports = async(url, filePath, proxy) => {
       response.destroy()
       return false
     }
-    hasFile = true
-    await pipeline(response, fs.createWriteStream(filePath))
+    const writer = fs.createWriteStream(filePath, { flags: 'wx' })
+    writer.once('open', () => { hasFile = true })
+    await pipeline(response, limitCover, writer)
     if (!response.complete) throw new Error('Incomplete cover download')
     return true
   } catch (error) {

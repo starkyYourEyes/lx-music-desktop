@@ -75,6 +75,14 @@ declare global {
       meta: MusicInfoMeta_local
     }
 
+    interface MusicInfoMF extends MusicInfoBase<'mf'> {
+      meta: MusicInfoMetaBase & {
+        pluginId: string
+        track: string
+        platform?: string
+      }
+    }
+
     interface MusicInfoWebDAV extends MusicInfoBase<'webdav'> {
       meta: MusicInfoMeta_webdav
     }
@@ -113,7 +121,7 @@ declare global {
     }
 
     type MusicInfoOnline = MusicInfo_online_common | MusicInfo_kg | MusicInfo_tx | MusicInfo_mg
-    type MusicInfo = MusicInfoOnline | MusicInfoLocal | MusicInfoWebDAV
+    type MusicInfo = MusicInfoOnline | MusicInfoLocal | MusicInfoWebDAV | MusicInfoMF
 
     interface PlayableMusicUrlResult {
       url: string
@@ -123,6 +131,7 @@ declare global {
 
     interface MusicUrlResult {
       url: string
+      reportedQuality?: LX.Quality
       quality: LX.Quality
       musicInfo: MusicInfoOnline
     }

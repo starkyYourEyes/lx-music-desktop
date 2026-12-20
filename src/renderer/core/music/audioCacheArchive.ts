@@ -1,3 +1,4 @@
+import { qualityExtension } from '@common/utils/quality'
 import { DOWNLOAD_STATUS } from '@common/constants'
 import type { AudioCacheCompletedEventV1, AudioCacheKeyV1 } from '@common/storage/cache'
 import { log } from '@common/utils'
@@ -35,10 +36,7 @@ const normalizeDownloadExt = (ext: string, quality: LX.Quality): LX.Download.Fil
   // Keep the container's real extension: the tag writer picks its format from it, and an
   // AAC or Ogg file named .mp3 would get an ID3 tag written into it.
   if (lower == 'flac' || lower == 'wav' || lower == 'ape' || lower == 'mp3' || lower == 'm4a' || lower == 'ogg') return lower
-  if (quality == 'flac' || quality == 'flac24bit') return 'flac'
-  if (quality == 'wav') return 'wav'
-  if (quality == 'ape') return 'ape'
-  return 'mp3'
+  return qualityExtension(quality)
 }
 
 export const buildArchivedDownloadItem = (
@@ -64,6 +62,7 @@ export const buildArchivedDownloadItem = (
       musicInfo: event.musicInfo,
       url: null,
       quality: event.quality,
+      reportedQuality: event.qualityConfirmed ? event.quality : null,
       ext,
       filePath: '',
       fileName,
@@ -107,6 +106,7 @@ export const createAudioCacheArchiver = (deps: AudioCacheArchiverDependencies) =
         provider: event.provider,
         sourceTrackId: event.sourceTrackId,
         quality: event.quality,
+        ...(event.qualityConfirmed ? { qualityConfirmed: true } : {}),
         targetPath: filePath,
       })
       if (!copied) return 'missing'

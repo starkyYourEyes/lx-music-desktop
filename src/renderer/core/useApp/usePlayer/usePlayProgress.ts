@@ -58,7 +58,10 @@ export default () => {
     if (!musicInfo.id) return
     if (maxTime != null) setMaxplayTime(maxTime)
     console.log('setProgress', time, maxTime)
-    if (time > 0) restorePlayTime = time
+    const interactive = origin == 'bar' || origin == 'lyric' || origin == 'hotkey' || origin == 'media_session'
+    // A live seek can generate another playing event. Replaying the target
+    // there would interrupt the fade-in or rewind a later resume.
+    restorePlayTime = interactive && getDuration() ? 0 : time
     if (mediaBuffer.playTime) {
       clearBufferTimeout()
       mediaBuffer.playTime = time
@@ -68,7 +71,7 @@ export default () => {
     const toMs = Math.round(time * 1000)
     if (fromMs != toMs) window.app_event.playbackSeek({ origin, fromMs, toMs })
     setNowPlayTime(time)
-    setCurrentTime(time)
+    setCurrentTime(time, interactive)
 
     // if (!isPlay) audio.play()
   }
@@ -127,9 +130,8 @@ export default () => {
   }
 
   const handleSetPlayInfo = () => {
-    // restorePlayTime = playProgress.nowPlayTime
-    setCurrentTime(restorePlayTime = playProgress.nowPlayTime)
-    // setMaxplayTime(playProgress.maxPlayTime)
+    // musicToggled fires while the outgoing track may still be audible.
+    restorePlayTime = playProgress.nowPlayTime
     handlePause()
   }
 

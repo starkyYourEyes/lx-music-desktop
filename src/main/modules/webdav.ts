@@ -6,6 +6,7 @@ import { Readable } from 'node:stream'
 import { request } from 'undici'
 import { detect } from 'jschardet'
 import iconv from 'iconv-lite'
+import { AudioHeaderProbe, type AudioHeader } from '@common/utils/audioHeader'
 import { decodeKrc } from '@common/utils/lyricUtils/kg'
 import { formatPlayTime } from '@common/utils/common'
 import type { IAudioMetadata, IComment } from 'music-metadata/lib/type'
@@ -46,6 +47,7 @@ interface WebDAVEntry {
 }
 
 interface WebDAVTokenInfo {
+  audioHeader?: AudioHeader
   targetUrl: string
   ext: string
   config: LX.Music.WebDAVConfig
@@ -600,6 +602,11 @@ const sendPlain = (res: ServerResponse, statusCode: number, message: string) => 
   res.end(message)
 }
 
+export const getWebDAVStreamHeader = (token: string): AudioHeader | null => {
+  const info = tokens.get(token)
+  return info && info.expiresAt >= Date.now() ? info.audioHeader ?? null : null
+}
+
 const streamWebDAVMusic = async(req: IncomingMessage, res: ServerResponse, token: string) => {
   const info = tokens.get(token)
   if (!info || info.expiresAt < Date.now()) {
@@ -639,6 +646,20 @@ const streamWebDAVMusic = async(req: IncomingMessage, res: ServerResponse, token
   }
   res.writeHead(upstream.statusCode, responseHeaders)
   res.once('close', () => { discardBody(upstream.body) })
+  const fromStart = upstream.statusCode == 200 ||
+    (upstream.statusCode == 206 && /^bytes 0-/i.test(String(upstream.headers['content-range'])))
+  if (fromStart && !info.audioHeader) {
+    // Observe the existing response. Keep only the result on the token, never the stream or its buffers.
+    const probe = new AudioHeaderProbe()
+    let offset = 0
+    const observe = (bytes: Buffer) => {
+      probe.push(offset, bytes)
+      offset += bytes.length
+      if (probe.result) info.audioHeader = probe.result
+      if (probe.finished) upstream.body.off('data', observe)
+    }
+    upstream.body.on('data', observe)
+  }
   upstream.body.pipe(res)
 }
 

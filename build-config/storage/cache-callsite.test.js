@@ -456,6 +456,7 @@ describe('scoped cache ownership callsites', () => {
       assert.deepEqual(await result, {
         url: 'https://media.invalid/account-a',
         quality: '320k',
+        reportedQuality: '320k',
         musicInfo: music('wy-track', 'wy'),
       })
       assert.deepEqual(harness.cacheReads, [{

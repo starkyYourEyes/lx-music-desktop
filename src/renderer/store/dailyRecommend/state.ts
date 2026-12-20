@@ -6,7 +6,7 @@ import { tempListMeta } from '@renderer/store/list/state'
 export const DAILY_RECOMMEND_LIST_ID = 'wy_daily_recommend'
 export const DAILY_RECOMMEND_TEMP_LIST_ID = `wy__${DAILY_RECOMMEND_LIST_ID}`
 
-export const dailyRecommendSongs = shallowReactive<LX.Music.MusicInfoOnline[]>([])
+export const dailyRecommendSongs = shallowReactive<LX.Netease.PlaylistDetailInfo['list']>([])
 export const isLoadingDailyRecommend = ref(false)
 
 export const isDailyRecommendPlayingList = computed(() => {

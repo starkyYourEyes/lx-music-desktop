@@ -15,6 +15,7 @@ import playback from './playback'
 import performance from './performance'
 import { createRendererShutdownBridge } from './rendererShutdown'
 import music from './music'
+import musicFree from './musicFree'
 import webdav from './webdav'
 import localMusic from './localMusic'
 import download from './download'
@@ -77,6 +78,7 @@ export default () => {
     await rendererShutdown.flushPlayback()
   })
   music()
+  musicFree()
   webdav()
   localMusic()
   download()

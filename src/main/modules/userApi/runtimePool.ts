@@ -102,6 +102,7 @@ export interface UserApiRuntimePool {
   handleGetProxy(senderId: number, envelope: LX.UserApi.UserApiRuntimeControlEnvelope): boolean
   invalidate(apiId: string, kind: 'sourceChanged' | 'runtimeCrash'): Promise<void>
   dispose(apiId: string, options: { clearSession: boolean }): Promise<void>
+  suspend(): Promise<void>
   disposeAll(): Promise<void>
   getStatus(apiId: string): LX.UserApi.UserApiStatus
   send<T>(apiId: string, name: string, payload: T): boolean
@@ -902,19 +903,23 @@ export const createUserApiRuntimePool: CreateUserApiRuntimePool = deps => {
     broadcast(USER_API_RENDERER_EVENT_NAME.proxyUpdate, deps.getProxy())
   })
 
+  const suspend: UserApiRuntimePool['suspend'] = async() => {
+    const ids = new Set([
+      ...recordsByApiId.keys(),
+      ...creatingByApiId.keys(),
+      ...retiringCreationsByApiId.keys(),
+      ...retiringByApiId.keys(),
+    ])
+    const results = await Promise.allSettled([...ids].map(async apiId => {
+      return dispose(apiId, { clearSession: false })
+    }))
+    const failed = results.find((result): result is PromiseRejectedResult => result.status == 'rejected')
+    if (failed) throw failed.reason
+  }
+
   const disposeAll: UserApiRuntimePool['disposeAll'] = async() => {
     try {
-      const ids = new Set([
-        ...recordsByApiId.keys(),
-        ...creatingByApiId.keys(),
-        ...retiringCreationsByApiId.keys(),
-        ...retiringByApiId.keys(),
-      ])
-      const results = await Promise.allSettled([...ids].map(async apiId => {
-        return dispose(apiId, { clearSession: false })
-      }))
-      const failed = results.find((result): result is PromiseRejectedResult => result.status == 'rejected')
-      if (failed) throw failed.reason
+      await suspend()
     } finally {
       unsubscribeProxy()
     }
@@ -936,6 +941,7 @@ export const createUserApiRuntimePool: CreateUserApiRuntimePool = deps => {
     handleGetProxy,
     invalidate,
     dispose,
+    suspend,
     disposeAll,
     getStatus,
     send,

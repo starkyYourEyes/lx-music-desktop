@@ -30,6 +30,8 @@ export const canStartPlayback = (source: LX.Source): boolean => {
 }
 
 export const canOpenPrimaryDownload = (source: LX.Source): boolean => {
+  if (source == 'mf') return ['dual', 'mf'].includes(appSetting['common.sourceFramework'])
+  if (appSetting['common.sourceFramework'] == 'mf') return false
   return canOpenPrimaryDownloadWithRegistry(
     source,
     getPlaybackPrimarySource(appSetting, source),

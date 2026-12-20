@@ -1,5 +1,6 @@
 import {
   isEmpty,
+  pausing,
   playerResourceController,
   setPause,
   setPlay,
@@ -51,6 +52,7 @@ export interface SetMusicUrlOptions {
   reason?: ForegroundPlaybackRequestInput['reason']
   startTime?: number
   shouldPlay?: boolean
+  crossfadeMs?: number
 }
 
 interface PlayMusicByInfoOptions extends SetMusicUrlOptions {
@@ -92,6 +94,7 @@ const normalizeSetMusicUrlOptions = (
   reason: options.reason ?? 'initial',
   startTime: options.startTime ?? 0,
   shouldPlay: options.shouldPlay ?? true,
+  crossfadeMs: options.crossfadeMs ?? 0,
 })
 
 const normalizePlayMusicByInfoOptions = (options?: PlayMusicByInfoOptions): Required<PlayMusicByInfoOptions> => {
@@ -99,6 +102,7 @@ const normalizePlayMusicByInfoOptions = (options?: PlayMusicByInfoOptions): Requ
     reason: options?.reason ?? 'initial',
     startTime: options?.startTime ?? 0,
     shouldPlay: options?.shouldPlay ?? true,
+    crossfadeMs: 0,
     listId: options?.listId ?? null,
     isTempPlay: options?.isTempPlay ?? true,
     clearTempList: options?.clearTempList ?? true,
@@ -171,6 +175,7 @@ export interface PlaybackActionController {
   ) => Promise<void>
   setLoadedMusicIdentity: (identity: string) => void
   getLoadedMusicIdentity: () => string
+  setPendingPlay: (shouldPlay: boolean) => boolean
   cancel: (reason: ForegroundCancelReason) => void
   dispose: () => void
 }
@@ -194,6 +199,7 @@ export const createPlaybackActionController: CreatePlaybackActionController = de
     token: number
     songIdentity: string
     options: Required<SetMusicUrlOptions>
+    bound: boolean
     terminalFailureEmitted: boolean
   }
   let nextToken = 0
@@ -221,11 +227,13 @@ export const createPlaybackActionController: CreatePlaybackActionController = de
       deps.coordinator.cancelForeground('songChanged')
       return
     }
+    binding.bound = true
     deps.resource.setResource(resource.url, {
       startTime: binding.options.startTime,
       shouldPlay: binding.options.shouldPlay,
       resource,
       preloadedAudio: deps.coordinator.takePreloadedAudio?.(resource),
+      ...(binding.options.crossfadeMs && { crossfadeMs: binding.options.crossfadeMs }),
     })
   }
   const fail = (binding: ActiveForegroundBinding, error: LX.Playback.SourceError) => {
@@ -269,11 +277,18 @@ export const createPlaybackActionController: CreatePlaybackActionController = de
         token: ++nextToken,
         songIdentity: getPlaybackSongIdentity(info),
         options: normalized,
+        bound: false,
         terminalFailureEmitted: false,
       }
       active = binding
       loadedMusicIdentity = ''
-      deps.resource.setStop()
+      const fading = normalized.crossfadeMs ? null : deps.resource.fadeOut?.()
+      if (fading) {
+        await fading.promise
+        // A newer selection can share this fade, and stop can interrupt it.
+        if (active !== binding) return
+      }
+      if (!normalized.crossfadeMs) deps.resource.setStop()
       try {
         const resource = await deps.coordinator.startForeground({
           musicInfo: info,
@@ -281,6 +296,7 @@ export const createPlaybackActionController: CreatePlaybackActionController = de
         })
         bind(binding, resource)
       } catch (error) {
+        if (normalized.crossfadeMs && isCurrent(binding)) deps.resource.setStop()
         fail(binding, isPlaybackSourceError(error) ? error : createPlaybackSourceError({
           message: error instanceof Error ? error.message : 'Playback resolution failed',
           scope: 'candidate',
@@ -288,6 +304,11 @@ export const createPlaybackActionController: CreatePlaybackActionController = de
           cause: error,
         }))
       }
+    },
+    setPendingPlay(shouldPlay) {
+      if (!active || active.bound || active.terminalFailureEmitted || !isCurrent(active)) return false
+      active.options.shouldPlay = shouldPlay
+      return true
     },
     setLoadedMusicIdentity(identity) { loadedMusicIdentity = identity },
     getLoadedMusicIdentity: () => loadedMusicIdentity,
@@ -306,7 +327,9 @@ const requireActionController = (): PlaybackActionController => {
   return actionControllerInstance
 }
 
-export const initializePlaybackActionController = (): PlaybackActionController => {
+export const initializePlaybackActionController = (
+  setPlaybackQuality: (value: LX.Quality | null) => void = value => { currentPlaybackQuality.value = value },
+): PlaybackActionController => {
   actionControllerInstance ??= createPlaybackActionController({
     coordinator: playbackResolutionCoordinator,
     resource: playerResourceController,
@@ -325,7 +348,7 @@ export const initializePlaybackActionController = (): PlaybackActionController =
     },
     scheduleAutoSkip: addDelayNextTimeout,
     clearLoadTimeout,
-    setPlaybackQuality: value => { currentPlaybackQuality.value = value },
+    setPlaybackQuality,
   })
   return actionControllerInstance
 }
@@ -590,7 +613,7 @@ export const getNextPlayMusicInfo = async(
   automatic = true,
 ): Promise<LX.Player.PlayMusicInfo | null> => selectNextPlayMusicInfo(excluded, automatic, true, () => {})
 
-const handlePlayNext = (nextPlayMusicInfo: LX.Player.PlayMusicInfo, options: PlaybackAdvanceOptions) => {
+const handlePlayNext = (nextPlayMusicInfo: LX.Player.PlayMusicInfo, options: PlaybackAdvanceOptions, crossfadeMs = 0) => {
   emitPlaybackAdvance(options)
   setPlayMusicInfo(
     nextPlayMusicInfo.listId,
@@ -598,11 +621,12 @@ const handlePlayNext = (nextPlayMusicInfo: LX.Player.PlayMusicInfo, options: Pla
     nextPlayMusicInfo.isTempPlay,
     selectionIntent(options),
   )
-  handlePlay()
+  handlePlay({ crossfadeMs })
 }
 
 export const playNext = async(
   options: PlaybackAdvanceOptions = { automatic: false, reason: 'next', startReason: 'next' },
+  crossfade?: (identity: string) => number,
 ): Promise<void> => {
   const usePreload = appSetting['player.preloadNext'] && appSetting['player.autoSkipOnError']
   if (!options.automatic && preloadFailureState.stopped) resetPreloadFailures()
@@ -627,6 +651,9 @@ export const playNext = async(
   let emptyList = false
   const next = await selectNextPlayMusicInfo(excluded, options.automatic, false, () => { emptyList = true })
   if (current != playMusicInfo.musicInfo || listId != playInfo.playerListId) return
+  // Revalidate after async list filtering, before consuming any queue entries.
+  const overlap = crossfade && next ? crossfade(getPlaybackSongIdentity(next.musicInfo)) : 0
+  if (crossfade && !overlap) return
   if (!next) {
     if (excluded.size) {
       stop()
@@ -640,7 +667,7 @@ export const playNext = async(
   } else if (usePreload) {
     while (tempPlayList.length && excluded.has(getPlaybackSongIdentity(tempPlayList[0].musicInfo))) removeTempPlayList(0)
   }
-  handlePlayNext(next, options)
+  handlePlayNext(next, options, overlap)
 }
 
 export const playPrev = async(
@@ -743,6 +770,7 @@ export const play = (reason: PlaybackPauseReason = 'user') => {
   if (playMusicInfo.musicInfo == null) return
   if (reason == 'user') window.app_event.playbackNewAttempt()
   window.app_event.playbackResumeRequested(reason)
+  if (actionControllerInstance?.setPendingPlay(true)) return
   if (isEmpty()) {
     void setMusicUrl(playMusicInfo.musicInfo)
     return
@@ -752,6 +780,7 @@ export const play = (reason: PlaybackPauseReason = 'user') => {
 
 export const pause = (reason: PlaybackPauseReason = 'user') => {
   window.app_event.playbackPauseRequested(reason)
+  actionControllerInstance?.setPendingPlay(false)
   setPause()
 }
 
@@ -764,7 +793,7 @@ export const stop = () => {
 
 export const togglePlay = () => {
   window.lx.isPlayedStop &&= false
-  if (isPlay.value) pause()
+  if (isPlay.value && !pausing()) pause()
   else play()
 }
 

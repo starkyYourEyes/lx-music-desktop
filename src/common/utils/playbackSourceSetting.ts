@@ -9,7 +9,7 @@ export const getPlaybackPrimarySource = (
   setting: Pick<LX.AppSetting, 'common.apiSource'> & Partial<Pick<LX.AppSetting, 'common.apiSourceByPlatform'>>,
   platform?: LX.Source,
 ): string => {
-  const apiId = platform && platform != 'local' && platform != 'webdav'
+  const apiId = platform && platform != 'local' && platform != 'webdav' && platform != 'mf'
     ? setting['common.apiSourceByPlatform']?.[platform]
     : undefined
   return typeof apiId == 'string' && apiId ? apiId : setting['common.apiSource']

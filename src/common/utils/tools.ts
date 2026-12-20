@@ -1,4 +1,29 @@
-// 业务工具方法
+import { hasQuality } from '@common/utils/quality'
+
+const fixQualityAliases = (meta: {
+  qualitys?: Array<{ type: string }>
+  _qualitys?: Record<string, { size: string | null }>
+}) => {
+  const map = meta._qualitys
+  if (!map) return
+  if (map.flac24bit && !hasQuality(map, 'flac24bit')) {
+    delete map.flac24bit
+    if (meta.qualitys) meta.qualitys = meta.qualitys.filter(entry => entry.type != 'flac24bit')
+  }
+  if (!map.hires && !map.flac32bit) return
+  map.flac24bit ??= map.hires ?? map.flac32bit
+  delete map.hires
+  delete map.flac32bit
+  if (!meta.qualitys) return
+  let hasHiRes = meta.qualitys.some(entry => entry.type == 'flac24bit')
+  meta.qualitys = meta.qualitys.filter(entry => {
+    if (entry.type != 'hires' && entry.type != 'flac32bit') return true
+    if (hasHiRes) return false
+    entry.type = 'flac24bit'
+    hasHiRes = true
+    return true
+  })
+}
 
 export const toNewMusicInfo = (oldMusicInfo: any): LX.Music.MusicInfo => {
   const meta: Record<string, any> = {
@@ -15,23 +40,19 @@ export const toNewMusicInfo = (oldMusicInfo: any): LX.Music.MusicInfo => {
     meta: meta as LX.Music.MusicInfoOnline['meta'],
   }
 
-  if (oldMusicInfo.source == 'local') {
+  if (oldMusicInfo.source == 'mf') {
+    meta.pluginId = oldMusicInfo.pluginId
+    meta.track = oldMusicInfo.track
+    if (oldMusicInfo.platform === '猫耳FM' || oldMusicInfo.platform === 'udio') meta.platform = oldMusicInfo.platform
+    newInfo.id = `mf_${oldMusicInfo.pluginId}_${oldMusicInfo.songmid}`
+  } else if (oldMusicInfo.source == 'local') {
     meta.filePath = oldMusicInfo.filePath ?? oldMusicInfo.songmid ?? ''
     meta.ext = oldMusicInfo.ext ?? /\.(\w+)$/.exec(meta.filePath)?.[1] ?? ''
   } else {
     meta.qualitys = oldMusicInfo.types
     meta._qualitys = oldMusicInfo._types
     meta.albumId = oldMusicInfo.albumId
-    if (meta._qualitys.flac32bit && !meta._qualitys.flac24bit) {
-      meta._qualitys.flac24bit = meta._qualitys.flac32bit
-      delete meta._qualitys.flac32bit
-
-      meta.qualitys = (meta.qualitys as any[]).map(quality => {
-        if (quality.type == 'flac32bit') quality.type = 'flac24bit'
-        return quality
-      })
-    }
-
+    fixQualityAliases(meta)
     switch (oldMusicInfo.source) {
       case 'kg':
         meta.hash = oldMusicInfo.hash
@@ -65,7 +86,13 @@ export const toOldMusicInfo = (minfo: LX.Music.MusicInfo) => {
     img: minfo.meta.picUrl ?? '',
     typeUrl: {},
   }
-  if (minfo.source == 'local') {
+  if (minfo.source == 'mf') {
+    oInfo.pluginId = minfo.meta.pluginId
+    oInfo.track = minfo.meta.track
+    if (minfo.meta.platform) oInfo.platform = minfo.meta.platform
+    oInfo.types = []
+    oInfo._types = {}
+  } else if (minfo.source == 'local') {
     oInfo.filePath = minfo.meta.filePath
     oInfo.ext = minfo.meta.ext
     oInfo.albumId = ''
@@ -108,22 +135,9 @@ export const toOldMusicInfo = (minfo: LX.Music.MusicInfo) => {
  * @param musicInfo
  */
 export const fixNewMusicInfoQuality = (musicInfo: LX.Music.MusicInfo) => {
-  if (musicInfo.source == 'local' || musicInfo.source == 'webdav') return musicInfo
+  if (musicInfo.source == 'local' || musicInfo.source == 'webdav' || musicInfo.source == 'mf') return musicInfo
 
-  // @ts-expect-error
-  if (musicInfo.meta._qualitys.flac32bit && !musicInfo.meta._qualitys.flac24bit) {
-    // @ts-expect-error
-    musicInfo.meta._qualitys.flac24bit = musicInfo.meta._qualitys.flac32bit
-    // @ts-expect-error
-    delete musicInfo.meta._qualitys.flac32bit
-
-    musicInfo.meta.qualitys = musicInfo.meta.qualitys.map(quality => {
-      // @ts-expect-error
-      if (quality.type == 'flac32bit') quality.type = 'flac24bit'
-      return quality
-    })
-  }
-
+  fixQualityAliases(musicInfo.meta)
   return musicInfo
 }
 

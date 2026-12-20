@@ -1,3 +1,4 @@
+import { QUALITY_ORDER } from '../utils/quality'
 import type {
   ListeningBucketV1,
   ListeningStatsV1,
@@ -35,7 +36,6 @@ const MAX_PLAYABLE_PAYLOAD_BYTES = 128 * 1024
 const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER
 const MAX_JSON_DEPTH = 64
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
-const QUALITY_VALUES = new Set(['128k', '320k', 'flac', 'flac24bit', '192k', 'ape', 'wav'])
 
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 type PlaybackStartMode = 'activity' | 'resume-only' | 'private'
@@ -250,7 +250,7 @@ const assertQualitys = (value: unknown, field: string, kg = false): void => {
   for (const quality of value) {
     assertRecord(quality, field)
     assertExactKeys(quality, field, kg ? ['type', 'size', 'hash'] : ['type', 'size'])
-    assertOneOf(quality.type, field, Array.from(QUALITY_VALUES))
+    assertOneOf(quality.type, field, QUALITY_ORDER)
     if (quality.size !== null) assertString(quality.size, field)
     if (kg) assertString(quality.hash, field)
   }
@@ -259,7 +259,7 @@ const assertQualitys = (value: unknown, field: string, kg = false): void => {
 const assertQualityMap = (value: unknown, field: string, kg = false): void => {
   assertRecord(value, field)
   for (const [quality, entry] of Object.entries(value)) {
-    assertOneOf(quality, field, Array.from(QUALITY_VALUES))
+    assertOneOf(quality, field, QUALITY_ORDER)
     assertRecord(entry, field)
     assertExactKeys(entry, field, kg ? ['size', 'hash'] : ['size'])
     if (entry.size !== null) assertString(entry.size, field)
@@ -307,7 +307,7 @@ const projectMusicInfo = (value: unknown, field: string): LX.Music.MusicInfo => 
   assertRecord(value, field)
   for (const key of ['id', 'source', 'name', 'singer', 'interval', 'meta']) if (!Object.hasOwn(value, key)) invalidField(field)
   assertString(value.id, field)
-  assertOneOf(value.source, field, ['local', 'webdav', 'kw', 'kg', 'tx', 'wy', 'mg'])
+  assertOneOf(value.source, field, ['local', 'webdav', 'mf', 'kw', 'kg', 'tx', 'wy', 'mg'])
   assertString(value.name, field)
   assertString(value.singer, field)
   if (value.interval !== null) assertString(value.interval, field)
@@ -322,12 +322,24 @@ const projectMusicInfo = (value: unknown, field: string): LX.Music.MusicInfo => 
     if (value.meta.toggleMusicInfo === null) meta.toggleMusicInfo = null
     else {
       const toggle = projectMusicInfo(value.meta.toggleMusicInfo, field)
-      if (toggle.source == 'local' || toggle.source == 'webdav') invalidField(field)
+      if (toggle.source == 'local' || toggle.source == 'webdav' || toggle.source == 'mf') invalidField(field)
       meta.toggleMusicInfo = toggle as unknown as JsonValue
     }
   }
 
   switch (value.source) {
+    case 'mf': {
+      assertUtf8String(value.meta.pluginId, field, 64)
+      assertUtf8String(value.meta.track, field, 8192)
+      if (!/^[a-f0-9]{32}$/.test(value.meta.pluginId) || value.id != `mf_${value.meta.pluginId}_${String(meta.songId)}`) invalidField(field)
+      const track: unknown = JSON.parse(value.meta.track)
+      assertRecord(track, field)
+      if (track.id !== meta.songId) invalidField(field)
+      meta.pluginId = value.meta.pluginId
+      meta.track = value.meta.track
+      if (value.meta.platform === '猫耳FM' || value.meta.platform === 'udio') meta.platform = value.meta.platform
+      break
+    }
     case 'local':
       for (const key of ['filePath', 'ext']) if (!Object.hasOwn(value.meta, key)) invalidField(field)
       if (typeof value.meta.filePath != 'string' || !value.meta.filePath) invalidField(field)

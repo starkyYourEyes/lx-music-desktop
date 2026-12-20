@@ -1,4 +1,7 @@
+import type { Media } from '@common/musicFree'
+import { PREMIUM_QUALITIES, getQualityOrder, matchesQuality, qualityExtension } from '@common/utils/quality'
 import {
+  musicFree,
   downloadTasksGet,
   // downloadListClear,
   downloadTasksCreate,
@@ -62,6 +65,7 @@ interface TaskRun {
   release: () => void
   cancelled: boolean
   started: boolean
+  downloadId?: string
   start: Promise<void>
   finishing?: Promise<void>
   refreshing: Set<Promise<void>>
@@ -80,27 +84,20 @@ const releaseTask = (run: TaskRun) => {
   }
 }
 
-// const initDownloadList = (list: LX.Download.ListItem[]) => {
-//   downloadList.splice(0, downloadList.length, ...list)
-// }
-
+let loadingList: Promise<LX.Download.ListItem[]> | undefined
 export const getDownloadList = async(): Promise<LX.Download.ListItem[]> => {
-  if (!downloadList.length) {
-    const list = await downloadTasksGet()
+  if (downloadList.length) return downloadList
+  return loadingList ??= downloadTasksGet().then(list => {
     for (const downloadInfo of list) {
       markRaw(downloadInfo.metadata)
-      switch (downloadInfo.status) {
-        case DOWNLOAD_STATUS.RUN:
-        case DOWNLOAD_STATUS.WAITING:
-          downloadInfo.status = DOWNLOAD_STATUS.PAUSE
-          downloadInfo.statusText = window.i18n.t('download___status_paused')
-        default:
-          break
+      if (downloadInfo.status == DOWNLOAD_STATUS.RUN || downloadInfo.status == DOWNLOAD_STATUS.WAITING) {
+        downloadInfo.status = DOWNLOAD_STATUS.PAUSE
+        downloadInfo.statusText = window.i18n.t('download___status_paused')
       }
     }
     arrPush(downloadList, list)
-  }
-  return downloadList
+    return downloadList
+  }).finally(() => { loadingList = undefined })
 }
 
 const addTasks = async(list: LX.Download.ListItem[]) => {
@@ -122,7 +119,7 @@ const setStatusText = (downloadInfo: LX.Download.ListItem, text: string) => { //
 }
 
 const setUrl = (downloadInfo: LX.Download.ListItem, url: string) => {
-  downloadInfo.metadata.url = url
+  downloadInfo.metadata.url = downloadInfo.metadata.musicInfo.source == 'mf' ? null : url
   throttleUpdateTask([downloadInfo])
 }
 
@@ -190,29 +187,27 @@ const getProxy = () => {
     port: parseInt(proxy.envProxy.port || '80'),
   } : undefined
 }
-/**
- * 设置歌曲meta信息
- * @param downloadInfo 下载任务信息
- */
-const saveMeta = async(downloadInfo: LX.Download.ListItem) => {
+
+const getDownloadLyrics = async(musicInfo: LX.Download.MusicInfo): Promise<LX.Music.LyricInfo | null> => {
+  if (!appSetting['download.isDownloadLrc'] && !appSetting['download.isEmbedLyric']) return null
+  try {
+    if (musicInfo.source == 'mf') return await musicFree('lyric', { id: musicInfo.meta.pluginId, track: musicInfo.meta.track })
+    return await getLyricInfo({ musicInfo, isRefresh: false, allowToggleSource: appSetting['download.isUseOtherSource'] })
+  } catch {
+    // A missing lyric should not fail an otherwise successful download.
+    return null
+  }
+}
+
+const saveMeta = async(downloadInfo: LX.Download.ListItem, lyrics: ReturnType<typeof getDownloadLyrics>) => {
   if (downloadInfo.metadata.quality === 'ape') return
-  const isUseOtherSource = appSetting['download.isUseOtherSource']
-  const tasks: [Promise<string | null>, Promise<LX.Player.LyricInfo | null>] = [
-    appSetting['download.isEmbedPic']
-      ? downloadInfo.metadata.musicInfo.meta.picUrl
-        ? Promise.resolve(downloadInfo.metadata.musicInfo.meta.picUrl)
-        : getPicUrl({ musicInfo: downloadInfo.metadata.musicInfo, isRefresh: false, allowToggleSource: isUseOtherSource }).catch(err => {
-          console.log(err)
-          return null
-        })
-      : Promise.resolve(null),
-    appSetting['download.isEmbedLyric']
-      ? getLyricInfo({ musicInfo: downloadInfo.metadata.musicInfo, isRefresh: false, allowToggleSource: isUseOtherSource }).catch(err => {
-        console.log(err)
-        return null
-      })
-      : Promise.resolve(null),
-  ]
+  const { musicInfo } = downloadInfo.metadata
+  const pic = appSetting['download.isEmbedPic']
+    ? musicInfo.meta.picUrl ?? (musicInfo.source == 'mf'
+      ? null
+      : getPicUrl({ musicInfo, isRefresh: false, allowToggleSource: appSetting['download.isUseOtherSource'] }).catch(() => null))
+    : null
+  const tasks = [pic, appSetting['download.isEmbedLyric'] ? lyrics : null] as const
   await Promise.all(tasks).then(async([imgUrl, lyrics]) => {
     const info = {
       filePath: downloadInfo.metadata.filePath,
@@ -232,20 +227,10 @@ const saveMeta = async(downloadInfo: LX.Download.ListItem) => {
  * 保存歌词文件
  * @param downloadInfo 下载任务信息
  */
-const downloadLyric = async(downloadInfo: LX.Download.ListItem) => {
+const downloadLyric = async(downloadInfo: LX.Download.ListItem, lyrics: ReturnType<typeof getDownloadLyrics>) => {
   if (!appSetting['download.isDownloadLrc']) return
-  // Like saveMeta, a lyric that cannot be fetched (e.g. instrumental tracks without a timed lyric)
-  // only skips the .lrc file; write failures below still fail the task.
-  await getLyricInfo({
-    musicInfo: downloadInfo.metadata.musicInfo,
-    isRefresh: false,
-    allowToggleSource: appSetting['download.isUseOtherSource'],
-  }).catch(err => {
-    console.log(err)
-    return null
-  }).then(async lrcs => {
+  await lyrics.then(async lrcs => {
     if (lrcs?.lyric) {
-      lrcs.lyric = fixKgLyric(lrcs.lyric)
       const info = {
         filePath: downloadInfo.metadata.filePath.substring(0, downloadInfo.metadata.filePath.lastIndexOf('.')) + '.lrc',
         format: appSetting['download.lrcFormat'],
@@ -253,51 +238,78 @@ const downloadLyric = async(downloadInfo: LX.Download.ListItem) => {
         downloadTlrc: appSetting['download.isDownloadTLrc'],
         downloadRlrc: appSetting['download.isDownloadRLrc'],
       }
-      await window.lx.worker.download.saveLrc(lrcs, info)
+      await window.lx.worker.download.saveLrc({ ...lrcs, lyric: fixKgLyric(lrcs.lyric) }, info)
     }
   })
 }
 
-const getUrl = async(downloadInfo: LX.Download.ListItem, isRefresh: boolean = false) => {
-  let toggleMusicInfo = downloadInfo.metadata.musicInfo.meta.toggleMusicInfo
-  return (toggleMusicInfo ? getMusicUrl({
-    musicInfo: toggleMusicInfo,
-    isRefresh,
-    quality: downloadInfo.metadata.quality,
-    allowToggleSource: false,
-  }) : Promise.reject(new Error('not found'))).catch(() => {
-    return getMusicUrl({
-      musicInfo: downloadInfo.metadata.musicInfo,
-      isRefresh: false,
-      quality: downloadInfo.metadata.quality,
-      allowToggleSource: appSetting['download.isUseOtherSource'],
-    })
-  }).then(({ url }) => url).catch(() => '')
+let nextDownloadId = 0
+const resolveDownloadUrl = async(downloadInfo: LX.Download.ListItem, isRefresh = false, run?: TaskRun): Promise<Media> => {
+  const { musicInfo, quality } = downloadInfo.metadata
+  if (musicInfo.source == 'mf') {
+    const downloadId = String(++nextDownloadId)
+    if (run) run.downloadId = downloadId
+    try {
+      return await musicFree('media', {
+        id: musicInfo.meta.pluginId, track: musicInfo.meta.track, quality, strict: appSetting['player.strictQuality'], downloadId,
+      })
+    } finally {
+      if (run) run.downloadId = undefined
+    }
+  }
+  const toggleMusicInfo = musicInfo.meta.toggleMusicInfo
+  if (toggleMusicInfo) {
+    try {
+      return await getMusicUrl({ musicInfo: toggleMusicInfo, isRefresh, quality, allowToggleSource: false })
+    } catch {}
+  }
+  return getMusicUrl({ musicInfo, isRefresh, quality, allowToggleSource: appSetting['download.isUseOtherSource'] })
 }
-export const getDownloadUrl = getUrl
+
+export const getDownloadUrl = async(downloadInfo: LX.Download.ListItem, isRefresh = false) => {
+  return resolveDownloadUrl(downloadInfo, isRefresh).then(({ url }) => url).catch(() => '')
+}
+
+const getDownloadExt = (url: string, quality: LX.Quality): LX.Download.FileExt => {
+  try {
+    const ext = new URL(url).pathname.split('.').at(-1)?.toLowerCase()
+    if (ext == 'flac' || ext == 'mp3' || ext == 'wav' || ext == 'ape' || ext == 'm4a' || ext == 'ogg') return ext
+    if (ext == 'mp4') return 'm4a'
+  } catch {}
+  return qualityExtension(quality)
+}
+
+const applyDownloadUrl = (item: LX.Download.ListItem, result: Media, refreshing = false) => {
+  const { metadata } = item
+  const strict = appSetting['player.strictQuality']
+  const quality = result.reportedQuality ?? result.quality ?? metadata.quality
+  const ext = getDownloadExt(result.url, quality)
+  // A live downloader and a partial file are bound to the original rendition.
+  const pinned = refreshing || item.downloaded > 0
+  if (!matchesQuality(metadata.quality, result.reportedQuality, strict) || !matchesQuality(metadata.quality, quality, strict) ||
+    (pinned && (quality != metadata.quality || (metadata.ext && metadata.ext != ext) ||
+      (metadata.reportedQuality != null && result.reportedQuality !== metadata.reportedQuality)))) {
+    throw new Error(window.i18n.t('download_status_error_quality'))
+  }
+  if (!pinned && metadata.ext != ext) {
+    metadata.fileName = metadata.fileName.replace(/\.[^.]+$/, '') + '.' + ext
+    metadata.ext = ext
+  }
+  metadata.quality = quality
+  // An unverified partial file stays unverified after the URL is refreshed.
+  metadata.reportedQuality = item.downloaded && !metadata.reportedQuality ? null : result.reportedQuality ?? null
+  setUrl(item, result.url)
+}
+
 const handleRefreshUrl = (run: TaskRun) => {
   const downloadInfo = run.info
   setStatusText(downloadInfo, window.i18n.t('download_status_error_refresh_url'))
-  let toggleMusicInfo = downloadInfo.metadata.musicInfo.meta.toggleMusicInfo
-  const refreshing = (toggleMusicInfo ? getMusicUrl({
-    musicInfo: toggleMusicInfo,
-    isRefresh: true,
-    quality: downloadInfo.metadata.quality,
-    allowToggleSource: false,
-  }) : Promise.reject(new Error('not found'))).catch(() => {
-    return getMusicUrl({
-      musicInfo: downloadInfo.metadata.musicInfo,
-      isRefresh: true,
-      quality: downloadInfo.metadata.quality,
-      allowToggleSource: appSetting['download.isUseOtherSource'],
-    })
-  })
-    .then(({ url }) => url)
-    .catch(() => '')
-    .then(async url => {
+  if (run.refreshing.size) return
+  const refreshing = resolveDownloadUrl(downloadInfo, true, run)
+    .then(async result => {
       if (run.cancelled || !!run.finishing || taskRuns.get(downloadInfo.id) != run) return
-      setUrl(downloadInfo, url)
-      await window.lx.worker.download.updateUrl(downloadInfo.id, url)
+      applyDownloadUrl(downloadInfo, result, true)
+      await window.lx.worker.download.updateUrl(downloadInfo.id, result.url, result.headers)
     })
     .catch(err => {
       if (!run.cancelled && !run.finishing) void finishTask(run, err.message).catch(reportDownloadError)
@@ -307,7 +319,8 @@ const handleRefreshUrl = (run: TaskRun) => {
 }
 
 const runDownloadPostProcess = async(downloadInfo: LX.Download.ListItem): Promise<void> => {
-  const results = await Promise.allSettled([saveMeta(downloadInfo), downloadLyric(downloadInfo)])
+  const lyrics = getDownloadLyrics(downloadInfo.metadata.musicInfo)
+  const results = await Promise.allSettled([saveMeta(downloadInfo, lyrics), downloadLyric(downloadInfo, lyrics)])
   const failed = results.find((result): result is PromiseRejectedResult => result.status == 'rejected')
   if (failed) {
     const error = failed.reason instanceof Error ? failed.reason : new Error(String(failed.reason))
@@ -329,6 +342,9 @@ export const postProcessArchivedDownload = async(downloadInfo: LX.Download.ListI
 export const upsertCompletedDownloadTask = async(downloadInfo: LX.Download.ListItem): Promise<void> => {
   const existing = downloadList.find(item => item.id == downloadInfo.id)
   if (existing != null) {
+    existing.metadata.reportedQuality = downloadInfo.metadata.reportedQuality
+    existing.metadata.quality = downloadInfo.metadata.quality
+    existing.metadata.ext = downloadInfo.metadata.ext
     existing.metadata.filePath = downloadInfo.metadata.filePath
     existing.metadata.fileName = downloadInfo.metadata.fileName
     existing.total = downloadInfo.total
@@ -375,18 +391,24 @@ const finishTask = async(run: TaskRun, message?: string): Promise<void> => {
 
 const handleStartTask = async(run: TaskRun) => {
   const downloadInfo = run.info
-  if (!downloadInfo.metadata.url) {
+  const { metadata } = downloadInfo
+  if (downloadInfo.downloaded && appSetting['player.strictQuality'] && metadata.reportedQuality !== metadata.quality) {
+    throw new Error(window.i18n.t('download_status_error_quality'))
+  }
+  let media: Media | undefined
+  if (metadata.musicInfo.source == 'mf' || !metadata.url || !matchesQuality(metadata.quality, metadata.reportedQuality, appSetting['player.strictQuality'])) {
     setStatusText(downloadInfo, window.i18n.t('download_status_url_getting'))
-    const url = await getUrl(downloadInfo)
-    if (run.cancelled || !canStartDownload()) {
+    const result = await resolveDownloadUrl(downloadInfo, false, run)
+    if (run.cancelled || !canStartDownload() || !frameworkEnabled(metadata.musicInfo)) {
       setStatus(downloadInfo, DOWNLOAD_STATUS.PAUSE)
       releaseTask(run)
       return
     }
-    if (!url) {
+    if (!result.url) {
       throw new Error(window.i18n.t('download_status_error_url_failed'))
     }
-    setUrl(downloadInfo, url)
+    applyDownloadUrl(downloadInfo, result)
+    media = result
   }
   if (run.cancelled || !canStartDownload()) {
     setStatus(downloadInfo, DOWNLOAD_STATUS.PAUSE)
@@ -401,7 +423,9 @@ const handleStartTask = async(run: TaskRun) => {
   setStatusText(downloadInfo, window.i18n.t('download_status_start'))
 
   run.started = true
-  await window.lx.worker.download.startTask(toRaw(downloadInfo), savePath, appSetting['download.skipExistFile'], proxyCallback((event: LX.Download.DownloadTaskActions) => {
+  const task = toRaw(downloadInfo)
+  const transfer = media && metadata.musicInfo.source == 'mf' ? { ...task, metadata: { ...metadata, url: media.url } } : task
+  await window.lx.worker.download.startTask(transfer, savePath, appSetting['download.skipExistFile'], proxyCallback((event: LX.Download.DownloadTaskActions) => {
     if (run.cancelled || !!run.finishing || taskRuns.get(downloadInfo.id) != run) return
     switch (event.action) {
       case 'start':
@@ -428,10 +452,19 @@ const handleStartTask = async(run: TaskRun) => {
       default:
         break
     }
-  }), getProxy())
+  }), getProxy(), media?.headers)
 }
+const frameworkEnabled = (song: LX.Download.MusicInfo) => {
+  const mode = appSetting['common.sourceFramework']
+  return song.source == 'mf' ? mode == 'dual' || mode == 'mf' : mode != 'mf'
+}
+
 const startTask = async(downloadInfo: LX.Download.ListItem) => {
   if (!canStartDownload() || taskRuns.has(downloadInfo.id)) return
+  if (!frameworkEnabled(downloadInfo.metadata.musicInfo)) {
+    setStatus(downloadInfo, DOWNLOAD_STATUS.PAUSE)
+    return
+  }
   const run: TaskRun = {
     info: downloadInfo,
     release: acquireDownloadActivity(),
@@ -446,33 +479,24 @@ const startTask = async(downloadInfo: LX.Download.ListItem) => {
   taskRuns.set(downloadInfo.id, run)
   run.start = handleStartTask(run)
   void run.start.catch(error => {
-    if (run.cancelled) return
+    if (run.cancelled) {
+      if (!run.started) {
+        setStatus(run.info, DOWNLOAD_STATUS.PAUSE)
+        releaseTask(run)
+      }
+      return
+    }
     reportDownloadError(error)
     void finishTask(run, error instanceof Error ? error.message : String(error)).catch(reportDownloadError)
   })
 }
 
-const getStartTask = (list: LX.Download.ListItem[]): LX.Download.ListItem | null => {
-  let downloadCount = 0
-  const waitList = list.filter(item => {
-    // A task whose cancelled run has not settled yet cannot be started (startTask returns early),
-    // so picking it would make checkStartTask loop on it without ever yielding.
-    if (item.status == DOWNLOAD_STATUS.WAITING) return !taskRuns.has(item.id)
-    if (item.status == DOWNLOAD_STATUS.RUN) ++downloadCount
-    return false
-  })
-  // console.log(downloadCount, waitList)
-  return downloadCount < appSetting['download.maxDownloadNum'] ? waitList.shift() ?? null : null
-}
-
 const checkStartTask = async() => {
-  if (!canStartDownload()) return
-  if (runingTask.size >= appSetting['download.maxDownloadNum']) return
-  let result = getStartTask(downloadList)
-  // console.log(result)
-  while (result && canStartDownload()) {
-    await startTask(result)
-    result = getStartTask(downloadList)
+  while (canStartDownload() && runingTask.size < appSetting['download.maxDownloadNum']) {
+    // Skip cancelled runs that are still settling. Never allocate a copy of the waiting list.
+    const next = downloadList.find(item => item.status == DOWNLOAD_STATUS.WAITING && !taskRuns.has(item.id))
+    if (!next) return
+    await startTask(next)
   }
 }
 
@@ -495,20 +519,31 @@ const filterTask = (list: LX.Download.ListItem[]) => {
  * @param list 要下载的歌曲
  * @param quality 下载音质
  */
-export const createDownloadTasks = async(list: LX.Music.MusicInfoOnline[], quality: LX.Quality, listId?: string) => {
+export const createDownloadTasks = async(list: LX.Download.MusicInfo[], quality: LX.Quality, listId?: string) => {
+  list = list.filter(frameworkEnabled).map(item => toRaw(item))
   if (!list.length || !canStartDownload()) return
   const release = acquireDownloadActivity()
   const version = getDownloadGeneration()
   try {
     const qualitys: LX.QualityList = {}
+    const strict = appSetting['player.strictQuality']
+    const tiers = getQualityOrder(quality, strict)
     await Promise.all([...new Set(list.map(info => info.source))].map(async source => {
+      if (source == 'mf') return
       const capabilities = await ensurePrimarySourceCapabilities(source)
       const info = capabilities.sources[source]
-      if (info?.actions.includes('musicUrl')) qualitys[source] = [...info.qualitys]
+      if (!info?.actions.includes('musicUrl')) return
+      qualitys[source] = [...info.qualitys]
+      const wanted = PREMIUM_QUALITIES.filter(q => tiers.includes(q) && info.qualitys.includes(q))
+      if (!wanted.length || !canStartDownload(version)) return
+      const { refreshMusicQualityList } = await import('@renderer/utils/musicSdk/qualityDetail')
+      await refreshMusicQualityList(list.filter((song): song is LX.Music.MusicInfoOnline => song.source == source), wanted)
     }))
     if (!canStartDownload(version)) return
+    await getDownloadList()
+    if (!canStartDownload(version)) return
     const tasks = filterTask(await window.lx.worker.download.createDownloadTasks(list, quality,
-      appSetting['download.fileName'], qualitys, listId))
+      appSetting['download.fileName'], qualitys, listId, strict, window.i18n.t('download_status_error_quality')))
     if (!canStartDownload(version)) return
     if (tasks.length) await addTasks(tasks)
     if (!canStartDownload(version)) {
@@ -547,6 +582,12 @@ export const startDownloadTasks = async(list: LX.Download.ListItem[]) => {
   void checkStartTask()
 }
 
+const cancelRun = (run: TaskRun) => {
+  if (run.cancelled) return
+  run.cancelled = true
+  if (run.downloadId) void musicFree('cancelDownload', { downloadId: run.downloadId }).catch(() => {})
+}
+
 /**
  * 暂停下载任务
  * @param list
@@ -561,10 +602,11 @@ export const pauseDownloadTasks = async(list: LX.Download.ListItem[], remove = f
         pauses.push(run.finishing)
         continue
       }
-      run.cancelled = true
+      cancelRun(run)
       pauses.push((async() => {
         await run.start.catch(() => {})
         await Promise.allSettled(run.refreshing)
+        if (taskRuns.get(downloadInfo.id) !== run) return
         if (run.started) {
           if (remove) await window.lx.worker.download.removeTask(downloadInfo.id)
           else await window.lx.worker.download.pauseTask(downloadInfo.id)
@@ -602,6 +644,11 @@ export const removeDownloadTasks = async(ids: string[]) => {
 }
 
 registerDownloadController({
+  pauseDisabledSources: async() => {
+    await pauseDownloadTasks(downloadList.filter(task =>
+      (task.status == DOWNLOAD_STATUS.WAITING || task.status == DOWNLOAD_STATUS.RUN) && !frameworkEnabled(task.metadata.musicInfo),
+    ))
+  },
   stopScheduling: () => {
     for (const task of downloadList) {
       if (task.status == DOWNLOAD_STATUS.WAITING) setStatus(task, DOWNLOAD_STATUS.PAUSE)
@@ -610,7 +657,7 @@ registerDownloadController({
       run.restartRequested = false
       // A pending URL is not permission to start a new transfer after this transition.
       if (!run.started) {
-        run.cancelled = true
+        cancelRun(run)
         setStatus(run.info, DOWNLOAD_STATUS.PAUSE)
       }
     }

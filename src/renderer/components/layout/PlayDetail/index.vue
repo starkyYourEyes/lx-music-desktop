@@ -19,7 +19,7 @@ transition(enter-active-class="animated slideInRight" leave-active-class="animat
                 b
                 b
             span(v-if="sourceLabel" :class="$style.trackTag") {{ sourceLabel }}
-            span(v-if="currentPlaybackQuality" :class="[$style.trackTag, $style.trackTagAccent]") {{ currentPlaybackQuality }}
+            span(v-if="currentPlaybackQuality" :class="[$style.trackTag, $style.trackTagAccent]" :title="currentPlaybackQuality.detail") {{ currentPlaybackQuality == 'unverified' ? $t('quality__unverified') : currentPlaybackQuality.label || currentPlaybackQuality }}
           h1(:title="musicInfo.name") {{ musicInfo.name || 'LX Music' }}
           div(:class="$style.trackMeta")
             span(v-if="musicInfo.singer" :title="musicInfo.singer") {{ musicInfo.singer }}

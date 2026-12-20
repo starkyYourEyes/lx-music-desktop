@@ -204,3 +204,23 @@ test('GD does not request account cache authorization when it is either primary 
   assert.equal(authorizations, 1)
   assert.equal(await adapter.authorizeMusicUrl({ ...request, apiId: 'user_api_existing' }), null)
 })
+
+test('strict GD requests reject empty, downgraded, or unreported quality without retrying lower bitrates', async() => {
+  for (const body of [{ url: '' }, { url: 'https://audio.test/1', br: 320 }, { url: 'https://audio.test/1' }]) {
+    const { api, calls } = createApi([ok(body)])
+    await assert.rejects(api.getMusicUrl(track, 'flac', true).promise)
+    assert.equal(calls.length, 1)
+  }
+  const { api } = createApi([ok({ url: 'https://audio.test/1' })])
+  const result = await api.getMusicUrl(track, 'flac').promise
+  assert.equal(result.type, undefined)
+  assert.equal(result.resolvedQuality, 'flac')
+})
+
+test('unexpected GD bitrate values do not confirm any quality', async() => {
+  for (const br of [1, 800, 128000]) {
+    const { api } = createApi([ok({ url: 'https://audio.example/track', br })])
+    assert.equal((await api.getMusicUrl(track, 'flac24bit').promise).type, undefined)
+    await assert.rejects(api.getMusicUrl(track, 'flac24bit', true).promise)
+  }
+})

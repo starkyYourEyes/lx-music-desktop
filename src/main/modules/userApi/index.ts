@@ -267,6 +267,11 @@ export const setAllowShowUpdateAlert = async(
 export * from './rendererEvent/rendererEvent'
 
 export default () => {
+  const configuredSources = () => new Set(global.lx.appSetting['common.sourceFramework'] == 'mf' ? [] : [
+    global.lx.appSetting['common.apiSource'],
+    ...Object.values(global.lx.appSetting['common.apiSourceByPlatform'] ?? {}),
+    ...global.lx.appSetting['common.apiFallbackSources'],
+  ].filter(Boolean))
   const runtimePool = initializeUserApiRuntimePool({
     createRuntimeWindow,
     initializeRuntimeWindow,
@@ -285,11 +290,7 @@ export default () => {
     openDevTools,
     showUpdateAlert: sendShowUpdateAlert,
     publishStatus: sendStatusChange,
-    initialConfiguredApiIds: new Set([
-      global.lx.appSetting['common.apiSource'],
-      ...Object.values(global.lx.appSetting['common.apiSourceByPlatform'] ?? {}),
-      ...global.lx.appSetting['common.apiFallbackSources'],
-    ].filter(Boolean)),
+    initialConfiguredApiIds: configuredSources(),
     logError: (message, reason) => log.error(message, reason),
     setTimeout,
     clearTimeout,
@@ -297,21 +298,20 @@ export default () => {
 
   initRendererEvents(runtimePool)
   const applyIdlePolicy = async() => runtimePool.configureIdlePolicy({
-    primaryApiId: global.lx.appSetting['common.apiSource'],
+    primaryApiId: global.lx.appSetting['common.sourceFramework'] == 'mf' ? '' : global.lx.appSetting['common.apiSource'],
     idleMinutes: global.lx.appSetting['performance.sourceIdleMinutes'] ?? 5,
   })
   void applyIdlePolicy().catch(error => log.error('configure user API idle policy failed', error))
   global.lx.event_app.on('updated_config', (keys) => {
-    if (keys.includes('common.apiSource') || keys.includes('performance.sourceIdleMinutes')) {
+    if (keys.includes('common.sourceFramework') && global.lx.appSetting['common.sourceFramework'] == 'mf') {
+      void runtimePool.suspend().catch(error => log.error('suspend LX runtimes failed', error))
+    }
+    if (keys.includes('common.sourceFramework') || keys.includes('common.apiSource') || keys.includes('performance.sourceIdleMinutes')) {
       void applyIdlePolicy().catch(error => log.error('configure user API idle policy failed', error))
     }
-    if (!keys.includes('common.apiSource') && !keys.includes('common.apiFallbackSources') &&
+    if (!keys.includes('common.sourceFramework') && !keys.includes('common.apiSource') && !keys.includes('common.apiFallbackSources') &&
       !keys.includes('common.apiSourceByPlatform')) return
-    const configured = new Set([
-      global.lx.appSetting['common.apiSource'],
-      ...Object.values(global.lx.appSetting['common.apiSourceByPlatform'] ?? {}),
-      ...global.lx.appSetting['common.apiFallbackSources'],
-    ].filter(Boolean))
+    const configured = configuredSources()
     void runtimePool.markConfigured(configured).catch(error => {
       log.error('mark configured user API runtimes failed', error)
     })

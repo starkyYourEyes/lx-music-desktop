@@ -49,12 +49,9 @@ export default ({ isPlay, lyric, playProgress, isShowLyricProgressSetting, offse
     point.x = rect.x
     point.y = rect.y
     let dom = document.elementFromPoint(point.x, point.y)
+    if (!dom) return
     if (dom_pre_line === dom) return
-    if (dom.tagName == 'SPAN') {
-      dom = dom.parentNode.parentNode
-    } else if (dom.classList.contains('line')) {
-      dom = dom.parentNode
-    }
+    dom = dom.closest?.('.line-content') ?? dom
     if (dom.time == null) {
       if (lyric.lines.length) {
         time = dom.classList.contains('pre') ? 0 : lyric.lines[lyric.lines.length - 1].time ?? 0
@@ -111,17 +108,43 @@ export default ({ isPlay, lyric, playProgress, isShowLyricProgressSetting, offse
     msDownY = y
     msDownScrollY = dom_lyric.value.scrollTop
   }
+  // Adapted from LX-music-BLive-desktop's tap gesture. Reuse the existing
+  // line elements so translations and karaoke spans share one timestamp.
+  let press = null
+  const getRow = target => target?.closest('.font-lrc')?.closest('.line-content')
+  const startPress = (event, point) => {
+    const row = appSetting['player.clickLyricSeek'] && getRow(event.target)
+    press = Number.isFinite(row?.time) && row.textContent.trim()
+      ? { row, x: point.clientX, y: point.clientY, start: event.timeStamp } : null
+  }
+  const checkMove = point => {
+    if (press && Math.hypot(point.clientX - press.x, point.clientY - press.y) > 6) press = null
+  }
   const handleLyricMouseDown = event => {
+    if (event.button !== 0 || event.sourceCapabilities?.firesTouchEvents) return
+    startPress(event, event)
     handleLyricDown(event.clientY)
   }
   const handleLyricTouchStart = event => {
     if (event.changedTouches.length) {
       const touch = event.changedTouches[0]
+      startPress(event, touch)
+      if (event.touches.length !== 1) press = null
       handleLyricDown(touch.clientY)
     }
   }
   const handleMouseMsUp = event => {
     isMsDown.value = false
+    if (!press) return
+    const end = event.changedTouches?.[0] ?? event
+    checkMove(end)
+    const tap = press
+    press = null
+    if (!tap || !appSetting['player.clickLyricSeek'] || event.type === 'touchcancel' ||
+        event.timeStamp - tap.start > 250 || !(playProgress.maxPlayTime > 0)) return
+    if (getRow(document.elementFromPoint(end.clientX, end.clientY)) !== tap.row) return
+    time = Math.min(playProgress.maxPlayTime, Math.max(0, (tap.row.time - lyric.offset - lyric.tempOffset) / 1000))
+    handleSkipPlay()
   }
   const handleMove = (y) => {
     if (isMsDown.value) {
@@ -136,17 +159,19 @@ export default ({ isPlay, lyric, playProgress, isShowLyricProgressSetting, offse
     }
   }
   const handleMouseMsMove = event => {
+    checkMove(event)
     handleMove(event.clientY)
   }
   const handleTouchMove = (e) => {
     if (e.changedTouches.length) {
       const touch = e.changedTouches[0]
+      checkMove(touch)
       handleMove(touch.clientY)
     }
   }
 
   const handleWheel = (event) => {
-    console.log(event.deltaY)
+    press = null
     isStopScroll.value ||= true
     if (cancelScrollFn) {
       cancelScrollFn()
@@ -211,15 +236,20 @@ export default ({ isPlay, lyric, playProgress, isShowLyricProgressSetting, offse
     document.addEventListener('mouseup', handleMouseMsUp)
     document.addEventListener('touchmove', handleTouchMove)
     document.addEventListener('touchend', handleMouseMsUp)
+    document.addEventListener('touchcancel', handleMouseMsUp)
 
     initLrc(lyric.lines, null)
   })
 
   onBeforeUnmount(() => {
+    clearLyricScrollTimeout()
+    clearTimeout(delayScrollTimeout)
+    cancelScrollFn?.()
     document.removeEventListener('mousemove', handleMouseMsMove)
     document.removeEventListener('mouseup', handleMouseMsUp)
     document.removeEventListener('touchmove', handleTouchMove)
     document.removeEventListener('touchend', handleMouseMsUp)
+    document.removeEventListener('touchcancel', handleMouseMsUp)
   })
 
   return {

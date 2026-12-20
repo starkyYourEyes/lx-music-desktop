@@ -1,13 +1,12 @@
 const fs = require('fs')
+const { pipeline } = require('stream/promises')
 const fsPromises = fs.promises
-const path = require('path')
+const { rewrite, tempPath } = require('./rewrite')
 const getImgSize = require('image-size')
 const download = require('./downloader')
-const { pipeline } = require('stream/promises')
 
 const FlacProcessor = require('./flac-metadata/index')
 
-const extReg = /^(\.(?:jpe?g|png)).*$/
 const vendor = 'reference libFLAC 1.2.1 20070917'
 
 const writeMeta = async(filePath, meta, picPath) => {
@@ -42,15 +41,10 @@ const writeMeta = async(filePath, meta, picPath) => {
     }
   }
 
-  const reader = fs.createReadStream(filePath)
-  const tempPath = filePath + '.lxmtemp'
-  const writer = fs.createWriteStream(tempPath)
   const flacProcessor = new FlacProcessor()
   flacProcessor.writeMeta(data)
 
-  await pipeline(reader, flacProcessor, writer)
-  await fsPromises.unlink(filePath)
-  await fsPromises.rename(tempPath, filePath)
+  await rewrite(filePath, async output => pipeline(fs.createReadStream(filePath), flacProcessor, output.createWriteStream()))
 }
 
 module.exports = (filePath, meta, proxy) => {
@@ -60,9 +54,7 @@ module.exports = (filePath, meta, proxy) => {
   if (!/^http/.test(picUrl)) {
     return writeMeta(filePath, meta)
   }
-  let ext = path.extname(picUrl)
-  let picPath = filePath.replace(/\.flac$/, '') + (ext ? ext.replace(extReg, '$1') : '.jpg')
-
+  const picPath = tempPath(filePath)
   if (picUrl.includes('music.126.net')) picUrl += `${picUrl.includes('?') ? '&' : '?'}param=500y500`
   return download(picUrl, picPath, proxy).then(async success => {
     if (success) {

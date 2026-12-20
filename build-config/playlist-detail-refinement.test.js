@@ -7,6 +7,7 @@ const loadTsModule = require('../scripts/test-utils/load-ts-module')
 const { loadVueSfc } = require('../scripts/test-utils/load-vue-sfc')
 
 const root = path.resolve(__dirname, '..')
+const qualityBadge = loadTsModule(path.join(root, 'src/renderer/components/material/musicQualityBadge.ts'))
 const utilsPath = path.join(root, 'src/renderer/views/List/MusicList/utils.ts')
 const headerPath = path.join(root, 'src/renderer/views/List/MusicList/components/PlaylistProfileHeader.vue')
 const musicListPath = path.join(root, 'src/renderer/views/List/MusicList/index.vue')
@@ -25,19 +26,19 @@ test('playlist detail utils normalize covers, badges, multi-token filtering, and
   assert.equal(utils.buildCoverUrl('webdav:/music/track.flac'), '')
   assert.equal(utils.buildCoverUrl(''), '')
 
-  assert.deepEqual(utils.getMusicQualityBadge({ meta: { _qualitys: { flac24bit: {} } } }), {
+  assert.deepEqual(qualityBadge.getMusicQualityBadge({ meta: { _qualitys: { flac24bit: {} } } }), {
     key: 'tag__lossless_24bit',
     variant: 'primary',
   })
-  assert.deepEqual(utils.getMusicQualityBadge({ meta: { _qualitys: { flac: {} } } }), {
+  assert.deepEqual(qualityBadge.getMusicQualityBadge({ meta: { _qualitys: { flac: {} } } }), {
     key: 'tag__lossless',
     variant: 'primary',
   })
-  assert.deepEqual(utils.getMusicQualityBadge({ meta: { _qualitys: { '320k': {} } } }), {
+  assert.deepEqual(qualityBadge.getMusicQualityBadge({ meta: { _qualitys: { '320k': {} } } }), {
     key: 'tag__high_quality',
     variant: 'secondary',
   })
-  assert.equal(utils.getMusicQualityBadge({ meta: {} }), null)
+  assert.equal(qualityBadge.getMusicQualityBadge({ meta: {} }), null)
 
   const tracks = [
     { id: '1', name: 'Who Says', singer: 'Selena Gomez', meta: { albumName: 'For You' } },
@@ -166,6 +167,7 @@ test('MusicList keeps favorites title aligned with sidebar, reacts to actionButt
     './components/MusicToggleModal.vue': EmptyStub,
     './components/ListProfileEditModal.vue': EmptyStub,
     './utils': utils,
+    '@renderer/components/material/musicQualityBadge': qualityBadge,
     './useListInfo': () => ({
       rightClickSelectedIndex: ref(-1),
       selectedIndex: ref(-1),

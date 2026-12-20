@@ -1,3 +1,4 @@
+import { QUALITY_ORDER, normalizeQuality } from '@common/utils/quality'
 import { useI18n } from '@renderer/plugins/i18n'
 import { dialog } from '@renderer/plugins/Dialog'
 
@@ -18,9 +19,10 @@ export const sourceVerify = source => {
   if (!sources.includes(source)) throw new Error('Source no match')
 }
 
-export const qualitys = ['128k', '320k', 'flac', 'flac24bit']
+export const qualitys = QUALITY_ORDER
 export const qualityFilter = (source, types) => {
-  types = types.filter(({ type }) => qualitys.includes(type)).map(({ type, size, hash }) => {
+  types = types.filter(({ type }) => normalizeQuality(type)).map(({ type, size, hash }) => {
+    type = normalizeQuality(type)
     if (size != null && typeof size != 'string') throw new Error(type + ' size type no match')
     if (source == 'kg' && typeof hash != 'string') throw new Error(type + ' hash type no match')
     return hash == null ? { type, size } : { type, size, hash }

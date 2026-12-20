@@ -43,7 +43,9 @@
             </div>
             <div class="list-item-cell" style="flex: 0 0 20%;">{{ item.progress }}%<span v-if="item.status == downloadStatus.RUN && item.speed"> - {{ item.speed }}/s</span></div>
             <div class="list-item-cell" style="flex: 0 0 22%;" :aria-label="item.statusText">{{ item.statusText }}</div>
-            <div class="list-item-cell" style="flex: 0 0 10%;">{{ getTypeName(item.metadata.quality) }}</div>
+            <div class="list-item-cell" style="flex: 0 0 10%;" :title="item.isComplate && !item.metadata.reportedQuality ? $t('quality__unverified') : ''">
+              {{ getTypeName(item.metadata.quality) }}{{ item.isComplate && !item.metadata.reportedQuality ? '?' : '' }}
+            </div>
             <div class="list-item-cell" style="flex: 0 0 13%; padding-left: 0; padding-right: 0;">
               <material-list-buttons
                 :index="index" :download-btn="false" :file-btn="item.status != downloadStatus.ERROR" remove-btn="remove-btn"
@@ -71,6 +73,7 @@
 // import { checkPath, openDirInExplorer, openUrl } from '@common/utils/electron'
 
 import { ref } from '@common/utils/vueTools'
+import { qualityLabel } from '@common/utils/quality'
 import useListInfo from './useListInfo'
 import useList from './useList'
 import useTab from './useTab'
@@ -205,9 +208,6 @@ export default {
     const getName = (downloadInfo) => {
       return appSetting['download.fileName'].replace('歌名', downloadInfo.metadata.musicInfo.name).replace('歌手', downloadInfo.metadata.musicInfo.singer)
     }
-    const getTypeName = (quality) => {
-      return quality == 'flac24bit' ? 'FLAC Hires' : quality?.toUpperCase()
-    }
     return {
       listRef,
       list,
@@ -236,7 +236,7 @@ export default {
       handleListBtnClick,
 
       getName,
-      getTypeName,
+      getTypeName: qualityLabel,
     }
   },
 }

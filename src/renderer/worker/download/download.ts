@@ -38,24 +38,20 @@ const sendAction = (id: string, action: LX.Download.DownloadTaskActions) => {
 }
 
 export const createDownloadTasks = (
-  list: LX.Music.MusicInfoOnline[],
+  list: LX.Download.MusicInfo[],
   quality: LX.Quality,
   fileNameFormat: string,
   qualityList: LX.QualityList,
   listId?: string,
+  strict = false,
+  unsupportedMessage = '',
 ): LX.Download.ListItem[] => {
-  return list.map(musicInfo => {
-    return createDownloadInfo(musicInfo, quality, fileNameFormat, qualityList, listId)
-  }).filter(task => task)
-  // commit('addTasks', { list: taskList, addMusicLocationType: rootState.setting.list.addMusicLocationType })
-  // let result = getStartTask(downloadList, DOWNLOAD_STATUS, rootState.setting.download.maxDownloadNum)
-  // while (result) {
-  //   dispatch('startTask', result)
-  //   result = getStartTask(downloadList, DOWNLOAD_STATUS, rootState.setting.download.maxDownloadNum)
-  // }
+  return list.map(musicInfo => createDownloadInfo(
+    musicInfo, quality, fileNameFormat, qualityList, listId, strict, unsupportedMessage,
+  ))
 }
 
-const createTask = async(downloadInfo: LX.Download.ListItem, savePath: string, skipExistFile: boolean, proxy?: { host: string, port: number }) => {
+const createTask = async(downloadInfo: LX.Download.ListItem, savePath: string, skipExistFile: boolean, proxy?: { host: string, port: number }, headers?: Record<string, string>) => {
   // console.log('createTask', downloadInfo, savePath)
   // 开始任务
   /* commit('onStart', downloadInfo)
@@ -107,6 +103,7 @@ const createTask = async(downloadInfo: LX.Download.ListItem, savePath: string, s
     fileName: downloadInfo.metadata.fileName,
     method: 'get',
     proxy,
+    headers,
     onCompleted() {
       // if (downloadInfo.progress.progress != '100.00') {
       //   delete.get(downloadInfo.id)?
@@ -229,14 +226,14 @@ const createTask = async(downloadInfo: LX.Download.ListItem, savePath: string, s
   dls.set(downloadInfo.id, createDownload(downloadOptions))
 }
 
-export const updateUrl = (id: string, url: string) => {
+export const updateUrl = (id: string, url: string, headers?: Record<string, string>) => {
   const task = tasks.get(id)
   if (!task) return
   task.metadata.url = url
   // commit('setStatusText', { downloadInfo, text: '链接刷新成功' })
   const dl = dls.get(id)
   if (!dl) return
-  dl.refreshUrl(url)
+  dl.refreshUrl(url, headers)
   dl.start().catch(err => {
     sendAction(id, {
       action: 'error',
@@ -247,7 +244,7 @@ export const updateUrl = (id: string, url: string) => {
   })
 }
 
-export const startTask = async(downloadInfo: LX.Download.ListItem, savePath: string, skipExistFile: boolean, callback: (action: LX.Download.DownloadTaskActions) => void, proxy?: { host: string, port: number }) => {
+export const startTask = async(downloadInfo: LX.Download.ListItem, savePath: string, skipExistFile: boolean, callback: (action: LX.Download.DownloadTaskActions) => void, proxy?: { host: string, port: number }, headers?: Record<string, string>) => {
   await pauseTask(downloadInfo.id)
 
   tasks.set(downloadInfo.id, downloadInfo)
@@ -282,7 +279,7 @@ export const startTask = async(downloadInfo: LX.Download.ListItem, savePath: str
       // await dispatch('startTask')
     }
   } else {
-    await createTask(downloadInfo, savePath, skipExistFile, proxy)
+    await createTask(downloadInfo, savePath, skipExistFile, proxy, headers)
     // await dispatch('handleStartTask', downloadInfo)
   }
 }

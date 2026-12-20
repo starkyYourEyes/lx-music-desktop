@@ -51,8 +51,9 @@ export class Event extends EventEmitter {
    */
   async list_data_overwrite(listData: MakeOptional<LX.List.ListDataFull, 'tempList'>, isRemote: boolean = false) {
     fixListIdType(listData.userList)
-    await global.lx.worker.dbService.listDataOverwrite(listData)
-    this.emit('list_data_overwrite', listData, isRemote)
+    const retained = await global.lx.worker.dbService.listDataOverwrite(listData, isRemote)
+    const applied = retained?.length ? { ...listData, userList: [...listData.userList, ...retained] } : listData
+    this.emit('list_data_overwrite', applied, isRemote)
     this.list_changed()
   }
 
@@ -64,8 +65,8 @@ export class Event extends EventEmitter {
    */
   async list_create(position: number, lists: LX.List.UserListInfo[], isRemote: boolean = false) {
     fixListIdType(lists)
-    await global.lx.worker.dbService.createUserLists(position, lists)
-    this.emit('list_create', position, lists, isRemote)
+    const sharedPosition = await global.lx.worker.dbService.createUserLists(position, lists)
+    this.emit('list_create', position, lists, isRemote, sharedPosition)
     this.list_changed()
   }
 
@@ -98,8 +99,8 @@ export class Event extends EventEmitter {
    * @param isRemote 是否属于远程操作
    */
   async list_update_position(position: number, ids: string[], isRemote: boolean = false) {
-    await global.lx.worker.dbService.updateUserListsPosition(position, ids)
-    this.emit('list_update_position', position, ids, isRemote)
+    const sharedPosition = await global.lx.worker.dbService.updateUserListsPosition(position, ids)
+    this.emit('list_update_position', position, ids, isRemote, sharedPosition)
     this.list_changed()
   }
 

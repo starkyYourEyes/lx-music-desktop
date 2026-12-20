@@ -11,6 +11,7 @@ const { loadVueSfc } = require('../scripts/test-utils/load-vue-sfc')
 const loadTsModule = require('../scripts/test-utils/load-ts-module')
 
 const root = path.resolve(__dirname, '..')
+const qualityBadge = loadTsModule(path.join(root, 'src/renderer/components/material/musicQualityBadge.ts'))
 const artworkPath = path.join(root, 'src/renderer/components/common/TrackArtwork/index.vue')
 const titleCellPath = path.join(root, 'src/renderer/components/material/MusicTitleCell.vue')
 const onlineListPath = path.join(root, 'src/renderer/components/material/OnlineList/index.vue')
@@ -127,7 +128,7 @@ const createOnlineListHarness = async(actionButtonsVisible, options = {}) => {
       songId: 'online',
       albumName: 'Online Album',
       picUrl: 'online.jpg',
-      _qualitys: { flac24bit: true },
+      _qualitys: options.qualitys ?? { flac24bit: true },
     },
   }
   const observed = {
@@ -142,6 +143,7 @@ const createOnlineListHarness = async(actionButtonsVisible, options = {}) => {
   const noop = () => {}
   const OnlineListHeader = loadVueSfc(onlineListHeaderPath).default
   const OnlineList = loadVueSfc(onlineListPath, {
+    '@renderer/components/material/musicQualityBadge': qualityBadge,
     '@common/utils/electron': { clipboardWriteText: noop },
     '@renderer/store/utils': {
       canOpenPrimaryDownload: () => true,
@@ -296,6 +298,7 @@ const createMusicListHarness = async(actionButtonsVisible, options = {}) => {
       songId: 'saved',
       albumName: 'Saved Album',
       picUrl: 'saved.jpg',
+      _qualitys: options.qualitys,
     },
   }
   const observed = {
@@ -324,6 +327,7 @@ const createMusicListHarness = async(actionButtonsVisible, options = {}) => {
     '@common/utils/common': { encodePath: path => path },
   })
   const MusicList = loadVueSfc(musicListPath, {
+    '@renderer/components/material/musicQualityBadge': qualityBadge,
     '@common/utils/electron': { clipboardWriteText: noop },
     '@common/utils/vueTools': vueTools,
     '@renderer/components/common/TrackArtwork/artworkSession': {
@@ -513,7 +517,7 @@ const createMusicListHarness = async(actionButtonsVisible, options = {}) => {
   } finally { global.window = previousWindow }
 }
 
-const createRecentPlayHarness = async() => {
+const createRecentPlayHarness = async(options = {}) => {
   const playablePayload = {
     ...music('history-playable', 'history.jpg', 'tx'),
     name: 'Resolved Song Name',
@@ -523,7 +527,7 @@ const createRecentPlayHarness = async() => {
       songId: 'history-playable',
       albumName: 'History Album',
       picUrl: 'history.jpg',
-      _qualitys: { flac24bit: true },
+      _qualitys: options.qualitys ?? { flac24bit: true },
     },
   }
   const playableRecord = {
@@ -562,6 +566,7 @@ const createRecentPlayHarness = async() => {
       ref: initialValue => ref(initialValue === -1 ? 0 : initialValue),
     }
     const RecentPlay = loadVueSfc(recentPlayPath, {
+      '@renderer/components/material/musicQualityBadge': qualityBadge,
       '@common/utils/vueTools': vueTools,
       '@common/utils/common': { formatPlayTime2: seconds => `formatted-${seconds}` },
       '@root/lang': { useI18n: () => key => key },
@@ -1339,6 +1344,15 @@ test('My Lists keeps profile and headings above its empty message in the same sc
   assert.equal(observed.headerRenders, 1)
   assert.equal(observed.footerRenders, 1)
   assert.equal(observed.rows.length, 0)
+})
+
+test('all song rows show just the best available premium quality even when Hi-Res is also present', async() => {
+  const { html: online } = await createOnlineListHarness(false, { qualitys: { master: {}, atmos: {}, flac24bit: {} } })
+  const { html: saved } = await createMusicListHarness(true, { qualitys: { atmos: {}, flac24bit: {} } })
+  const { html: history } = await createRecentPlayHarness({ qualitys: { atmos_plus: {}, atmos: {}, flac24bit: {} } })
+  assert.deepEqual(online.match(/tag__\w+/g), ['tag__master'])
+  assert.deepEqual(saved.match(/tag__\w+/g), ['tag__atmos'])
+  assert.deepEqual(history.match(/tag__\w+/g), ['tag__atmos_plus'])
 })
 
 test('Recent Play renders history records through artwork title cells and preserves row behavior', async() => {

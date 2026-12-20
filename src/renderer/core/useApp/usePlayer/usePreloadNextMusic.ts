@@ -1,12 +1,12 @@
 import { log } from '@common/utils'
 import { createPlaybackSourceError, isPlaybackSourceError } from '@common/utils/playbackSourceError'
 import { onBeforeUnmount, watch } from '@common/utils/vueTools'
-import { getCurrentTime, onTimeupdate } from '@renderer/plugins/player'
+import { cancelCrossfade, getCrossfadeMs, getCurrentTime, isCrossfading, onTimeupdate } from '@renderer/plugins/player'
 import { playProgress } from '@renderer/store/player/playProgress'
 import { musicInfo, playMusicInfo, playInfo, tempPlayList, playedList, playbackNotice } from '@renderer/store/player/state'
 import { party } from '@renderer/store/party'
 import { preloadFailureState } from '@renderer/core/player/preloadState'
-import { getNextPlayMusicInfo, resetRandomNextMusicInfo } from '@renderer/core/player'
+import { getNextPlayMusicInfo, playNext, resetRandomNextMusicInfo } from '@renderer/core/player'
 import {
   getPlaybackSongIdentity,
   playbackResolutionCoordinator,
@@ -164,6 +164,8 @@ export default () => {
   let selectionCache: Promise<LX.Player.PlayMusicInfo | null> | null = null
   let stableSince: number | null = null
   let initialized = false
+  let advancing = false
+  let disposed = false
   const enabled = () => appSetting['player.preloadNext']
   const controller = createNextMusicPreloadController({
     coordinator: playbackResolutionCoordinator,
@@ -196,6 +198,22 @@ export default () => {
     getCurrentProgress: () => playProgress.nowPlayTime,
     recordSelectionFailure: () => log.debug('next music selection failed'),
   })
+  const overlapFor = (identity: string) => {
+    if (disposed || !enabled() || !appSetting['player.crossfadeEnabled'] || stableSince == null ||
+        !selected || !selectionCache || window.lx.isPlayedStop || party.room || preloadFailureState.stopped ||
+        ['singleLoop', 'none'].includes(appSetting['player.togglePlayMethod']) ||
+        !playMusicInfo.musicInfo || getPlaybackSongIdentity(playMusicInfo.musicInfo) == identity ||
+        getPlaybackSongIdentity(selected.musicInfo) != identity) return 0
+    const ms = getCrossfadeMs(appSetting['player.crossfadeDuration'])
+    return ms && playbackResolutionCoordinator.canCrossfade(identity) ? ms : 0
+  }
+  const tryCrossfade = () => {
+    if (advancing || !selected || !overlapFor(getPlaybackSongIdentity(selected.musicInfo))) return
+    advancing = true
+    void playNext({ automatic: true, reason: 'natural_end', startReason: 'auto' }, overlapFor)
+      .catch(() => log.debug('crossfade selection failed'))
+      .finally(() => { advancing = false })
+  }
   const handleSetProgress = (time: number) => {
     if (musicInfo.id) scheduler.setProgress(time)
     stableSince = null
@@ -228,11 +246,15 @@ export default () => {
     scheduler.preloadFailed()
     if (stableSince != null) scheduler.tick(getCurrentTime(), playProgress.maxPlayTime, (performance.now() - stableSince) / 1000)
   })
+  const stopCrossfadeWatch = watch(
+    () => appSetting['player.crossfadeEnabled'] && enabled(),
+    value => { if (!value) cancelCrossfade() },
+  )
   const stopToggleWatch = watch(
     () => [
       appSetting['player.togglePlayMethod'], appSetting['player.preloadNext'],
-      appSetting['player.playQuality'], appSetting['common.apiSource'],
-      { ...appSetting['common.apiSourceByPlatform'] },
+      appSetting['player.playQuality'], appSetting['player.strictQuality'], appSetting['common.apiSource'],
+      appSetting['common.sourceFramework'], { ...appSetting['common.apiSourceByPlatform'] },
       [...appSetting['common.apiFallbackSources']], appSetting['player.autoSkipOnError'],
     ],
     () => {
@@ -280,9 +302,17 @@ export default () => {
       playbackNotice.value = ''
     }
     if (!enabled()) return
+    if (appSetting['player.crossfadeEnabled']) {
+      if (isCrossfading()) return
+      tryCrossfade()
+      if (advancing) return
+    }
     scheduler.tick(getCurrentTime(), playProgress.maxPlayTime, (performance.now() - stableSince) / 1000)
   })
   onBeforeUnmount(() => {
+    disposed = true
+    cancelCrossfade()
+    stopCrossfadeWatch()
     stopToggleWatch()
     stopQueueWatch()
     stopTimeupdate()

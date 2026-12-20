@@ -18,6 +18,7 @@ export interface DirectPlaybackResource {
   kind: 'direct'
   songIdentity: string
   url: string
+  quality?: LX.Quality
   reportedQuality?: LX.Quality
 }
 
@@ -100,6 +101,7 @@ export interface PlaybackResolutionCoordinator {
   isForegroundValidating: () => boolean
   cancelForeground: (reason: ForegroundCancelReason) => void
   cancelPreload: (reason: PreloadCancelReason) => void
+  canCrossfade: (songIdentity: string) => boolean
   takePreloadedAudio: (resource: PlaybackResource) => HTMLAudioElement | null
   onPreloadFailure: (handler: (identity: string, error: LX.Playback.SourceError) => void) => () => void
   dispose: () => void
@@ -343,6 +345,7 @@ export const createPlaybackResolutionCoordinator: CreatePlaybackResolutionCoordi
         origin: 'direct',
         songIdentity: resource.songIdentity,
         url: resource.url,
+        ...(resource.quality == null ? {} : { quality: resource.quality }),
         ...(resource.reportedQuality == null ? {} : { reportedQuality: resource.reportedQuality }),
       }
       record.phase = 'validated'
@@ -655,6 +658,11 @@ export const createPlaybackResolutionCoordinator: CreatePlaybackResolutionCoordi
     },
     cancelPreload(reason) {
       if (preload) closeRecord(preload, reason, true)
+    },
+    canCrossfade(songIdentity) {
+      const next = preload?.bufferedAudio
+      return preload?.phase == 'validated' && preload.identity == songIdentity && !!next &&
+        !next.error && next.readyState >= 3 && !next.ended && next.paused && !!next.src
     },
     takePreloadedAudio(resource) {
       const record = foreground

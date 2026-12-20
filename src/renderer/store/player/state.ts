@@ -1,3 +1,4 @@
+import type { PlaybackQuality } from '@renderer/core/music/playback/inspectHeader'
 import { reactive, shallowReactive, ref } from '@common/utils/vueTools'
 
 export interface PlayerMusicInfo {
@@ -30,7 +31,7 @@ export const musicInfo = window.lxData.musicInfo = reactive<PlayerMusicInfo>({
 
 export const isPlay = ref(false)
 
-export const currentPlaybackQuality = ref<LX.Quality | null>(null)
+export const currentPlaybackQuality = ref<PlaybackQuality>(null)
 
 export const status = window.lxData.status = ref('')
 

@@ -1,3 +1,4 @@
+import { QUALITY_ORDER, normalizeQuality } from '@common/utils/quality'
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import needle from 'needle'
 import zlib from 'zlib'
@@ -48,14 +49,29 @@ const events = {
   request: null,
 }
 const allSources = ['kw', 'kg', 'tx', 'wy', 'mg', 'local']
-const supportQualitys = {
-  kw: ['128k', '320k', 'flac', 'flac24bit'],
-  kg: ['128k', '320k', 'flac', 'flac24bit'],
-  tx: ['128k', '320k', 'flac', 'flac24bit'],
-  wy: ['128k', '320k', 'flac', 'flac24bit'],
-  mg: ['128k', '320k', 'flac', 'flac24bit'],
-  local: [],
+const supportQualitys = [...QUALITY_ORDER].reverse()
+const hiresSources = new Set()
+
+const getRequestInfo = ({ source, action, info }) => {
+  if (action != 'musicUrl' || !hiresSources.has(source)) return info
+  const { musicInfo } = info
+  if (musicInfo._types?.flac24bit) musicInfo._types.hires = musicInfo._types.flac24bit
+  if (Array.isArray(musicInfo.types)) {
+    for (const item of musicInfo.types) {
+      if (item.type == 'flac24bit') item.type = 'hires'
+    }
+  }
+  return { ...info, type: info.type == 'flac24bit' ? 'hires' : info.type }
 }
+
+const verifyMusicUrl = (source, response) => {
+  // A bare LX URL does not say which tier was served. Only explicit reports are trusted.
+  const url = typeof response == 'string' ? response : response?.url
+  if (typeof url != 'string' || url.length > 2048 || !/^https?:\/\//.test(url)) throw new Error('failed')
+  const type = normalizeQuality(response?.quality ?? response?.type)
+  return { source, ...(type ? { type } : {}), url, persistentCache: false }
+}
+
 const supportActions = {
   kw: ['musicUrl'],
   kg: ['musicUrl'],
@@ -91,22 +107,16 @@ const handleRequest = (context, { requestId, data }) => {
   // console.log(data)
   if (!events.request) return sendMessage(USER_API_RENDERER_EVENT_NAME.response, { requestId }, false, 'Request event is not defined')
   try {
-    events.request.call(context, { source: data.source, action: data.action, info: data.info }).then(response => {
+    events.request.call(context, { source: data.source, action: data.action, info: getRequestInfo(data) }).then(response => {
       let sendData = {
         requestId,
       }
       switch (data.action) {
         case 'musicUrl':
-          if (typeof response != 'string' || response.length > 2048 || !/^https?:/.test(response)) throw new Error('failed')
           sendData.result = {
             source: data.source,
             action: data.action,
-            data: {
-              source: data.source,
-              type: data.info.type,
-              url: response,
-              persistentCache: false,
-            },
+            data: verifyMusicUrl(data.source, response),
           }
           break
         case 'lyric':
@@ -134,21 +144,6 @@ const handleRequest = (context, { requestId, data }) => {
   }
 }
 
-/**
- *
- * @param {*} context
- * @param {*} info {
- *                    openDevTools: false,
- *                    message: 'xxx',
- *                    sources: {
- *                         kw: ['128k', '320k', 'flac', 'flac24bit'],
- *                         kg: ['128k', '320k', 'flac', 'flac24bit'],
- *                         tx: ['128k', '320k', 'flac', 'flac24bit'],
- *                         wy: ['128k', '320k', 'flac', 'flac24bit'],
- *                         mg: ['128k', '320k', 'flac', 'flac24bit'],
- *                     }
- *                 }
- */
 const handleInit = (context, info) => {
   if (!info) {
     sendMessage(USER_API_RENDERER_EVENT_NAME.init, { sources: {} }, false, 'Missing required parameter init info')
@@ -170,12 +165,16 @@ const handleInit = (context, info) => {
     for (const source of allSources) {
       const userSource = info.sources[source]
       if (!userSource || userSource.type !== 'music') continue
-      const qualitys = supportQualitys[source]
+      const declared = Array.isArray(userSource.qualitys) ? userSource.qualitys : []
+      if (declared.includes('hires') && !declared.includes('flac24bit')) hiresSources.add(source)
+      const qualitys = source == 'local' ? [] : supportQualitys.filter(q =>
+        declared.includes(q) || (q == 'flac24bit' && hiresSources.has(source)),
+      )
       const actions = supportActions[source]
       sourceInfo.sources[source] = {
         type: 'music',
         actions: actions.filter(a => userSource.actions.includes(a)),
-        qualitys: qualitys.filter(q => userSource.qualitys.includes(q)),
+        qualitys,
       }
     }
   } catch (error) {

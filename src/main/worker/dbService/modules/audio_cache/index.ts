@@ -11,6 +11,7 @@ import {
   type AudioCacheStatsV1,
   type AudioCacheUpsertPartialInputV1,
 } from '../../../../../common/storage/cache'
+import { QUALITY_ORDER } from '../../../../../common/utils/quality'
 import { isMusicUrlQuality } from '../../../../../common/storage/cacheValidation'
 import {
   normalizeByteRanges,
@@ -27,7 +28,6 @@ import {
 } from '../../cacheDb'
 
 const ONLINE_SOURCES = new Set<LX.OnlineSource>(['kw', 'kg', 'tx', 'wy', 'mg'])
-const QUALITY_PRIORITY: readonly LX.Quality[] = ['flac24bit', 'wav', 'ape', 'flac', '320k', '192k', '128k']
 const FILE_KEY_PATTERN = /^[0-9a-f]{64}$/
 const SAFE_EXT_PATTERN = /^[a-z0-9]{1,8}$/
 
@@ -35,6 +35,7 @@ interface AudioCacheRow {
   provider: string
   sourceTrackId: string
   quality: string
+  qualityConfirmed: number | null
   fileKey: string
   state: AudioCacheEntryStateV1
   ext: string
@@ -86,6 +87,7 @@ const rowToEntry = (row: AudioCacheRow): AudioCacheEntryV1 => {
     provider: row.provider as LX.OnlineSource,
     sourceTrackId: row.sourceTrackId,
     quality: row.quality,
+    qualityConfirmed: row.qualityConfirmed === 1,
     fileKey: row.fileKey,
     state: row.state,
     ext: row.ext,
@@ -116,6 +118,7 @@ const SELECT_COLUMNS = `
   provider,
   source_track_id AS sourceTrackId,
   quality,
+  quality_confirmed AS qualityConfirmed,
   file_key AS fileKey,
   state,
   ext,
@@ -165,15 +168,16 @@ export const audioCacheGet = async(
   return runCacheRead(db => audioCacheGetSync(db, input))
 }
 
-const assertValidTrack = (input: { provider: LX.OnlineSource, sourceTrackId: string }): void => {
-  if (!ONLINE_SOURCES.has(input.provider) || typeof input.sourceTrackId != 'string' || !input.sourceTrackId.trim()) {
+const assertValidTrack = (input: { provider: LX.OnlineSource, sourceTrackId: string, maxQuality?: LX.Quality }): void => {
+  if (!ONLINE_SOURCES.has(input.provider) || (input.maxQuality != null && !isMusicUrlQuality(input.maxQuality)) ||
+    typeof input.sourceTrackId != 'string' || !input.sourceTrackId.trim()) {
     throw invalidAudioCacheInput()
   }
 }
 
 export const audioCacheFindBestCompleteSync = (
   db: Database.Database,
-  input: { provider: LX.OnlineSource, sourceTrackId: string, nowMs?: number },
+  input: { provider: LX.OnlineSource, sourceTrackId: string, maxQuality?: LX.Quality, nowMs?: number },
 ): AudioCacheEntryV1 | null => {
   assertValidTrack(input)
   const rows = db.prepare(`
@@ -181,11 +185,14 @@ export const audioCacheFindBestCompleteSync = (
     FROM audio_cache_entries
     WHERE provider = ? AND source_track_id = ? AND state = 'complete'
   `).all(input.provider, input.sourceTrackId) as AudioCacheRow[]
-  const entries = rows.map(row => readRowOrDrop(db, row)).filter((entry): entry is AudioCacheEntryV1 => entry != null)
+  const minRank = input.maxQuality == null ? 0 : QUALITY_ORDER.indexOf(input.maxQuality)
+  const entries = rows.map(row => readRowOrDrop(db, row)).filter((entry): entry is AudioCacheEntryV1 =>
+    entry != null && QUALITY_ORDER.indexOf(entry.quality) >= minRank,
+  )
   if (entries.length == 0) return null
   entries.sort((left, right) => {
-    const leftRank = QUALITY_PRIORITY.indexOf(left.quality)
-    const rightRank = QUALITY_PRIORITY.indexOf(right.quality)
+    const leftRank = QUALITY_ORDER.indexOf(left.quality)
+    const rightRank = QUALITY_ORDER.indexOf(right.quality)
     return (leftRank == -1 ? 999 : leftRank) - (rightRank == -1 ? 999 : rightRank)
   })
   const best = entries[0]
@@ -204,7 +211,7 @@ export const audioCacheFindBestCompleteSync = (
 }
 
 export const audioCacheFindBestComplete = async(
-  input: { provider: LX.OnlineSource, sourceTrackId: string, nowMs?: number },
+  input: { provider: LX.OnlineSource, sourceTrackId: string, maxQuality?: LX.Quality, nowMs?: number },
 ): Promise<CacheReadResult<AudioCacheEntryV1>> => {
   // Reject bad input before the gate: a throw inside it would close the whole cache database.
   assertValidTrack(input)
@@ -234,10 +241,11 @@ export const audioCacheUpsertPartialSync = (
   const { fileKey, ext, totalBytes, nowMs, storedBytes, rangesJson } = validateUpsertPartialInput(input)
   db.prepare(`
     INSERT INTO audio_cache_entries(
-      provider, source_track_id, quality, file_key, state, ext, mime_type,
+      provider, source_track_id, quality, quality_confirmed, file_key, state, ext, mime_type,
       total_bytes, stored_bytes, ranges_json, etag, last_modified, created_at_ms, last_accessed_at_ms
-    ) VALUES (?, ?, ?, ?, 'partial', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, 'partial', ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(provider, source_track_id, quality) DO UPDATE SET
+      quality_confirmed = excluded.quality_confirmed,
       file_key = excluded.file_key,
       state = 'partial',
       ext = excluded.ext,
@@ -254,6 +262,7 @@ export const audioCacheUpsertPartialSync = (
     input.provider,
     input.sourceTrackId,
     input.quality,
+    input.qualityConfirmed === true ? 1 : 0,
     fileKey,
     ext,
     input.mimeType,
@@ -295,10 +304,11 @@ export const audioCachePromoteCompleteSync = (
 
   db.prepare(`
     INSERT INTO audio_cache_entries(
-      provider, source_track_id, quality, file_key, state, ext, mime_type,
+      provider, source_track_id, quality, quality_confirmed, file_key, state, ext, mime_type,
       total_bytes, stored_bytes, ranges_json, etag, last_modified, created_at_ms, last_accessed_at_ms
-    ) VALUES (?, ?, ?, ?, 'complete', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, 'complete', ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(provider, source_track_id, quality) DO UPDATE SET
+      quality_confirmed = excluded.quality_confirmed,
       file_key = excluded.file_key,
       state = 'complete',
       ext = excluded.ext,
@@ -315,6 +325,7 @@ export const audioCachePromoteCompleteSync = (
     input.provider,
     input.sourceTrackId,
     input.quality,
+    input.qualityConfirmed === true ? 1 : 0,
     fileKey,
     ext,
     input.mimeType,

@@ -581,7 +581,7 @@ describe('serialized cache lifecycle', () => {
     allowClose = true
     const reopened = await service.openCacheDatabase()
     assert.equal(['ready', 'recreated'].includes(reopened.status), true)
-    assert.equal(reopened.schemaVersion, 3)
+    assert.equal(reopened.schemaVersion, 4)
     assert.equal(reopened.diagnostic, null)
   })
 

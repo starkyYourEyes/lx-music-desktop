@@ -163,3 +163,11 @@ test('path rows keep the path below the row, clickable, and the label has no tra
     }
   }
 })
+
+test('playback settings expose strict quality, transitions and optional lyric shortcuts', () => {
+  const html = renderTemplate('SettingPlay.vue')
+  for (const key of ['strictQuality', 'fadeEnabled', 'skipSilentTail', 'clickLyricSeek', 'playButtonSeek']) {
+    assert.ok(html.includes('player.' + key), key)
+  }
+  assert.match(html, /type="range"[^>]*min="50"[^>]*max="1000"/)
+})

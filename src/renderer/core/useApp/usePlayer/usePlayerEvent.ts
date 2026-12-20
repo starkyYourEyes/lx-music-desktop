@@ -24,7 +24,7 @@ import {
   type PlaybackUrlCache,
 } from '@renderer/core/music/playback/cache'
 import { setLoadedMusicIdentity } from '@renderer/core/player'
-import { currentPlaybackQuality } from '@renderer/store/player/state'
+import type { createPlaybackQualitySetter } from '@renderer/core/music/playback/inspectHeader'
 
 export interface PlayerMediaEventHandlers {
   canplay: (event: ResourceMediaEvent) => void
@@ -40,7 +40,7 @@ export type CreatePlayerMediaEventHandlers = (deps: {
   cache: PlaybackUrlCache
   getErrorCode: () => number | undefined
   setLoadedMusicIdentity: (identity: string) => void
-  setPlaybackQuality: (value: LX.Quality | null) => void
+  setPlaybackQuality: (value: LX.Quality | 'unverified' | null, event?: ResourceMediaEvent) => void
   appEvent: Pick<typeof window.app_event,
   'error' | 'playerError' | 'playerCanplay' | 'playerLoadstart' |
   'playerLoadeddata' | 'playerWaiting'>
@@ -77,7 +77,10 @@ export const createPlayerMediaEventHandlers: CreatePlayerMediaEventHandlers = de
       deps.appEvent.playerLoadeddata()
     }
     deps.setLoadedMusicIdentity(acceptedResource.songIdentity)
-    deps.setPlaybackQuality(acceptedResource.reportedQuality ?? null)
+    deps.setPlaybackQuality(acceptedResource.reportedQuality ?? (acceptedResource.quality ? 'unverified' : null), {
+      resource: acceptedResource,
+      currentSrc,
+    })
     deps.appEvent.playerCanplay()
   },
   loadstart({ resource, currentSrc }) {
@@ -94,14 +97,14 @@ export const createPlayerMediaEventHandlers: CreatePlayerMediaEventHandlers = de
   },
 })
 
-export default () => {
+export default (setPlaybackQuality: ReturnType<typeof createPlaybackQualitySetter>) => {
   const handlers = createPlayerMediaEventHandlers({
     resource: playerResourceController,
     coordinator: playbackResolutionCoordinator,
     cache: playbackUrlCache,
     getErrorCode,
     setLoadedMusicIdentity,
-    setPlaybackQuality: value => { currentPlaybackQuality.value = value },
+    setPlaybackQuality,
     appEvent: window.app_event,
     reportPersistenceFailure: value => log.error('playback cache persistence failure', value),
   })
@@ -129,6 +132,7 @@ export default () => {
   ]
 
   onBeforeUnmount(() => {
+    setPlaybackQuality(null)
     for (const dispose of [...disposeResourceEvents, ...disposeRawEvents]) dispose()
   })
 }

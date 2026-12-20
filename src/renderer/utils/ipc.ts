@@ -1,6 +1,8 @@
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference -- Ambient declarations cannot be imported as a module.
 /// <reference path="../../common/types/playback_source.d.ts" />
 
+import type { AudioHeader } from '@common/utils/audioHeader'
+import type { Command, MusicFreeCommands } from '@common/musicFree'
 import { rendererSend, rendererInvoke, rendererOn, rendererOff } from '@common/rendererIpc'
 import { HOTKEY_RENDERER_EVENT_NAME, WIN_MAIN_RENDERER_EVENT_NAME, CMMON_EVENT_NAME } from '@common/ipcNames'
 import { markRaw, toRaw } from '@common/utils/vueTools'
@@ -32,6 +34,11 @@ import type { LocalStateSnapshotV1 } from '@common/storage/stateContracts'
 import { getLocalState, setLocalState } from './storageState'
 
 export { registerShutdownFlusher } from './shutdown'
+
+export const musicFree = async<K extends Command>(action: K, data: MusicFreeCommands[K][0]) =>
+  rendererInvoke<{ action: K, data: MusicFreeCommands[K][0] }, MusicFreeCommands[K][1]>(
+    WIN_MAIN_RENDERER_EVENT_NAME.music_free, { action, data },
+  )
 
 type RemoveListener = () => void
 
@@ -715,7 +722,7 @@ interface LegacyMusicUrlOwner {
 }
 
 const legacyMusicUrlOwners = new Map<string, LegacyMusicUrlOwner>()
-const legacyMusicUrlQualityPattern = /_(128k|192k|320k|flac24bit|flac|ape|wav)$/
+const legacyMusicUrlQualityPattern = /_(128k|192k|320k|master|atmos_plus|atmos|flac24bit|flac|ape|wav)$/
 
 const getLegacyMusicUrlKey = (sourceTrackId: string, quality: LX.Quality): string =>
   [sourceTrackId, quality].join('_')
@@ -847,6 +854,7 @@ export const getMusicUrlCount = async() => {
 export interface AudioCacheFileMatch {
   filePath: string
   quality: LX.Quality
+  qualityConfirmed?: boolean
   ext: string
 }
 
@@ -854,6 +862,7 @@ export interface AudioCacheStreamRegistrationInput {
   provider: LX.OnlineSource
   sourceTrackId: string
   quality: LX.Quality
+  qualityConfirmed?: boolean
   upstreamUrl: string
   musicInfo: LX.Music.MusicInfoOnline
 }
@@ -868,9 +877,9 @@ export const lookupAudioCacheComplete = async(
 }
 
 export const findBestAudioCacheComplete = async(
-  input: { provider: LX.OnlineSource, sourceTrackId: string },
+  input: { provider: LX.OnlineSource, sourceTrackId: string, maxQuality?: LX.Quality },
 ): Promise<AudioCacheFileMatch | null> => {
-  return rendererInvoke<{ provider: LX.OnlineSource, sourceTrackId: string }, AudioCacheFileMatch | null>(
+  return rendererInvoke<{ provider: LX.OnlineSource, sourceTrackId: string, maxQuality?: LX.Quality }, AudioCacheFileMatch | null>(
     WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_find_best_complete,
     input,
   )
@@ -884,6 +893,9 @@ export const registerAudioCacheStream = async(
     toCloneable(input),
   )
 }
+
+export const getStreamAudioHeader = async(token: string) =>
+  rendererInvoke<{ token: string }, AudioHeader | null>(WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_stream_header, { token })
 
 export const confirmAudioCacheStream = async(token: string): Promise<void> => {
   await rendererInvoke<{ token: string }>(
@@ -968,6 +980,9 @@ export const listWebDAVMusics = async(params?: LX.Music.WebDAVListMusicParams) =
 export const getWebDAVMusicUrl = async(musicInfo: LX.Music.MusicInfoWebDAV) => {
   return rendererInvoke<LX.Music.MusicInfoWebDAV, string>(WIN_MAIN_RENDERER_EVENT_NAME.webdav_get_music_url, musicInfo)
 }
+
+export const getWebDAVStreamHeader = async(token: string) =>
+  rendererInvoke<{ token: string }, AudioHeader | null>(WIN_MAIN_RENDERER_EVENT_NAME.webdav_stream_header, { token })
 
 export const getWebDAVMusicPic = async(musicInfo: LX.Music.MusicInfoWebDAV) => {
   return rendererInvoke<LX.Music.MusicInfoWebDAV, string>(WIN_MAIN_RENDERER_EVENT_NAME.webdav_get_music_pic, musicInfo)
@@ -1130,7 +1145,7 @@ export const logoutNetease = async() => {
 }
 
 export const getNeteaseRecommendSongs = async() => {
-  return rendererInvoke<LX.Music.MusicInfoOnline[]>(WIN_MAIN_RENDERER_EVENT_NAME.netease_get_recommend_songs)
+  return rendererInvoke<LX.Netease.PlaylistDetailInfo['list']>(WIN_MAIN_RENDERER_EVENT_NAME.netease_get_recommend_songs)
 }
 
 export const getNeteasePrivateFm = async(params: LX.Netease.PrivateFmParams = {}) => {
@@ -1363,8 +1378,8 @@ export const onNewDesktopLyricProcess = (listener: LX.IpcRendererEventListener):
 }
 
 
-export const downloadTasksGet = async() => {
-  return rendererInvoke<LX.Download.ListItem[]>(WIN_MAIN_RENDERER_EVENT_NAME.download_list_get)
+export const downloadTasksGet = async(mfId?: string) => {
+  return rendererInvoke<string | undefined, LX.Download.ListItem[]>(WIN_MAIN_RENDERER_EVENT_NAME.download_list_get, mfId)
 }
 export const downloadTasksCreate = async(list: LX.Download.ListItem[], addMusicLocationType: LX.AddMusicLocationType) => {
   return rendererInvoke<LX.Download.saveDownloadMusicInfo>(WIN_MAIN_RENDERER_EVENT_NAME.download_list_add, {

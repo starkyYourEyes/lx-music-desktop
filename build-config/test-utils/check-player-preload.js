@@ -7,7 +7,7 @@ app.setPath('userData', path.join(output, 'profile'))
 app.disableHardwareAcceleration()
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 
-const run = async(playerCode, coordinatorCode) => {
+const run = async(playerCode, coordinatorCode, transitionCode) => {
   const evaluate = code => {
     const exports = {}
     // eslint-disable-next-line no-new-func
@@ -16,6 +16,7 @@ const run = async(playerCode, coordinatorCode) => {
   }
   window.app_event = { on() {}, off() {} }
   const player = evaluate(playerCode)
+  const { createTransitions } = evaluate(transitionCode)
   const { createPlaybackResolutionCoordinator } = evaluate(coordinatorCode)
   const sampleRate = 44100
   const frames = sampleRate * 12
@@ -26,7 +27,8 @@ const run = async(playerCode, coordinatorCode) => {
   text(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true)
   view.setUint16(22, 1, true); view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true)
   view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, 'data'); view.setUint32(40, frames * 2, true)
-  for (let i = 0; i < frames; i++) view.setInt16(44 + i * 2, Math.round(Math.sin(i * 2 * Math.PI * 440 / sampleRate) * 3000), true)
+  // A 10-second tone and two silent seconds.
+  for (let i = 0; i < sampleRate * 10; i++) view.setInt16(44 + i * 2, Math.round(Math.sin(i * 2 * Math.PI * 440 / sampleRate) * 3000), true)
   const url = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }))
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
   const until = async(check, label) => {
@@ -63,7 +65,7 @@ const run = async(playerCode, coordinatorCode) => {
   player.setVolume(0.4)
   player.setMute(false)
   player.setPlaybackRate(1.25)
-  // Exercise an existing Web Audio graph across two element handoffs.
+  // Exercise an existing Web Audio graph across normal, faded and overlapping handoffs.
   player.setEqualizer({ bands: [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000].map(freq => ({ type: 'peaking', freq, gain: 0, q: 1.4 })), preamp: 1 })
   const analyser = player.getAnalyser()
   player.onPlaying(() => { playing++ })
@@ -71,7 +73,10 @@ const run = async(playerCode, coordinatorCode) => {
   player.onTimeupdate(() => { updates++ })
   player.onCanplay(() => { mainCanplay++ })
   const results = []
-  for (let i = 0; i < 2; i++) {
+  let fadeStart
+  let silentEnd
+  let overlap
+  for (let i = 0; i < 3; i++) {
     const info = { id: String(i), source: 'local' }
     await coordinator.startPreload(info)
     try {
@@ -84,8 +89,17 @@ const run = async(playerCode, coordinatorCode) => {
     const buffered = coordinator.takePreloadedAudio(resource)
     if (buffered != audios[i]) throw new Error('Buffered element was not transferred')
     const assignmentsBefore = srcAssignments
-    player.setResource(resource.url, { resource, preloadedAudio: buffered, shouldPlay: true })
-    await until(() => player.getCurrentTime() > 0.15, `play ${i}`)
+    if (i == 1) player.configureTransitions(createTransitions, 80, true)
+    const previous = audios[i - 1]
+    player.setResource(resource.url, { resource, preloadedAudio: buffered, shouldPlay: true, crossfadeMs: i == 2 ? 900 : 0 })
+    if (i == 2) {
+      await until(() => buffered.volume > 0.12 && previous.volume > 0.12 && !buffered.paused && !previous.paused, 'overlap')
+      const power = buffered.volume ** 2 + previous.volume ** 2
+      await until(() => !player.isCrossfading() && previous.networkState == 0 && previous.readyState == 0, 'release outgoing audio')
+      overlap = { power, released: previous.paused && !previous.hasAttribute('src'), reusedAnalyser: player.getAnalyser() === analyser }
+    }
+    if (i == 1) fadeStart = buffered.volume
+    await until(() => player.getCurrentTime() > 0.15 && buffered.volume == 0.4, `play ${i}`)
     const samples = new Float32Array(analyser.fftSize)
     analyser.getFloatTimeDomainData(samples)
     const peak = Math.max(...samples.map(Math.abs))
@@ -105,10 +119,13 @@ const run = async(playerCode, coordinatorCode) => {
     player.setPlay()
     await until(() => player.getCurrentTime() > 2.1, `resume ${i}`)
   }
+  player.onEnded(() => { silentEnd = player.getCurrentTime() })
+  player.setCurrentTime(10.3, true)
+  await until(() => silentEnd != null, 'silent tail')
   coordinator.dispose()
   player.setStop()
   URL.revokeObjectURL(url)
-  return { results, mainCanplay, playing, paused, updates }
+  return { results, mainCanplay, playing, paused, updates, fadeStart, silentEnd, overlap }
 }
 
 app.whenReady().then(async() => {
@@ -117,7 +134,8 @@ app.whenReady().then(async() => {
   await win.loadURL('about:blank')
   const playerCode = fs.readFileSync(path.join(output, 'player.js'), 'utf8')
   const coordinatorCode = fs.readFileSync(path.join(output, 'coordinator.js'), 'utf8')
-  const result = await win.webContents.executeJavaScript(`(${run.toString()})(${JSON.stringify(playerCode)}, ${JSON.stringify(coordinatorCode)})`)
+  const transitionCode = fs.readFileSync(path.join(output, 'transitions.js'), 'utf8')
+  const result = await win.webContents.executeJavaScript(`(${run.toString()})(${JSON.stringify(playerCode)}, ${JSON.stringify(coordinatorCode)}, ${JSON.stringify(transitionCode)})`)
   fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify(result))
   win.destroy()
   app.quit()

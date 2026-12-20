@@ -1,10 +1,12 @@
 <template>
   <div :class="$style.container">
-    <div :class="$style.header">
+    <music-free-search v-if="showMF" :dual="dual" @lx="useMusicFreeSearch = false" />
+    <div v-if="!showMF" :class="$style.header">
       <base-tab v-model="source" :list="sources" @change="handleSourceChange" />
+      <base-btn v-if="dual" min :aria-label="$t('mf__switch')" @click="useMusicFreeSearch = true">MF</base-btn>
       <base-tab v-model="searchType" :list="searchTypes" @change="handleTypeChange" />
     </div>
-    <div :class="$style.main">
+    <div v-if="!showMF" :class="$style.main">
       <song-list-list v-if="searchType == 'songlist'" v-show="searchText" :page="page" :source-id="source" />
       <music-list v-else v-show="searchText" :page="page" :source-id="source" />
       <blank-view :visible="!searchText" :source="source" />
@@ -14,14 +16,15 @@
 
 <script>
 import { useRoute, useRouter } from '@common/utils/vueRouter'
-import { searchText } from '@renderer/store/search/state'
+import { appSetting } from '@renderer/store/setting'
+import { searchText, useMusicFreeSearch } from '@renderer/store/search/state'
 import { getSearchSetting, setSearchSetting } from '@renderer/utils/data'
 import { sources as _sources } from '@renderer/store/search/music'
 
 import MusicList from './MusicList/index.vue'
 import SongListList from './SongListList/index.vue'
 import BlankView from './components/BlankView.vue'
-import { computed, ref } from '@common/utils/vueTools'
+import { computed, ref, defineAsyncComponent } from '@common/utils/vueTools'
 import { sourceNames } from '@renderer/store'
 
 const source = ref('kw')
@@ -59,6 +62,7 @@ const verifyQueryParams = async(to, from, next) => {
 
 export default {
   components: {
+    MusicFreeSearch: defineAsyncComponent(async() => import(/* webpackChunkName: "music-free.search" */ './MusicFreeSearch.vue')),
     MusicList,
     SongListList,
     BlankView,
@@ -104,7 +108,12 @@ export default {
     }
 
 
+    const dual = computed(() => appSetting['common.sourceFramework'] == 'dual')
+    const showMF = computed(() => appSetting['common.sourceFramework'] == 'mf' || (dual.value && useMusicFreeSearch.value))
     return {
+      dual,
+      showMF,
+      useMusicFreeSearch,
       sources,
       source,
       handleSourceChange,
@@ -130,7 +139,8 @@ export default {
   // padding: 5px 0;
   flex: none;
   display: flex;
-  flex-flow: row nowrap;
+  flex-flow: row wrap;
+  align-items: center;
   justify-content: space-between;
 }
 

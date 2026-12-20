@@ -13,17 +13,6 @@ export const buildCoverUrl = (coverUrl?: string | null): string => {
   return `file:///${encodePath(trimmed)}`
 }
 
-export const getMusicQualityBadge = (
-  musicInfo: LX.Music.MusicInfo | null | undefined,
-): { key: 'tag__lossless_24bit' | 'tag__lossless' | 'tag__high_quality', variant: 'primary' | 'secondary' } | null => {
-  const qualitys = (musicInfo?.meta as { _qualitys?: Record<string, unknown> } | undefined)?._qualitys
-  if (!qualitys) return null
-  if (qualitys.flac24bit) return { key: 'tag__lossless_24bit', variant: 'primary' }
-  if (qualitys.ape || qualitys.flac || qualitys.wav) return { key: 'tag__lossless', variant: 'primary' }
-  if (qualitys['320k']) return { key: 'tag__high_quality', variant: 'secondary' }
-  return null
-}
-
 export const filterPlaylistTracks = (
   list: readonly LX.Music.MusicInfo[],
   keyword: string,

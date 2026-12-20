@@ -1,3 +1,4 @@
+import { getQualityOrder, hasQuality } from '@common/utils/quality'
 import musicSdk from '@renderer/utils/musicSdk'
 import { toNewMusicInfo } from '@renderer/utils'
 
@@ -99,23 +100,17 @@ export const createLocalCandidateProvider = (
   }
 }
 
-const HIGH_TO_LOW: LX.Quality[] = ['flac24bit', 'flac', '320k', '128k']
-
-const getAllowedQualities = (requested: LX.Quality): LX.Quality[] => {
-  const requestedIndex = HIGH_TO_LOW.indexOf(requested)
-  return requestedIndex < 0 ? [requested, '128k'] : HIGH_TO_LOW.slice(requestedIndex)
-}
-
 export const selectPlaybackQuality = (
   requested: LX.Quality,
   musicInfo: LX.Music.MusicInfoOnline,
   supportedQualities: readonly LX.Quality[],
+  strict = false,
 ): LX.Quality | null => {
   // Old list data may carry no quality map at all.
   const available = musicInfo.meta._qualitys as LX.Music.MusicInfoOnline['meta']['_qualitys'] | undefined
   if (!available) return null
-  return getAllowedQualities(requested).find(quality => (
-    available[quality] && supportedQualities.includes(quality)
+  return getQualityOrder(requested, strict).find(quality => (
+    hasQuality(available, quality) && supportedQualities.includes(quality)
   )) ?? null
 }
 
@@ -128,8 +123,9 @@ export const selectOriginalPlaybackQuality = (
   requested: LX.Quality,
   musicInfo: LX.Music.MusicInfoOnline,
   supportedQualities: readonly LX.Quality[],
+  strict = false,
 ): LX.Quality | null => (
-  selectPlaybackQuality(requested, musicInfo, supportedQualities) ??
-  getAllowedQualities(requested).reverse().find(quality => supportedQualities.includes(quality)) ??
+  selectPlaybackQuality(requested, musicInfo, supportedQualities, strict) ??
+  getQualityOrder(requested, strict).reverse().find(quality => supportedQualities.includes(quality)) ??
   null
 )

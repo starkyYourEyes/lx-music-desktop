@@ -13,6 +13,7 @@ test('real Chromium audio reuses buffers, preserves output settings and delivers
   try {
     for (const [name, relative] of [
       ['player', 'src/renderer/plugins/player/index.ts'],
+      ['transitions', 'src/renderer/plugins/player/transitions.ts'],
       ['coordinator', 'src/renderer/core/music/playback/coordinator.ts'],
     ]) {
       const source = await fs.readFile(path.join(__dirname, '..', relative), 'utf8')
@@ -27,7 +28,10 @@ test('real Chromium audio reuses buffers, preserves output settings and delivers
       env, windowsHide: true, timeout: 50000,
     })
     const actual = JSON.parse(await fs.readFile(path.join(output, 'results.json'), 'utf8'))
-    assert.equal(actual.results.length, 2)
+    assert.equal(actual.results.length, 3)
+    assert.ok(Math.abs(actual.overlap.power - 0.4 ** 2) < 0.001)
+    assert.equal(actual.overlap.released, true)
+    assert.equal(actual.overlap.reusedAnalyser, true)
     for (const result of actual.results) {
       assert.ok(result.bufferedBefore > 0)
       assert.equal(result.assignments, 0, 'handoff must not assign src again')
@@ -38,10 +42,12 @@ test('real Chromium audio reuses buffers, preserves output settings and delivers
       assert.ok(result.time > 0)
       assert.ok(result.peak > 0.001, 'audio must reach the existing analyser after graph handoff')
     }
-    assert.ok(actual.mainCanplay >= 2)
-    assert.ok(actual.playing >= 4)
-    assert.ok(actual.paused >= 2)
+    assert.ok(actual.mainCanplay >= 3)
+    assert.ok(actual.playing >= 6)
+    assert.ok(actual.paused >= 3)
     assert.ok(actual.updates >= 2)
+    assert.equal(actual.fadeStart, 0, 'the adopted element starts silent when fading is enabled')
+    assert.ok(actual.silentEnd > 10.5 && actual.silentEnd < 12, 'the silent tail ends early via the normal ended subscription')
   } finally {
     assert.ok(path.basename(output).startsWith('lx-preload-test-'))
     fixture.cleanup()

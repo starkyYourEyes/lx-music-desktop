@@ -27,7 +27,13 @@
       </button>
     </div>
     <div v-if="isEffectsMode" :class="['scroll', $style.page]" role="tabpanel">
-      <EqualizerTab v-if="panelTab == 'eq'" />
+      <template v-if="panelTab == 'advanced'">
+        <AdvancedEq v-if="visible" />
+      </template>
+      <button v-else-if="panelTab == 'eq' && advanced" type="button" :class="$style.tab" @click="handleTab('advanced')">
+        {{ $t('advanced_eq_active') }}
+      </button>
+      <EqualizerTab v-else-if="panelTab == 'eq'" />
       <SpaceTab v-else-if="panelTab == 'space'" />
       <PitchShifter v-else />
     </div>
@@ -36,7 +42,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from '@common/utils/vueTools'
+import { computed, defineAsyncComponent, ref, watch } from '@common/utils/vueTools'
 // import useNextTogglePlay from '@renderer/utils/compositions/useNextTogglePlay'
 // import useToggleDesktopLyric from '@renderer/utils/compositions/useToggleDesktopLyric'
 // import { musicInfo, playMusicInfo } from '@renderer/store/player/state'
@@ -61,16 +67,18 @@ defineProps({
   },
 })
 
+const AdvancedEq = defineAsyncComponent(async() => import(/* webpackChunkName: 'advanced-eq-panel' */ '@renderer/views/SoundEffect/AdvancedEq.vue'))
+const advanced = computed(() => appSetting['player.soundEffect.advancedEQ'])
 const visible = ref(false)
 const enabled = computed(() => isFeatureEnabled(appSetting, 'soundEffects'))
 watch(enabled, enabled => { if (!enabled) visible.value = false })
-const audible = computed(() => isSoundEffectAudible({
+const audible = computed(() => (advanced.value && isEffectsMode.value) || isSoundEffectAudible({
   mode: appSetting['player.soundEffect.mode'],
   bands: effectiveBands(soundEffectState),
   space: soundEffectState.params.space,
   pitchFactor: appSetting['player.soundEffect.pitchShifter.playbackRate'] ?? 1,
 }))
-const tabs = ['eq', 'space', 'pitch']
+const tabs = ['eq', 'advanced', 'space', 'pitch']
 const panelTab = computed(() => tabs.includes(appSetting['player.soundEffect.panelTab']) ? appSetting['player.soundEffect.panelTab'] : 'eq')
 const handleTab = tab => {
   if (tab == panelTab.value) return

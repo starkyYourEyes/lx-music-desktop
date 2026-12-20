@@ -1,5 +1,7 @@
+import { PREMIUM_QUALITIES, QUALITY_ORDER, getQualityOrder, matchesQuality } from '@common/utils/quality'
 import { encodePath, log } from '@common/utils'
 import { getPlaybackPrimarySource } from '@common/utils/playbackSourceSetting'
+import type { Media } from '@common/musicFree'
 import type { AudioCacheKeyV1 } from '@common/storage/cache'
 import { appSetting } from '@renderer/store/setting'
 import { downloadList } from '@renderer/store/download/state'
@@ -9,6 +11,7 @@ import {
   abortAudioCacheStream,
   confirmAudioCacheStream,
   deleteAudioCacheEntry,
+  downloadTasksGet,
   findBestAudioCacheComplete,
   lookupAudioCacheComplete,
   registerAudioCacheStream,
@@ -46,11 +49,9 @@ import { playbackSourceAdapter, type PlaybackSourceAdapter } from './sourceAdapt
 import { createAudioCacheWritePolicy, createReadOnlyAudioStreamCache } from './audioCacheScope'
 import { getMusicExistListIds } from '@renderer/store/list/listManage/rendererListManage'
 
-const TARGET_QUALITY_ORDER: LX.Quality[] = ['flac24bit', 'flac', 'wav', 'ape', '320k', '192k', '128k']
-
 const qualityRank = (quality: LX.Quality): number => {
-  const index = TARGET_QUALITY_ORDER.indexOf(quality)
-  return index < 0 ? TARGET_QUALITY_ORDER.length : index
+  const index = QUALITY_ORDER.indexOf(quality)
+  return index < 0 ? QUALITY_ORDER.length : index
 }
 
 export const resolveTargetPlaybackQuality = (
@@ -59,45 +60,49 @@ export const resolveTargetPlaybackQuality = (
 ): LX.Quality => {
   const qualityMap = musicInfo.meta?._qualitys
   if (!qualityMap || Object.keys(qualityMap).length == 0) return requestedQuality
-  const startIndex = TARGET_QUALITY_ORDER.indexOf(requestedQuality)
-  const candidates: LX.Quality[] = startIndex < 0 ? [requestedQuality, '128k'] : TARGET_QUALITY_ORDER.slice(startIndex)
-  return candidates.find(q => Boolean(qualityMap[q])) ?? requestedQuality
+  // Older list rows lack premium metadata. Resolve those tiers online before accepting a lower cached file.
+  if (PREMIUM_QUALITIES.some(quality => quality == requestedQuality)) return requestedQuality
+  return getQualityOrder(requestedQuality).find(q => Boolean(qualityMap[q])) ?? requestedQuality
 }
 
 const findExactCompletedDownload = async(
   list: readonly LX.Download.ListItem[],
-  musicInfo: LX.Music.MusicInfoOnline,
+  musicInfo: LX.Download.MusicInfo,
   quality: LX.Quality,
+  strict: boolean,
   resolveDownloadPath: typeof getDownloadFilePath,
   resolveSavePath: typeof buildSavePath,
-): Promise<{ filePath: string, quality: LX.Quality } | null> => {
+): Promise<{ filePath: string, quality: LX.Quality, qualityConfirmed: boolean } | null> => {
   for (const item of list) {
     if (!item.isComplate) continue
     const target = item.metadata.musicInfo
     if (target.source != musicInfo.source || target.id != musicInfo.id) continue
-    if (item.metadata.quality != quality) continue
+    if ((item.metadata.reportedQuality ?? item.metadata.quality) != quality) continue
+    if (strict && !item.metadata.reportedQuality) continue
     const filePath = await resolveDownloadPath(item, resolveSavePath(item))
-    if (filePath) return { filePath, quality: item.metadata.quality }
+    if (filePath) return { filePath, quality: item.metadata.reportedQuality ?? item.metadata.quality, qualityConfirmed: !!item.metadata.reportedQuality }
   }
   return null
 }
 
 const findBestCompletedDownload = async(
   list: readonly LX.Download.ListItem[],
-  musicInfo: LX.Music.MusicInfoOnline,
+  musicInfo: LX.Download.MusicInfo,
+  requested: LX.Quality,
   resolveDownloadPath: typeof getDownloadFilePath,
   resolveSavePath: typeof buildSavePath,
-): Promise<{ filePath: string, quality: LX.Quality } | null> => {
+): Promise<{ filePath: string, quality: LX.Quality, qualityConfirmed: boolean } | null> => {
   const matches = list
     .filter(item =>
       item.isComplate &&
+      matchesQuality(requested, item.metadata.reportedQuality ?? item.metadata.quality) &&
       item.metadata.musicInfo.source == musicInfo.source &&
       item.metadata.musicInfo.id == musicInfo.id,
     )
-    .sort((a, b) => qualityRank(a.metadata.quality) - qualityRank(b.metadata.quality))
+    .sort((a, b) => qualityRank(a.metadata.reportedQuality ?? a.metadata.quality) - qualityRank(b.metadata.reportedQuality ?? b.metadata.quality))
   for (const item of matches) {
     const filePath = await resolveDownloadPath(item, resolveSavePath(item))
-    if (filePath) return { filePath, quality: item.metadata.quality }
+    if (filePath) return { filePath, quality: item.metadata.reportedQuality ?? item.metadata.quality, qualityConfirmed: !!item.metadata.reportedQuality }
   }
   return null
 }
@@ -114,6 +119,7 @@ export interface PlaybackSessionSettingSnapshot {
   primaryId: string
   fallbackIds: readonly string[]
   requestedQuality: LX.Quality
+  strictQuality?: boolean
 }
 
 export interface PlaybackSessionFactoriesDependencies {
@@ -139,7 +145,9 @@ export interface PlaybackSessionFactoriesDependencies {
   audioStreamCache?: AudioStreamCacheSessionBridge
   findOfflineFallback?: (
     musicInfo: LX.Music.MusicInfoOnline,
-  ) => Promise<{ url: string, quality: LX.Quality } | null>
+    requestedQuality: LX.Quality,
+  ) => Promise<{ url: string, quality: LX.Quality, qualityConfirmed?: boolean } | null>
+  refreshMusicQuality?: CreatePlaybackResolveSessionOptions['refreshMusicQuality']
 }
 
 export interface PlaybackSessionFactories {
@@ -161,10 +169,14 @@ export interface PlaybackMusicFacadeDependencies {
   getLocalFilePath: typeof getLocalFilePath
   encodePath: typeof encodePath
   getWebDAVMusicUrl: typeof getWebDAVMusicUrl
+  framework?: () => LX.AppSetting['common.sourceFramework']
+  getMFMedia?: (song: LX.Music.MusicInfoMF) => Promise<Media>
   createOnlinePlaybackSession: PlaybackSessionFactories['createOnlinePlaybackSession']
   createLocalPlaybackSession: PlaybackSessionFactories['createLocalPlaybackSession']
   getDownloadList?: () => readonly LX.Download.ListItem[]
+  getMFDownloads?: (id: string) => Promise<LX.Download.ListItem[]>
   getRequestedQuality?: () => LX.Quality
+  isStrictQuality?: () => boolean
   isAudioCacheEnabled?: () => boolean
   lookupAudioCacheComplete?: (input: AudioCacheKeyV1) => Promise<AudioCacheFileMatch | null>
   deleteAudioCacheEntry?: (input: AudioCacheKeyV1) => Promise<void>
@@ -239,13 +251,15 @@ export const createPlaybackSessionFactories: CreatePlaybackSessionFactories = de
         audioStreamCache = createReadOnlyAudioStreamCache(deps.audioStreamCache, deps.lookupAudioCacheComplete)
       }
     }
-    const findOfflineFallback = musicInfo.source != 'local' && deps.findOfflineFallback != null
-      ? async() => deps.findOfflineFallback!(musicInfo)
+    const findOfflineFallback = !setting.strictQuality && musicInfo.source != 'local' && deps.findOfflineFallback != null
+      ? async() => deps.findOfflineFallback!(musicInfo, requestedQuality)
       : undefined
     return deps.createResolveSession({
       musicInfo,
       sourceIds,
       requestedQuality,
+      strictQuality: setting.strictQuality,
+      refreshMusicQuality: deps.refreshMusicQuality,
       cacheMode,
       adapter: deps.adapter,
       cache: deps.cache,
@@ -275,25 +289,61 @@ export const createPlaybackMusicFacade: CreatePlaybackMusicFacade = deps => {
     const { policy, cacheMode, invalidateCachedUrls } = resolvePolicyForReason(reason)
     if ('progress' in musicInfo) {
       const path = await deps.getDownloadFilePath(musicInfo, deps.buildSavePath(musicInfo))
-      return path
-        ? {
+      if (path) {
+        return {
+          kind: 'direct',
+          resource: {
             kind: 'direct',
-            resource: {
-              kind: 'direct',
-              songIdentity,
-              url: deps.encodePath(path),
-              reportedQuality: musicInfo.metadata.quality,
-            },
-          }
-        : {
-            kind: 'session',
-            session: await deps.createOnlinePlaybackSession({
-              musicInfo: musicInfo.metadata.musicInfo,
-              policy,
-              cacheMode,
-              invalidateCachedUrls,
-            }),
-          }
+            songIdentity,
+            url: deps.encodePath(path),
+            quality: musicInfo.metadata.quality,
+            ...(musicInfo.metadata.reportedQuality ? { reportedQuality: musicInfo.metadata.reportedQuality } : {}),
+          },
+        }
+      }
+      const original = musicInfo.metadata.musicInfo
+      if (original.source == 'mf') {
+        if (deps.framework?.() == 'lx' || !deps.getMFMedia) throw new Error('MF: disabled')
+        return { kind: 'direct', resource: { kind: 'direct', songIdentity, ...await deps.getMFMedia(original) } }
+      }
+      if (deps.framework?.() == 'mf') throw new Error('LX: disabled')
+      return {
+        kind: 'session',
+        session: await deps.createOnlinePlaybackSession({ musicInfo: original, policy, cacheMode, invalidateCachedUrls }),
+      }
+    }
+    if (musicInfo.source == 'mf') {
+      const requested = deps.getRequestedQuality?.()
+      const strict = deps.isStrictQuality?.() ?? false
+      let list = deps.getDownloadList?.() ?? []
+      if (!list.length && cacheMode == 'lookup' && requested && deps.getMFDownloads) {
+        list = await deps.getMFDownloads(musicInfo.id).catch(() => [])
+      }
+      const local = (file: NonNullable<Awaited<ReturnType<typeof findExactCompletedDownload>>>) => ({
+        kind: 'direct' as const,
+        resource: {
+          kind: 'direct' as const,
+          songIdentity,
+          url: deps.encodePath(file.filePath),
+          quality: file.quality,
+          ...(file.qualityConfirmed ? { reportedQuality: file.quality } : {}),
+        },
+      })
+      if (cacheMode == 'lookup' && requested) {
+        const exact = await findExactCompletedDownload(list, musicInfo, requested, strict, deps.getDownloadFilePath, deps.buildSavePath)
+        if (exact) return local(exact)
+      }
+      try {
+        if (deps.framework?.() == 'lx' || !deps.getMFMedia) throw new Error('MF: disabled')
+        const media = await deps.getMFMedia(musicInfo)
+        return { kind: 'direct', resource: { kind: 'direct', songIdentity, ...media } }
+      } catch (error) {
+        if (cacheMode == 'lookup' && requested && !strict) {
+          const best = await findBestCompletedDownload(list, musicInfo, requested, deps.getDownloadFilePath, deps.buildSavePath)
+          if (best) return local(best)
+        }
+        throw error
+      }
     }
     if (musicInfo.source == 'webdav') {
       return {
@@ -307,6 +357,7 @@ export const createPlaybackMusicFacade: CreatePlaybackMusicFacade = deps => {
     }
     if (musicInfo.source == 'local') {
       const path = await deps.getLocalFilePath(musicInfo)
+      if (!path && deps.framework?.() == 'mf') throw new Error('LX: disabled')
       return path
         ? { kind: 'direct', resource: { kind: 'direct', songIdentity, url: deps.encodePath(path) } }
         : {
@@ -319,9 +370,11 @@ export const createPlaybackMusicFacade: CreatePlaybackMusicFacade = deps => {
             }),
           }
     }
+    if (deps.framework?.() == 'mf') throw new Error('LX: disabled')
     const requestedQuality = deps.getRequestedQuality?.()
-    const resolvedQuality = requestedQuality == null
-      ? undefined
+    const strict = deps.isStrictQuality?.() ?? false
+    const resolvedQuality = requestedQuality == null || strict
+      ? requestedQuality
       : resolveTargetPlaybackQuality(requestedQuality, musicInfo)
     if (reason == 'forceRefresh' && resolvedQuality != null) {
       await deps.deleteAudioCacheEntry?.({
@@ -335,6 +388,7 @@ export const createPlaybackMusicFacade: CreatePlaybackMusicFacade = deps => {
         deps.getDownloadList?.() ?? [],
         musicInfo,
         resolvedQuality,
+        strict,
         deps.getDownloadFilePath,
         deps.buildSavePath,
       )
@@ -345,7 +399,8 @@ export const createPlaybackMusicFacade: CreatePlaybackMusicFacade = deps => {
             kind: 'direct',
             songIdentity,
             url: deps.encodePath(exactDownload.filePath),
-            reportedQuality: exactDownload.quality,
+            quality: exactDownload.quality,
+            ...(exactDownload.qualityConfirmed ? { reportedQuality: exactDownload.quality } : {}),
           },
         }
       }
@@ -354,15 +409,17 @@ export const createPlaybackMusicFacade: CreatePlaybackMusicFacade = deps => {
           provider: musicInfo.source,
           sourceTrackId: musicInfo.id,
           quality: resolvedQuality,
+          ...(strict ? { qualityConfirmed: true } : {}),
         }).catch(() => null)
-        if (exactCache != null) {
+        if (exactCache?.quality == resolvedQuality && (!strict || exactCache.qualityConfirmed)) {
           return {
             kind: 'direct',
             resource: {
               kind: 'direct',
               songIdentity,
               url: deps.encodePath(exactCache.filePath),
-              reportedQuality: exactCache.quality,
+              quality: exactCache.quality,
+              ...(exactCache.qualityConfirmed ? { reportedQuality: exactCache.quality } : {}),
             },
           }
         }
@@ -387,7 +444,12 @@ const playbackSessionFactories = createPlaybackSessionFactories({
     primaryId: getPlaybackPrimarySource(appSetting, source),
     fallbackIds: [...appSetting['common.apiFallbackSources']],
     requestedQuality: appSetting['player.playQuality'],
+    strictQuality: appSetting['player.strictQuality'],
   }),
+  refreshMusicQuality: async(song, wanted) => {
+    const { refreshMusicQuality } = await import('@renderer/utils/musicSdk/qualityDetail')
+    await refreshMusicQuality(song, wanted)
+  },
   cache: playbackUrlCache,
   adapter: playbackSourceAdapter,
   clock: playbackClock,
@@ -414,13 +476,14 @@ const playbackSessionFactories = createPlaybackSessionFactories({
     confirmStream: confirmAudioCacheStream,
     abortStream: abortAudioCacheStream,
   },
-  findOfflineFallback: async musicInfo => {
+  findOfflineFallback: async(musicInfo, requestedQuality) => {
     const [bestDownload, bestCache] = await Promise.all([
-      findBestCompletedDownload(downloadList, musicInfo, getDownloadFilePath, buildSavePath),
+      findBestCompletedDownload(downloadList, musicInfo, requestedQuality, getDownloadFilePath, buildSavePath),
       appSetting['player.audioCache.enable']
         ? findBestAudioCacheComplete({
           provider: musicInfo.source,
           sourceTrackId: musicInfo.id,
+          maxQuality: requestedQuality,
         }).catch(() => null)
         : Promise.resolve(null),
     ])
@@ -428,10 +491,10 @@ const playbackSessionFactories = createPlaybackSessionFactories({
       const winner = qualityRank(bestDownload.quality) <= qualityRank(bestCache.quality)
         ? bestDownload
         : bestCache
-      return { url: encodePath(winner.filePath), quality: winner.quality }
+      return { url: encodePath(winner.filePath), quality: winner.quality, qualityConfirmed: winner.qualityConfirmed }
     }
     const chosen = bestDownload ?? bestCache
-    return chosen == null ? null : { url: encodePath(chosen.filePath), quality: chosen.quality }
+    return chosen == null ? null : { url: encodePath(chosen.filePath), quality: chosen.quality, qualityConfirmed: chosen.qualityConfirmed }
   },
 })
 
@@ -441,10 +504,14 @@ const playbackMusicFacade = createPlaybackMusicFacade({
   getLocalFilePath,
   encodePath,
   getWebDAVMusicUrl,
+  framework: () => appSetting['common.sourceFramework'],
+  getMFMedia: async song => (await import(/* webpackChunkName: "music-free.playback" */ '../musicFree')).getMedia(song),
   createOnlinePlaybackSession: playbackSessionFactories.createOnlinePlaybackSession,
   createLocalPlaybackSession: playbackSessionFactories.createLocalPlaybackSession,
   getDownloadList: () => downloadList,
+  getMFDownloads: downloadTasksGet,
   getRequestedQuality: () => appSetting['player.playQuality'],
+  isStrictQuality: () => appSetting['player.strictQuality'],
   isAudioCacheEnabled: () => appSetting['player.audioCache.enable'],
   lookupAudioCacheComplete,
   deleteAudioCacheEntry,

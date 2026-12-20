@@ -91,15 +91,5 @@ export const unregisterEvent = () => { unregister?.(); unregister = undefined }
 export const registerEvent = (wss: LX.Sync.Server.SocketServer) => {
   unregisterEvent()
   const changed = () => { for (const socket of wss.clients) request(socket) }
-  const listChanged = async() => { changed() }
-  const remove = onPlaylistMetadataChanged(changed)
-  global.lx.event_list.on('list_create', listChanged)
-  global.lx.event_list.on('list_remove', listChanged)
-  global.lx.event_list.on('list_data_overwrite', listChanged)
-  unregister = () => {
-    remove()
-    global.lx.event_list.off('list_create', listChanged)
-    global.lx.event_list.off('list_remove', listChanged)
-    global.lx.event_list.off('list_data_overwrite', listChanged)
-  }
+  unregister = onPlaylistMetadataChanged(changed)
 }

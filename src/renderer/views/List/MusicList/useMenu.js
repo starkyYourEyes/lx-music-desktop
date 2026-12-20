@@ -1,4 +1,5 @@
 import { computed, ref, shallowReactive, reactive, nextTick } from '@common/utils/vueTools'
+import { getMFDetailPage } from '@common/musicFree'
 import musicSdk from '@renderer/utils/musicSdk'
 import { useI18n } from '@renderer/plugins/i18n'
 import { hasDislike } from '@renderer/core/dislikeList'
@@ -112,14 +113,16 @@ export default ({
     const isReadOnly = isWebDAVList || props.listId.startsWith('platform:')
     // 平台"我喜欢"复制只开放删除，其他写操作仍然禁用
     const canRemove = !isReadOnly || !!likedCopyProvider?.value
-    itemMenuControl.sourceDetail = !!musicSdk[musicInfo.source]?.getMusicDetailPageUrl
+    itemMenuControl.sourceDetail = musicInfo.source == 'mf'
+      ? !!getMFDetailPage(musicInfo)
+      : !!musicSdk[musicInfo.source]?.getMusicDetailPageUrl
     // itemMenuControl.play =
     //   itemMenuControl.playLater =
     itemMenuControl.download = !isWebDAVList && canOpenPrimaryDownload(musicInfo.source)
     itemMenuControl.play = itemMenuControl.playLater = canStartPlayback(musicInfo.source)
     itemMenuControl.moveTo = !isReadOnly
     itemMenuControl.sort = !isReadOnly
-    itemMenuControl.toggleSource = !isReadOnly
+    itemMenuControl.toggleSource = !isReadOnly && musicInfo.source != 'mf'
     itemMenuControl.remove = canRemove
 
     itemMenuControl.dislike = !hasDislike(musicInfo)

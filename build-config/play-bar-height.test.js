@@ -40,6 +40,7 @@ const loadModernBar = appSetting => loadVueSfc(modernBarPath, {
   },
   '@renderer/store/player/action': { setMusicInfo() {}, setShowPlayerDetail() {} },
   '@renderer/core/player': { togglePlay() {}, playNext: async() => {}, playPrev() {} },
+  '@renderer/core/player/playButtonEvents': { playButtonEvents: { prev: {}, next: {} } },
   '@common/constants': { LIST_IDS: { DOWNLOAD: 'download' } },
   '@renderer/store/party': { party: vue.reactive({ room: null, isShowModal: false }) },
   '@renderer/store/privateFm/state': { isPrivateFmMode: vue.ref(false) },

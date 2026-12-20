@@ -24,9 +24,43 @@ SettingGroup(:title="$t('setting__play_behavior')" title-id="play_behavior")
 SettingGroup
   SettingRow(:label="$t('setting__play_playQuality')" label-id="basic_play_quality")
     template(#control)
-      SettingSegmented(
-        name="setting_play_quality" aria-labelledby="basic_play_quality" :options="playQualityOptions"
+      SettingSelect(
+        id="setting_play_quality" aria-labelledby="basic_play_quality" :options="playQualityOptions"
         :model-value="appSetting['player.playQuality']" @update:model-value="updateSetting({'player.playQuality': $event})")
+  SettingRow(:label="$t('setting__play_strictQuality')" :description="$t('setting__play_strictQuality_tip')" label-for="setting_player_strictQuality")
+    template(#control)
+      SettingSwitch(id="setting_player_strictQuality" :model-value="appSetting['player.strictQuality']" @update:model-value="updateSetting({'player.strictQuality': $event})")
+
+SettingGroup(:title="$t('setting__play_transitions')" title-id="play_transitions")
+  SettingRow(:label="$t('setting__play_fadeEnabled')" :description="$t('setting__play_fadeEnabled_tip')" label-for="setting_player_fadeEnabled")
+    template(#control)
+      SettingSwitch(id="setting_player_fadeEnabled" :model-value="appSetting['player.fadeEnabled']" @update:model-value="updateSetting({'player.fadeEnabled': $event})")
+  SettingRow(indent :disabled="!appSetting['player.fadeEnabled']" :label="$t('setting__play_fadeDuration')" label-for="setting_player_fadeDuration")
+    template(#control)
+      input#setting_player_fadeDuration(
+        type="range" min="50" max="1000" step="10" :disabled="!appSetting['player.fadeEnabled']"
+        :value="fadeDuration" @input="fadeDuration = $event.target.valueAsNumber" @change="updateSetting({'player.fadeDuration': $event.target.valueAsNumber})")
+      output(for="setting_player_fadeDuration") {{ fadeDuration }} ms
+      base-btn(min :disabled="!appSetting['player.fadeEnabled']" @click="updateSetting({'player.fadeDuration': 300})") {{ $t('player__playback_rate_reset_btn') }}
+  SettingRow(:disabled="!appSetting['player.preloadNext']" :label="$t('setting__play_crossfade')" :description="$t('setting__play_crossfade_tip')" label-for="setting_player_crossfade")
+    template(#control)
+      SettingSwitch(id="setting_player_crossfade" :disabled="!appSetting['player.preloadNext']" :model-value="appSetting['player.crossfadeEnabled']" @update:model-value="updateSetting({'player.crossfadeEnabled': $event})")
+  SettingRow(indent :disabled="!canMix" :label="$t('setting__play_crossfadeDuration')" label-for="setting_player_crossfadeDuration")
+    template(#control)
+      input#setting_player_crossfadeDuration(
+        type="range" min="1" max="10" step="1" :disabled="!canMix"
+        :value="crossfadeDuration" @input="crossfadeDuration = $event.target.valueAsNumber" @change="updateSetting({'player.crossfadeDuration': $event.target.valueAsNumber})")
+      output(for="setting_player_crossfadeDuration") {{ crossfadeDuration }} s
+      base-btn(min :disabled="!canMix" @click="updateSetting({'player.crossfadeDuration': 3})") {{ $t('player__playback_rate_reset_btn') }}
+  SettingRow(:label="$t('setting__play_skipSilentTail')" :description="$t('setting__play_skipSilentTail_tip')" label-for="setting_player_skipSilentTail")
+    template(#control)
+      SettingSwitch(id="setting_player_skipSilentTail" :model-value="appSetting['player.skipSilentTail']" @update:model-value="updateSetting({'player.skipSilentTail': $event})")
+  SettingRow(:label="$t('setting__play_clickLyricSeek')" :description="$t('setting__play_clickLyricSeek_tip')" label-for="setting_player_clickLyricSeek")
+    template(#control)
+      SettingSwitch(id="setting_player_clickLyricSeek" :model-value="appSetting['player.clickLyricSeek']" @update:model-value="updateSetting({'player.clickLyricSeek': $event})")
+  SettingRow(:label="$t('setting__play_playButtonSeek')" :description="$t('setting__play_playButtonSeek_tip')" label-for="setting_player_playButtonSeek")
+    template(#control)
+      SettingSwitch(id="setting_player_playButtonSeek" :model-value="appSetting['player.playButtonSeek']" @update:model-value="updateSetting({'player.playButtonSeek': $event})")
 
 SettingGroup(:title="$t('setting__play_audio_cache')" title-id="play_audio_cache")
   SettingRow(:label="$t('setting__play_audio_cache_enable')" :description="$t('setting__play_audio_cache_enable_tip')" label-for="setting_player_audio_cache_enable")
@@ -76,7 +110,6 @@ import PlayTimeoutModal from './PlayTimeoutModal.vue'
 import SettingGroup from './common/SettingGroup.vue'
 import SettingRow from './common/SettingRow.vue'
 import SettingSwitch from './common/SettingSwitch.vue'
-import SettingSegmented from './common/SettingSegmented.vue'
 import SettingSelect from './common/SettingSelect.vue'
 
 
@@ -87,7 +120,6 @@ export default {
     SettingGroup,
     SettingRow,
     SettingSwitch,
-    SettingSegmented,
     SettingSelect,
   },
   setup() {
@@ -101,7 +133,16 @@ export default {
       { value: 20480, label: '20 GB' },
       { value: 51200, label: '50 GB' },
     ]
-    const playQualityOptions = playQualityList.map(item => ({ value: item, label: item, id: `setting_play_quality_${item}` }))
+    const playQualityOptions = computed(() => playQualityList.map(item => ({
+      value: item,
+      label: ['master', 'atmos_plus', 'atmos', 'flac24bit'].includes(item) ? t(`quality__${item}`) : item.toUpperCase(),
+      id: `setting_play_quality_${item}`,
+    })))
+    const canMix = computed(() => appSetting['player.preloadNext'] && appSetting['player.crossfadeEnabled'])
+    const crossfadeDuration = ref(appSetting['player.crossfadeDuration'])
+    watch(() => appSetting['player.crossfadeDuration'], value => { crossfadeDuration.value = value })
+    const fadeDuration = ref(appSetting['player.fadeDuration'])
+    watch(() => appSetting['player.fadeDuration'], value => { fadeDuration.value = value })
     const toAudioCacheSizeOption = item => ({ value: item.value, label: item.label, id: `setting_play_audio_cache_size_${item.value}` })
     // A saved size that is no longer offered (such as the old 512 MB) keeps its own entry, so the
     // select shows the size the cache really prunes at instead of silently showing another one.
@@ -184,6 +225,9 @@ export default {
       isMaxOutputChannelCount,
       handleUpdateMaxOutputChannelCount,
       playQualityOptions,
+      fadeDuration,
+      canMix,
+      crossfadeDuration,
       audioCacheSizeOptions,
       mediaDeviceOptions,
       audioCacheDirDisplay,

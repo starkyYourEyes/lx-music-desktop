@@ -13,7 +13,7 @@
 </template>
 
 <script>
-import { qualityList } from '@renderer/store'
+import { PREMIUM_QUALITIES, getMFQualities, hasQuality } from '@common/utils/quality'
 import { createDownloadTasks } from '@renderer/store/download/action'
 import { ensurePrimarySourceCapabilities } from '@renderer/core/music/primarySource'
 import { appSetting } from '@renderer/store/setting'
@@ -43,11 +43,6 @@ export default {
     },
   },
   emits: ['update:show'],
-  setup() {
-    return {
-      qualityList,
-    }
-  },
   data() {
     return {
       sourceState: 'idle',
@@ -59,11 +54,11 @@ export default {
     info() {
       return this.musicInfo || {}
     },
-    sourceQualityList() {
-      return this.availableQualitys
-    },
     qualitys() {
-      return this.info.meta?.qualitys?.filter(quality => this.checkSource(quality.type)) || []
+      if (this.info.source == 'mf') return this.availableQualitys.map(type => ({ type }))
+      return this.info.meta?.qualitys?.filter(({ type }) =>
+        this.availableQualitys.includes(type) && hasQuality(this.info.meta._qualitys, type),
+      ) || []
     },
   },
   watch: {
@@ -77,17 +72,28 @@ export default {
       const musicInfo = this.musicInfo
       if (!musicInfo) return
       const token = ++this.sourceRequestToken
+      if (musicInfo.source == 'mf') {
+        this.availableQualitys = getMFQualities(musicInfo.meta.track).reverse()
+        this.sourceState = 'ready'
+        return
+      }
       const primaryId = getPlaybackPrimarySource(appSetting, musicInfo.source)
       const musicKey = `${musicInfo.source}:${musicInfo.id}`
       this.sourceState = 'loading'
       this.availableQualitys = []
       try {
         const capabilities = await ensurePrimarySourceCapabilities(musicInfo.source)
+        const sourceInfo = capabilities.sources[musicInfo.source]
+        const available = sourceInfo?.actions.includes('musicUrl') ? [...sourceInfo.qualitys] : []
+        if (!this.show || token != this.sourceRequestToken) return
+        if (PREMIUM_QUALITIES.some(q => available.includes(q) && !hasQuality(musicInfo.meta._qualitys, q))) {
+          const { refreshMusicQuality } = await import('@renderer/utils/musicSdk/qualityDetail')
+          await refreshMusicQuality(musicInfo, available)
+        }
         if (!this.show || token != this.sourceRequestToken ||
           primaryId != getPlaybackPrimarySource(appSetting, musicInfo.source) ||
           musicKey != `${this.musicInfo?.source}:${this.musicInfo?.id}`) return
-        const sourceInfo = capabilities.sources[musicInfo.source]
-        this.availableQualitys = sourceInfo?.actions.includes('musicUrl') ? [...sourceInfo.qualitys] : []
+        this.availableQualitys = available
         this.sourceState = this.qualitys.length ? 'ready' : 'unsupported'
       } catch {
         if (!this.show || token != this.sourceRequestToken ||
@@ -105,8 +111,11 @@ export default {
     },
     getTypeName(quality) {
       switch (quality) {
+        case 'master':
+        case 'atmos_plus':
+        case 'atmos':
         case 'flac24bit':
-          return this.$t('download__lossless') + ' FLAC Hires'
+          return this.$t('quality__' + quality)
         case 'flac':
         case 'ape':
         case 'wav':
@@ -117,9 +126,6 @@ export default {
         case '128k':
           return this.$t('download__normal') + ' ' + quality.toUpperCase()
       }
-    },
-    checkSource(quality) {
-      return this.sourceQualityList.includes(quality)
     },
   },
 }
@@ -135,7 +141,8 @@ export default {
   min-width: 200px;
   display: flex;
   flex-flow: column nowrap;
-  justify-content: center;
+  max-height: 80vh;
+  overflow-y: auto;
   h2 {
     font-size: 13px;
     color: var(--color-font);
@@ -147,6 +154,7 @@ export default {
 
 .btn {
   display: block;
+  flex-shrink: 0;
   margin-bottom: 15px;
   &:last-child {
     margin-bottom: 0;

@@ -8,13 +8,13 @@ import { type Message } from '@root/lang'
 declare global {
   namespace LX {
     namespace Download {
+      type MusicInfo = LX.Music.MusicInfoOnline | LX.Music.MusicInfoMF
       type DownloadTaskStatus = 'run'
       | 'waiting'
       | 'pause'
       | 'error'
       | 'completed'
 
-      /** m4a and ogg only come from archived audio cache files; downloads never produce them. */
       type FileExt = 'mp3' | 'flac' | 'wav' | 'ape' | 'm4a' | 'ogg'
 
       interface ProgressInfo {
@@ -54,9 +54,10 @@ declare global {
         speed: string
         writeQueue: number
         metadata: {
-          musicInfo: LX.Music.MusicInfoOnline
+          musicInfo: MusicInfo
           url: string | null
           quality: LX.Quality
+          reportedQuality?: LX.Quality | null
           ext: FileExt
           fileName: string
           filePath: string

@@ -17,7 +17,7 @@ const loadVueSfc = (filePath, mocks = {}) => {
     filename,
     id,
     scoped: descriptor.styles.some(style => style.scoped),
-    compilerOptions: { bindingMetadata: script.bindings },
+    compilerOptions: { bindingMetadata: script.bindings, isTS: descriptor.scriptSetup?.lang == 'ts' },
   })
   if (template.errors.length) throw template.errors[0]
 

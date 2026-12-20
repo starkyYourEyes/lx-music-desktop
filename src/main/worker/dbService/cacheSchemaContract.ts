@@ -2,6 +2,9 @@ import type Database from 'better-sqlite3'
 import {
   CACHE_MIGRATION_CHECKSUM,
   CACHE_MIGRATION_NAME,
+  CACHE_MIGRATION_V3_CHECKSUM,
+  CACHE_MIGRATION_V3_NAME,
+  CACHE_SCHEMA_V3_VERSION,
   CACHE_MIGRATION_V1_CHECKSUM,
   CACHE_MIGRATION_V1_NAME,
   CACHE_MIGRATION_V2_CHECKSUM,
@@ -10,7 +13,7 @@ import {
   CACHE_SCHEMA_V2_VERSION,
   CACHE_SCHEMA_VERSION,
 } from './cacheMigrate'
-import { CACHE_SCHEMA_SOURCE, CACHE_SCHEMA_V1_SOURCE, CACHE_SCHEMA_V2_SOURCE } from './cacheTables'
+import { CACHE_SCHEMA_SOURCE, CACHE_SCHEMA_V1_SOURCE, CACHE_SCHEMA_V2_SOURCE, CACHE_SCHEMA_V3_SOURCE, CACHE_V4_QUALITIES } from './cacheTables'
 import type { SchemaContract } from './schemaContract'
 import { verifyDatabaseAgainstContract } from './verifyDB'
 
@@ -21,7 +24,7 @@ export type CacheSchemaVerification =
   | { ok: false, diagnostic: CacheSchemaDiagnostic }
 
 export type CacheSchemaInspection =
-  | { ok: true, version: 1 | 2 | 3 }
+  | { ok: true, version: 1 | 2 | 3 | 4 }
   | { ok: false, diagnostic: CacheSchemaDiagnostic }
 
 interface ColumnRow {
@@ -152,6 +155,9 @@ v3Columns.set('audio_cache_entries', [
   ['last_accessed_at_ms', 'INTEGER', true, 0],
 ])
 
+const v4Columns = new Map(v3Columns)
+v4Columns.set('audio_cache_entries', [...v3Columns.get('audio_cache_entries')!, ['quality_confirmed', 'INTEGER', false, 0]])
+
 const indexSignature = (
   name: string | null,
   unique: boolean,
@@ -248,7 +254,7 @@ const expectedForeignKeys = new Map<string, readonly string[]>([
   ['audio_cache_entries', []],
 ])
 
-const createCacheCheckContract = (includeReportedQuality: boolean, includeAudioCache: boolean): SchemaContract => ({
+const createCacheCheckContract = (includeReportedQuality: boolean, includeAudioCache: boolean, extended = false): SchemaContract => ({
   tables: [
     {
       name: 'cache_schema_migrations',
@@ -289,7 +295,7 @@ const createCacheCheckContract = (includeReportedQuality: boolean, includeAudioC
       checks: [
         ...(includeReportedQuality ? [{
           name: 'reported_quality.enum',
-          expression: "reported_quality IS NULL OR reported_quality IN ('128k','192k','320k','flac','flac24bit','ape','wav')",
+          expression: extended ? `reported_quality IS NULL OR reported_quality IN (${CACHE_V4_QUALITIES})` : "reported_quality IS NULL OR reported_quality IN ('128k','192k','320k','flac','flac24bit','ape','wav')",
         }] : []),
         { name: 'expires_at_ms.nonnegative', expression: 'expires_at_ms >= 0' },
         { name: 'created_at_ms.nonnegative', expression: 'created_at_ms >= 0' },
@@ -325,7 +331,8 @@ const createCacheCheckContract = (includeReportedQuality: boolean, includeAudioC
       indexes: [],
       foreignKeys: [],
       checks: [
-        { name: 'quality.enum', expression: "quality IN ('128k','192k','320k','flac','flac24bit','ape','wav')" },
+        ...(extended ? [{ name: 'quality_confirmed.flag', expression: 'quality_confirmed IN (0,1)' }] : []),
+        { name: 'quality.enum', expression: extended ? `quality IN (${CACHE_V4_QUALITIES})` : "quality IN ('128k','192k','320k','flac','flac24bit','ape','wav')" },
         { name: 'file_key.length', expression: 'length(file_key) = 64' },
         { name: 'state.enum', expression: "state IN ('partial','complete')" },
         { name: 'total_bytes.nonnegative', expression: 'total_bytes >= 0' },
@@ -517,11 +524,11 @@ const isIntegrityError = (error: unknown): boolean =>
   /^(SQLITE_CORRUPT|SQLITE_NOTADB)(?:_|$)/.test(errorCode(error))
 
 interface CacheSchemaContract {
-  version: 1 | 2 | 3
+  version: 1 | 2 | 3 | 4
   columns: Map<string, readonly ColumnContract[]>
   checks: SchemaContract
   tableSql: Map<string, string>
-  ledger: ReadonlyArray<readonly [version: 1 | 2 | 3, name: string, checksum: string]>
+  ledger: ReadonlyArray<readonly [version: 1 | 2 | 3 | 4, name: string, checksum: string]>
 }
 
 const v1Contract: CacheSchemaContract = {
@@ -544,15 +551,23 @@ const v2Contract: CacheSchemaContract = {
 }
 
 const v3Contract: CacheSchemaContract = {
-  version: CACHE_SCHEMA_VERSION,
+  version: CACHE_SCHEMA_V3_VERSION,
   columns: v3Columns,
   checks: createCacheCheckContract(true, true),
-  tableSql: expectedTableSql(CACHE_SCHEMA_SOURCE),
+  tableSql: expectedTableSql(CACHE_SCHEMA_V3_SOURCE),
   ledger: [
     [CACHE_SCHEMA_V1_VERSION, CACHE_MIGRATION_V1_NAME, CACHE_MIGRATION_V1_CHECKSUM],
     [CACHE_SCHEMA_V2_VERSION, CACHE_MIGRATION_V2_NAME, CACHE_MIGRATION_V2_CHECKSUM],
-    [CACHE_SCHEMA_VERSION, CACHE_MIGRATION_NAME, CACHE_MIGRATION_CHECKSUM],
+    [CACHE_SCHEMA_V3_VERSION, CACHE_MIGRATION_V3_NAME, CACHE_MIGRATION_V3_CHECKSUM],
   ],
+}
+
+const v4Contract: CacheSchemaContract = {
+  version: CACHE_SCHEMA_VERSION,
+  columns: v4Columns,
+  checks: createCacheCheckContract(true, true, true),
+  tableSql: expectedTableSql(CACHE_SCHEMA_SOURCE),
+  ledger: [...v3Contract.ledger, [CACHE_SCHEMA_VERSION, CACHE_MIGRATION_NAME, CACHE_MIGRATION_CHECKSUM]],
 }
 
 const verifyCacheSchemaVersion = (
@@ -641,19 +656,22 @@ export const verifyCacheSchemaV1 = (db: Database.Database): CacheSchemaVerificat
 export const verifyCacheSchemaV2 = (db: Database.Database): CacheSchemaVerification =>
   verifyCacheSchemaVersion(db, v2Contract)
 
-export const verifyCacheSchema = (db: Database.Database): CacheSchemaVerification =>
+export const verifyCacheSchemaV3 = (db: Database.Database): CacheSchemaVerification =>
   verifyCacheSchemaVersion(db, v3Contract)
+
+export const verifyCacheSchema = (db: Database.Database): CacheSchemaVerification =>
+  verifyCacheSchemaVersion(db, v4Contract)
 
 export const inspectCacheSchema = (db: Database.Database): CacheSchemaInspection => {
   const version = db.pragma('user_version', { simple: true })
-  if (version !== CACHE_SCHEMA_V1_VERSION && version !== CACHE_SCHEMA_V2_VERSION && version !== CACHE_SCHEMA_VERSION) {
+  if (version !== CACHE_SCHEMA_V1_VERSION && version !== CACHE_SCHEMA_V2_VERSION && version !== CACHE_SCHEMA_V3_VERSION && version !== CACHE_SCHEMA_VERSION) {
     return { ok: false, diagnostic: 'cache_schema_invalid' }
   }
   const verification = version == CACHE_SCHEMA_V1_VERSION
     ? verifyCacheSchemaV1(db)
     : version == CACHE_SCHEMA_V2_VERSION
       ? verifyCacheSchemaV2(db)
-      : verifyCacheSchema(db)
+      : version == CACHE_SCHEMA_V3_VERSION ? verifyCacheSchemaV3(db) : verifyCacheSchema(db)
   return verification.ok ? { ok: true, version } : verification
 }
 

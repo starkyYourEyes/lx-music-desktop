@@ -370,3 +370,14 @@ test('export failures are shown and the suggested file name is safe', async() =>
   assert.equal(textOf(alert), SCENE_EXPORT_ERROR)
   bar.app.unmount()
 })
+
+test('advanced EQ can be selected without opening its editor while the panel is closed', async() => {
+  const panel = mountPanel()
+  const tab = buttonByText(panel.container, 'player__sound_effect_tab_advanced')
+  assert.ok(tab)
+  tab.props.onClick()
+  await nextTick()
+  assert.equal(panel.appSetting['player.soundEffect.panelTab'], 'advanced')
+  assert.doesNotMatch(textOf(panel.container), /equalizer-editor|pitch-editor/)
+  panel.app.unmount()
+})

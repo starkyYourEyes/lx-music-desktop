@@ -1,3 +1,4 @@
+import { MF_TIERS, downloadTaskId } from '@common/utils/quality'
 import { arrPush, arrUnshift } from '@common/utils/common'
 import {
   queryDownloadList,
@@ -18,20 +19,26 @@ const toDBDownloadInfo = (musicInfos: LX.Download.ListItem[], offset: number = 0
       statusText: info.statusText,
       progress_downloaded: info.downloaded,
       progress_total: info.total,
-      url: info.metadata.url,
+      url: info.metadata.musicInfo.source == 'mf' ? null : info.metadata.url,
       quality: info.metadata.quality,
       ext: info.metadata.ext,
       fileName: info.metadata.fileName,
       filePath: info.metadata.filePath,
-      musicInfo: JSON.stringify(info.metadata.musicInfo),
+      // Keep the download-only flag in the existing JSON payload. Old rows lack this flag.
+      musicInfo: JSON.stringify({
+        ...info.metadata.musicInfo,
+        downloadQualityConfirmed: info.metadata.reportedQuality === info.metadata.quality,
+      }),
       position: offset + index,
     }
   })
 }
 
-const initDownloadList = () => {
-  list = queryDownloadList().map(item => {
-    const musicInfo = JSON.parse(item.musicInfo) as LX.Music.MusicInfoOnline
+const readDownloads = (ids?: string[]): LX.Download.ListItem[] => {
+  return queryDownloadList(ids).map(item => {
+    const musicInfo = JSON.parse(item.musicInfo) as LX.Download.MusicInfo & { downloadQualityConfirmed?: boolean }
+    const reportedQuality = musicInfo.downloadQualityConfirmed === true ? item.quality : null
+    delete musicInfo.downloadQualityConfirmed
     return {
       id: item.id,
       isComplate: item.isComplate == 1,
@@ -46,6 +53,7 @@ const initDownloadList = () => {
         musicInfo,
         url: item.url,
         quality: item.quality,
+        reportedQuality,
         ext: item.ext,
         fileName: item.fileName,
         filePath: item.filePath,
@@ -58,9 +66,10 @@ const initDownloadList = () => {
  * 获取下载列表
  * @returns 下载列表
  */
-export const getDownloadList = (): LX.Download.ListItem[] => {
-  if (!list) initDownloadList()
-  return list
+export const getDownloadList = (mfId?: string): LX.Download.ListItem[] => {
+  // Resolve one song on a cold start without importing the whole download history.
+  if (mfId) return readDownloads((Object.keys(MF_TIERS) as LX.Quality[]).map(quality => downloadTaskId(mfId, quality)))
+  return list ??= readDownloads()
 }
 
 /**
@@ -68,7 +77,7 @@ export const getDownloadList = (): LX.Download.ListItem[] => {
  * @param downloadInfos url信息
  */
 export const downloadInfoSave = (downloadInfos: LX.Download.ListItem[], addMusicLocationType: LX.AddMusicLocationType) => {
-  if (!list) initDownloadList()
+  list ??= readDownloads()
   if (addMusicLocationType == 'top') {
     let newList = [...list]
     arrUnshift(newList, downloadInfos)

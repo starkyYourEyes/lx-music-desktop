@@ -1,4 +1,5 @@
-import { sizeFormate, formatPlayTime } from '../../index'
+import { formatPlayTime } from '../../index'
+import { formatQualities, readWyQualities } from '../qualityMetadata'
 import { eapiRequest } from './utils/index'
 
 // Song search caps each response at 20 even when the caller requests a larger page.
@@ -46,41 +47,7 @@ export default {
   },
   handleResult(rawList) {
     return rawList.map(item => {
-      const types = []
-      const _types = {}
-      let size
-
-      if (item.privilege?.maxBrLevel == 'hires') {
-        size = item.hr ? sizeFormate(item.hr.size) : null
-        types.push({ type: 'flac24bit', size })
-        _types.flac24bit = {
-          size,
-        }
-      }
-      switch (item.privilege?.maxbr) {
-        case 999000:
-          size = item.sq ? sizeFormate(item.sq.size) : null
-          types.push({ type: 'flac', size })
-          _types.flac = {
-            size,
-          }
-        case 320000:
-          size = item.h ? sizeFormate(item.h.size) : null
-          types.push({ type: '320k', size })
-          _types['320k'] = {
-            size,
-          }
-        case 192000:
-        case 128000:
-          size = item.l ? sizeFormate(item.l.size) : null
-          types.push({ type: '128k', size })
-          _types['128k'] = {
-            size,
-          }
-      }
-
-      types.reverse()
-
+      const { types, _types } = formatQualities(readWyQualities(item))
       return {
         singer: this.getSinger(item.ar),
         name: item.name,

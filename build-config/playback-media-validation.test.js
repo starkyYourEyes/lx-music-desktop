@@ -166,10 +166,13 @@ test('matched fallback commit and post-commit error keep the exact matched autho
 test('explicit force refresh clears lower cache and starts full fallback from primary', async() => {
   const harness = createPlayerHarness()
   await harness.forceRefresh()
-  assert.deepEqual(harness.invalidatedQualities, ['flac', '320k', '128k'])
+  assert.deepEqual(harness.invalidatedQualities, ['flac', 'wav', 'ape', '320k', '192k', '128k'])
   assert.deepEqual(harness.invalidatedCacheKeys, [
     musicUrlKey(onlineMusic, 'flac'),
+    musicUrlKey(onlineMusic, 'wav'),
+    musicUrlKey(onlineMusic, 'ape'),
     musicUrlKey(onlineMusic, '320k'),
+    musicUrlKey(onlineMusic, '192k'),
     musicUrlKey(onlineMusic, '128k'),
   ])
   assert.deepEqual(harness.refreshRequests[0], { reason: 'forceRefresh' })
@@ -200,10 +203,13 @@ test('player reasons flow through production playback session factories', async(
       cacheMode: 'bypass',
     },
   ])
-  assert.deepEqual(harness.invalidatedQualities, ['flac', '320k', '128k'])
+  assert.deepEqual(harness.invalidatedQualities, ['flac', 'wav', 'ape', '320k', '192k', '128k'])
   assert.deepEqual(harness.invalidatedCacheKeys, [
     musicUrlKey(onlineMusic, 'flac'),
+    musicUrlKey(onlineMusic, 'wav'),
+    musicUrlKey(onlineMusic, 'ape'),
     musicUrlKey(onlineMusic, '320k'),
+    musicUrlKey(onlineMusic, '192k'),
     musicUrlKey(onlineMusic, '128k'),
   ])
 })
@@ -1032,7 +1038,7 @@ test('playback cache matches requested quality exactly and exposes quality order
     now: () => 1_000,
     rows: new Map([['song_flac', { url: 'https://cached/flac', reportedQuality: null, expiresAtMs: 901_000 }]]),
   })
-  assert.deepEqual(cache.getPlaybackQualityOrder('flac24bit'), ['flac24bit', 'flac', '320k', '128k'])
+  assert.deepEqual(cache.getPlaybackQualityOrder('flac24bit'), ['flac24bit', 'flac', 'wav', 'ape', '320k', '192k', '128k'])
   assert.equal(await cache.lookup(musicUrlKey(onlineMusic, 'flac24bit')), null)
   assert.deepEqual(await cache.lookup(musicUrlKey(onlineMusic, 'flac')), {
     key: musicUrlKey(onlineMusic, 'flac'), quality: 'flac', url: 'https://cached/flac', expiresAtMs: 901_000, provisional: true,
@@ -1183,7 +1189,10 @@ test('force refresh invalidates requested and lower qualities only', async () =>
   await cache.invalidateQualityRange(musicUrlKey(onlineMusic, 'flac'))
   assert.deepEqual(cache.removed, [
     musicUrlKey(onlineMusic, 'flac'),
+    musicUrlKey(onlineMusic, 'wav'),
+    musicUrlKey(onlineMusic, 'ape'),
     musicUrlKey(onlineMusic, '320k'),
+    musicUrlKey(onlineMusic, '192k'),
     musicUrlKey(onlineMusic, '128k'),
   ])
 })

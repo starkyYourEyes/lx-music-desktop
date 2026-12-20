@@ -1139,6 +1139,7 @@ describe('typed playback intent callsites', () => {
         },
         '@renderer/store/player/action': { setMusicInfo() {}, setShowPlayerDetail() {} },
         '@renderer/core/player': modernHarness.actions,
+        '@renderer/core/player/playButtonEvents': { playButtonEvents: { prev: {}, next: {} } },
         '@common/constants': { LIST_IDS: { DOWNLOAD: 'download' } },
         '@renderer/store/party': { party: { room: null } },
         '@renderer/store/privateFm/state': { isPrivateFmMode: { value: true } },

@@ -19,7 +19,7 @@
       <player-control-btns show-favorite :show-add-to="false" :show-lyric="false" :show-volume="false" :show-play-mode="false" compact />
     </div>
     <div :class="$style.footerCenter">
-      <button type="button" :class="$style.playBtn" :aria-label="$t('player__prev')" @click="playPrev()">
+      <button type="button" :class="$style.playBtn" :aria-label="$t('player__prev')" @click="playPrev()" v-on="playButtonEvents.prev">
         <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" space="preserve">
           <use xlink:href="#icon-prevMusic" />
         </svg>
@@ -32,7 +32,7 @@
           <use xlink:href="#icon-play" />
         </svg>
       </button>
-      <button type="button" :class="$style.playBtn" :aria-label="$t('player__next')" @click="playNext()">
+      <button type="button" :class="$style.playBtn" :aria-label="$t('player__next')" @click="playNext()" v-on="playButtonEvents.next">
         <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" space="preserve">
           <use xlink:href="#icon-nextMusic" />
         </svg>
@@ -57,6 +57,7 @@
 <script setup>
 import { computed, ref } from '@common/utils/vueTools'
 import { playNext, playPrev, togglePlay } from '@renderer/core/player'
+import { playButtonEvents } from '@renderer/core/player/playButtonEvents'
 import { party } from '@renderer/store/party'
 import { isPlay, musicInfo, statusText } from '@renderer/store/player/state'
 import usePlayProgress from '@renderer/utils/compositions/usePlayProgress'

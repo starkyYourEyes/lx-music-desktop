@@ -19,6 +19,10 @@ export const getPrimaryMusicUrl = async({ musicInfo, isRefresh, allowToggleSourc
     if (path) return path
   }
 
+  if (musicInfo.metadata.musicInfo.source == 'mf') {
+    const { getMedia } = await import(/* webpackChunkName: "music-free.playback" */ './musicFree')
+    return (await getMedia(musicInfo.metadata.musicInfo)).url
+  }
   return getOnlineMusicUrl({ musicInfo: musicInfo.metadata.musicInfo, isRefresh, onToggleSource, allowToggleSource }).then(({ url }) => url)
 }
 
@@ -41,6 +45,7 @@ export const getPicUrl = async({ musicInfo, isRefresh, listId, onToggleSource = 
     if (onlineMusicInfo.meta.picUrl) return onlineMusicInfo.meta.picUrl
   }
 
+  if (musicInfo.metadata.musicInfo.source == 'mf') return musicInfo.metadata.musicInfo.meta.picUrl ?? ''
   return getOnlinePicUrl({ musicInfo: musicInfo.metadata.musicInfo, isRefresh, onToggleSource }).then((url) => {
     // TODO: when listId required save url (update downloadInfo)
 
@@ -58,6 +63,15 @@ export const getLyricInfo = async({ musicInfo, isRefresh, onToggleSource = () =>
     if (lyricInfo) return buildLyricInfo(lyricInfo)
   }
 
+  if (musicInfo.metadata.musicInfo.source == 'mf') {
+    if (!isRefresh) {
+      const path = await getDownloadFilePath(musicInfo, buildSavePath(musicInfo))
+      const embedded = path && await window.lx.worker.main.getMusicFileLyric(path).catch(() => null)
+      if (embedded) return buildLyricInfo(embedded)
+    }
+    const { getLyric } = await import(/* webpackChunkName: "music-free.playback" */ './musicFree')
+    return getLyric(musicInfo.metadata.musicInfo)
+  }
   return getOnlineLyricInfo({
     musicInfo: musicInfo.metadata.musicInfo,
     isRefresh,

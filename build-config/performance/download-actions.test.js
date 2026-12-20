@@ -5,13 +5,19 @@ const { loadTs, deferred, tick } = require('./download-harness')
 
 const STATUS = { RUN: 'run', WAITING: 'waiting', PAUSE: 'pause', ERROR: 'error', COMPLETED: 'completed' }
 const task = (id, url = 'https://audio.test/file.mp3') => ({
-  id, status: STATUS.PAUSE, progress: 0, downloaded: 0,
+  id,
+  status: STATUS.PAUSE,
+  progress: 0,
+  downloaded: 0,
   metadata: { url, fileName: id + '.mp3', filePath: 'out/' + id + '.mp3', quality: '320k', musicInfo: { name: id, singer: 'Singer', meta: { albumName: 'Album', picUrl: 'https://audio.test/cover.jpg' } } },
 })
 const harness = (options = {}) => {
   const settings = vue.reactive({
-    'performance.features.download': 'onDemand', 'download.maxDownloadNum': 1,
-    'download.isEmbedPic': true, 'download.isEmbedLyric': true, 'download.isDownloadLrc': true,
+    'performance.features.download': 'onDemand',
+    'download.maxDownloadNum': 1,
+    'download.isEmbedPic': true,
+    'download.isEmbedLyric': true,
+    'download.isDownloadLrc': true,
   })
   const list = []
   const events = new Map()
@@ -24,10 +30,10 @@ const harness = (options = {}) => {
     created++
     return {
       remote: {
-        startTask: async(info, _path, _skip, callback) => { calls.push('start:' + info.id); events.set(info.id, callback); await options.start?.() },
+        startTask: async(info, _path, _skip, callback, _proxy, headers) => { options.onStart?.(info, headers); calls.push('start:' + info.id); events.set(info.id, callback); await options.start?.() },
         pauseTask: async id => { calls.push('pause:' + id); await options.pause?.() },
         removeTask: async id => { calls.push('remove:' + id) },
-        updateUrl: async id => { calls.push('url:' + id) },
+        updateUrl: async(id, url, headers) => { options.onUpdate?.(url, headers); calls.push('url:' + id) },
         writeMeta: async() => { calls.push('meta'); await options.meta?.() },
         saveLrc: async() => { calls.push('lyric'); await options.lyric?.() },
         createDownloadTasks: async(music, quality, name, qualitys) => {
@@ -53,24 +59,31 @@ const harness = (options = {}) => {
   })
   const actions = loadTs('src/renderer/store/download/action.ts', {
     '@renderer/utils/ipc': {
-      downloadTasksGet: async() => [], downloadTasksCreate: async() => {}, downloadTasksRemove: async() => {},
+      musicFree: options.musicFree,
+      downloadTasksGet: options.list ?? (async() => []),
+      downloadTasksCreate: async() => {},
+      downloadTasksRemove: async() => {},
       downloadTasksUpdate: async tasks => { await options.save?.(); saved = Array.from(tasks, item => ({ id: item.id, status: item.status })) },
     },
     './state': { downloadList: list },
     '@common/utils/vueTools': vue,
     '@renderer/core/music/online': {
       getPrimaryMusicUrl: options.url ?? (async() => ({ url: 'https://audio.test/file.mp3' })),
-      getPicUrl: async() => 'https://audio.test/cover.jpg', getLyricInfo: options.getLyric ?? (async() => ({ lyric: 'line' })),
+      getPicUrl: async() => 'https://audio.test/cover.jpg',
+      getLyricInfo: options.getLyric ?? (async() => ({ lyric: 'line' })),
     },
     '../setting': { appSetting: settings },
     '..': { qualityList: { value: {} } },
     '@renderer/worker/utils': { proxyCallback: value => value },
     '@renderer/utils': { arrPush: (target, items) => target.push(...items), arrUnshift: (target, items) => target.unshift(...items), joinPath: (...items) => items.join('/') },
     '@common/constants': { DOWNLOAD_STATUS: STATUS },
-    '../index': { proxy: {} }, './utils': { buildSavePath: () => 'out' },
+    '@common/utils/quality': loadTs('src/common/utils/quality.ts'),
+    '../index': { proxy: {} },
+    './utils': { buildSavePath: () => 'out' },
     '@renderer/core/music/primarySource': { ensurePrimarySourceCapabilities: options.ensureSource ?? (async() => ({ sources: {} })) },
     '@renderer/core/features/downloadRuntime': runtime,
   }, {
+    URL,
     window: { lx: { worker: { download: manager.facade } }, app_event: { downloadListUpdate() {} }, i18n: { t: key => key } },
   })
   return { actions, runtime, list, settings, calls, manager, states, event: (id, action, data) => events.get(id)({ action, data }), get created() { return created }, get disposed() { return disposed }, get saved() { return saved } }
@@ -307,4 +320,128 @@ test('queue persistence failures reject shutdown and can be retried', async() =>
   fail = false
   await h.runtime.pauseDownloadsForShutdown()
   assert.equal(h.saved[0].status, STATUS.PAUSE)
+})
+
+test('a strict download rejects unknown and downgraded audio, even with an existing URL', async() => {
+  for (const reportedQuality of [null, '320k']) {
+    const h = harness({ url: async() => ({ url: 'https://audio.test/song', quality: 'master', reportedQuality }) })
+    h.settings['player.strictQuality'] = true
+    const item = task('song')
+    item.metadata.quality = 'master'
+    h.list.push(item)
+    await h.actions.startDownloadTasks(h.list)
+    await tick()
+    assert.equal(item.status, STATUS.ERROR)
+    assert.equal(h.calls.includes('start:song'), false)
+  }
+})
+
+test('a reported downgrade changes download quality and filename before the worker starts', async() => {
+  const h = harness({ url: async() => ({ url: 'https://audio.test/song', quality: '320k', reportedQuality: '320k' }) })
+  const item = task('song', null)
+  Object.assign(item.metadata, { quality: 'master', fileName: 'song.flac', ext: 'flac' })
+  h.list.push(item)
+  await h.actions.startDownloadTasks(h.list)
+  await tick()
+  assert.equal(item.metadata.quality, '320k')
+  assert.equal(item.metadata.reportedQuality, '320k')
+  assert.equal(item.metadata.filePath, 'out/song.mp3')
+  assert.equal(h.calls.includes('start:song'), true)
+  await h.actions.pauseDownloadTasks(h.list)
+})
+
+const mfTask = () => {
+  const info = task('mf', null)
+  Object.assign(info.metadata.musicInfo, { source: 'mf', meta: { pluginId: 'test', track: '{"id":1}' } })
+  return info
+}
+
+test('MF downloads resolve ephemeral media and refresh headers, sharing lyrics across both writes', async() => {
+  const calls = []
+  const transfers = []
+  const h = harness({
+    musicFree: async(action, data) => {
+      calls.push(action)
+      assert.equal(data.id, 'test')
+      if (action == 'lyric') return { lyric: 'line', tlyric: '' }
+      assert.equal(data.quality, '320k')
+      assert.ok(data.downloadId)
+      return { url: 'https://example.org/track.m4a', headers: { Referer: 'https://example.org/' + calls.length }, quality: '320k', reportedQuality: '320k' }
+    },
+    onStart: (info, headers) => transfers.push([info.metadata.url, info.metadata.fileName, headers.Referer]),
+    onUpdate: (url, headers) => transfers.push([url, headers.Referer]),
+  })
+  h.settings['common.sourceFramework'] = 'mf'
+  const item = mfTask()
+  h.list.push(item)
+  await h.actions.startDownloadTasks(h.list)
+  await tick()
+  assert.deepEqual(transfers[0], ['https://example.org/track.m4a', 'mf.m4a', 'https://example.org/1'])
+  assert.equal(item.metadata.url, null)
+  h.event('mf', 'refreshUrl')
+  await tick()
+  assert.deepEqual(transfers[1], ['https://example.org/track.m4a', 'https://example.org/2'])
+  h.event('mf', 'complete')
+  await tick()
+  assert.deepEqual(calls, ['media', 'media', 'lyric'])
+  assert.ok(h.calls.includes('meta') && h.calls.includes('lyric'))
+  assert.equal(item.status, STATUS.COMPLETED)
+  assert.equal(item.metadata.url, null)
+})
+
+test('switching to LX cancels MF URL work, prevents stale restarts and leaves LX downloads available', async() => {
+  const pending = deferred()
+  const ids = []
+  const h = harness({
+    musicFree: async(action, data) => {
+      ids.push(data.downloadId)
+      if (action == 'media') return pending.promise
+      if (action == 'cancelDownload') pending.reject(new Error('cancelled'))
+    },
+  })
+  h.settings['common.sourceFramework'] = 'dual'
+  const item = mfTask()
+  h.list.push(item, task('lx'))
+  await h.actions.startDownloadTasks(h.list)
+  await tick()
+  h.settings['common.sourceFramework'] = 'lx'
+  await tick()
+  assert.equal(ids.length, 2)
+  assert.equal(ids[0], ids[1])
+  assert.equal(item.status, STATUS.PAUSE)
+  assert.deepEqual(h.calls, ['start:lx'])
+  await h.actions.pauseDownloadTasks(h.list)
+})
+
+test('concurrent download requests share the initial list read and do not duplicate existing songs', async() => {
+  const pending = deferred()
+  let reads = 0
+  const h = harness({ list: async() => { reads++; return pending.promise } })
+  const first = h.actions.getDownloadList()
+  const second = h.actions.getDownloadList()
+  pending.resolve([mfTask()])
+  await Promise.all([first, second])
+  assert.equal(reads, 1)
+  assert.equal(h.list.length, 1)
+})
+
+test('paused MF downloads request a fresh URL and reject a changed file format on resume', async() => {
+  let attempt = 0
+  const h = harness({
+    musicFree: async() => ({ quality: '320k', reportedQuality: '320k', url: ++attempt == 1 ? 'https://example.org/song.mp3' : 'https://example.org/song.m4a' }),
+  })
+  h.settings['common.sourceFramework'] = 'dual'
+  const item = mfTask()
+  h.list.push(item)
+  await h.actions.startDownloadTasks(h.list)
+  await tick()
+  item.downloaded = 1000
+  await h.actions.pauseDownloadTasks(h.list)
+  await h.actions.startDownloadTasks(h.list)
+  await tick()
+  assert.equal(attempt, 2)
+  assert.equal(item.status, STATUS.ERROR)
+  assert.equal(item.statusText, 'download_status_error_quality')
+  assert.equal(item.metadata.url, null)
+  assert.deepEqual(h.calls, ['start:mf', 'pause:mf'])
 })

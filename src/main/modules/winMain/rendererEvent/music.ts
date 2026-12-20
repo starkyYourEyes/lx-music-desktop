@@ -17,6 +17,7 @@ import {
   type MusicUrlAuthorizationV1,
   type MusicUrlCacheValueV1,
 } from '@common/storage/cache'
+import type { AudioHeader } from '@common/utils/audioHeader'
 import type { StreamSessionRegistrationInput } from '@main/services/audioStreamCacheServer'
 
 
@@ -121,24 +122,24 @@ export default () => {
   })
 
   // =========================歌曲音频缓存=========================
-  mainHandle<AudioCacheKeyV1, { filePath: string, quality: LX.Quality, ext: string } | null>(
+  mainHandle<AudioCacheKeyV1, { filePath: string, quality: LX.Quality, qualityConfirmed?: boolean, ext: string } | null>(
     WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_lookup_complete,
     async({ params }) => {
       const server = global.lx.audioStreamCache
       if (server == null || !params?.provider || !params?.sourceTrackId || !params?.quality) return null
       const found = await server.lookupCompleteFile(params)
       if (found == null) return null
-      return { filePath: found.filePath, quality: found.entry.quality, ext: found.entry.ext }
+      return { filePath: found.filePath, quality: found.entry.quality, qualityConfirmed: found.entry.qualityConfirmed === true, ext: found.entry.ext }
     },
   )
-  mainHandle<{ provider: LX.OnlineSource, sourceTrackId: string }, { filePath: string, quality: LX.Quality, ext: string } | null>(
+  mainHandle<{ provider: LX.OnlineSource, sourceTrackId: string, maxQuality?: LX.Quality }, { filePath: string, quality: LX.Quality, qualityConfirmed?: boolean, ext: string } | null>(
     WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_find_best_complete,
     async({ params }) => {
       const server = global.lx.audioStreamCache
       if (server == null || !params?.provider || !params?.sourceTrackId) return null
       const found = await server.findBestCompleteFile(params)
       if (found == null) return null
-      return { filePath: found.filePath, quality: found.entry.quality, ext: found.entry.ext }
+      return { filePath: found.filePath, quality: found.entry.quality, qualityConfirmed: found.entry.qualityConfirmed === true, ext: found.entry.ext }
     },
   )
   mainHandle<StreamSessionRegistrationInput, { token: string, proxyUrl: string } | null>(
@@ -148,6 +149,10 @@ export default () => {
       if (server == null || !params?.upstreamUrl || !/^https?:\/\//i.test(params.upstreamUrl)) return null
       return server.registerStreamSession(params)
     },
+  )
+  mainHandle<{ token: string }, AudioHeader | null>(
+    WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_stream_header,
+    async({ params }) => global.lx.audioStreamCache?.getStreamAudioHeader(params?.token) ?? null,
   )
   mainHandle<{ token: string }>(
     WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_confirm_stream,
@@ -206,6 +211,7 @@ export default () => {
         provider: params.provider,
         sourceTrackId: params.sourceTrackId,
         quality: params.quality,
+        qualityConfirmed: params.qualityConfirmed,
         targetPath: params.targetPath,
         allowedRootDir,
       })

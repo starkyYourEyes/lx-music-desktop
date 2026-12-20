@@ -1,4 +1,5 @@
 const { normalizeProfile, isRecord } = require('./listProfile')
+const { isPlatformList } = require('./listSyncScope')
 const fields = ['description', 'coverUrl', 'group', 'createdAt']
 const safeId = id => typeof id == 'string' && id.length > 0 && id.length <= 256 && !['__proto__', 'prototype', 'constructor'].includes(id)
 const normalizeSnapshot = value => {
@@ -7,8 +8,8 @@ const normalizeSnapshot = value => {
   if (ids.length > 10000 || value.listIds.length > 10000 || ![...ids, ...value.listIds].every(safeId) || JSON.stringify(value).length > 8 * 1024 * 1024) throw new Error('Playlist profile snapshot exceeds limits')
   return {
     version: 1,
-    listIds: [...new Set(value.listIds)].sort(),
-    profiles: Object.fromEntries(ids.sort().map(id => {
+    listIds: [...new Set(value.listIds.filter(id => !isPlatformList(id)))].sort(),
+    profiles: Object.fromEntries(ids.filter(id => !isPlatformList(id)).sort().map(id => {
       if (!isRecord(value.profiles[id])) throw new Error(`Invalid playlist profile: ${id}`)
       return [id, normalizeProfile(value.profiles[id])]
     }).filter(([, profile]) => Object.keys(profile).length)),

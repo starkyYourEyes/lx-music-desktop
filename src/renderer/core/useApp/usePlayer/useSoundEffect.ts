@@ -4,7 +4,7 @@ import {
   getAudioContext, getEffectsSampleRate, setEqualizer, setSoundEffectMode, setConvolver,
   setPannerSoundR, setPannerPeriod, startPanner, stopPanner, setConvolverMainGain,
   setConvolverSendGain, setPitchShifter, setAudioFeaturePolicy, prepareAudioFeature,
-  getAudioFeatureState, subscribeAudioFeatureState,
+  getAudioFeatureState, subscribeAudioFeatureState, enableAdvancedEq, disableAdvancedEq,
 } from '@renderer/plugins/player'
 import { getFeatureMode } from '@common/performance/featurePolicy'
 import { autoPreamp, effectiveBands } from '@common/soundEffect/eqMath'
@@ -14,7 +14,7 @@ import type { EqBand } from '@common/soundEffect/types'
 import { reportFeatureState, registerFeaturePreparation } from '@renderer/core/features/runtime'
 import { commitParams, initSoundEffectState, setAppliedPreamp, soundEffectState } from '@renderer/core/soundEffect/state'
 import { panPeriodSeconds } from '@renderer/utils/soundEffect'
-import { appSetting } from '@renderer/store/setting'
+import { appSetting, updateSetting } from '@renderer/store/setting'
 import { getEffectValue } from '@renderer/store/soundEffectDraft'
 import { createConvolutionBufferCache } from './convolutionBufferCache'
 
@@ -91,6 +91,29 @@ export default () => {
     })
   }, { immediate: true, flush: 'sync' })
   watch(() => effectsEnabled.value ? 'effects' : 'original', setSoundEffectMode, { immediate: true, flush: 'sync' })
+  watch(() => effectsEnabled.value && appSetting['player.soundEffect.advancedEQ'], (enabled, _, onCleanup) => {
+    if (!enabled) return
+    let disposed = false
+    let unsubscribe: (() => void) | undefined
+    onCleanup(() => {
+      disposed = true
+      unsubscribe?.()
+      disableAdvancedEq()
+    })
+    const fail = (error?: unknown) => {
+      if (disposed) return
+      disableAdvancedEq()
+      updateSetting({ 'player.soundEffect.advancedEQ': false })
+      console.error('Advanced EQ failed', error)
+      void import('@renderer/plugins/Dialog').then(({ dialog }) => dialog({ message: window.i18n.t('advanced_eq_failed') }))
+    }
+    void import(/* webpackChunkName: 'advanced-eq' */ '@renderer/store/advancedEq').then(async({ attachProcessor, processorConfig, invalid }) => {
+      if (disposed) return
+      if (invalid.value) { fail(); return }
+      const node = await enableAdvancedEq(fail, processorConfig)
+      if (node && !disposed) unsubscribe = attachProcessor(node, fail)
+    }).catch(fail)
+  }, { immediate: true, flush: 'sync' })
   watch(() => [soundMode.value, visualMode.value], () => {
     prepareEffects()
     prepareVisualization()

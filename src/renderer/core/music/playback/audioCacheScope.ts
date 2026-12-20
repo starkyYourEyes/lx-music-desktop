@@ -42,15 +42,16 @@ export const createAudioCacheWritePolicy = (
  */
 export const createReadOnlyAudioStreamCache = (
   bridge: AudioStreamCacheSessionBridge,
-  lookupAudioCacheComplete: (input: AudioCacheKeyV1) => Promise<unknown>,
+  lookupAudioCacheComplete: (input: AudioCacheKeyV1) => Promise<{ qualityConfirmed?: boolean } | null>,
 ): AudioStreamCacheSessionBridge => ({
   registerStream: async input => {
     const complete = await lookupAudioCacheComplete({
       provider: input.provider,
       sourceTrackId: input.sourceTrackId,
       quality: input.quality,
+      ...(input.qualityConfirmed ? { qualityConfirmed: true } : {}),
     }).catch(() => null)
-    return complete == null ? null : bridge.registerStream(input)
+    return complete == null || (input.qualityConfirmed && !complete.qualityConfirmed) ? null : bridge.registerStream(input)
   },
   confirmStream: async token => bridge.confirmStream(token),
   abortStream: async(token, options) => bridge.abortStream(token, options),

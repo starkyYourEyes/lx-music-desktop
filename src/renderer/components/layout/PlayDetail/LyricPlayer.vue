@@ -4,7 +4,7 @@
       <div
         v-show="!isShowLrcSelectContent"
         ref="dom_lyric"
-        :class="['lyric', $style.lyric, { [$style.draging]: isMsDown }, { [$style.lrcActiveZoom]: isZoomActiveLrc }, { [$style.swapExtended]: isSwapLyricExtended }]" :style="lrcStyles"
+        :class="['lyric', $style.lyric, { [$style.seekable]: seekable, [$style.draging]: isMsDown }, { [$style.lrcActiveZoom]: isZoomActiveLrc }, { [$style.swapExtended]: isSwapLyricExtended }]" :style="lrcStyles"
         @wheel="handleWheel" @mousedown="handleLyricMouseDown" @touchstart="handleLyricTouchStart"
         @contextmenu.stop="handleShowLyricMenu"
       >
@@ -172,6 +172,7 @@ export default {
       lrcStyles,
       lrcFontSize,
       isShowLrcSelectContent,
+      seekable: computed(() => appSetting['player.clickLyricSeek']),
       isShowLyricProgressSetting,
       isZoomActiveLrc,
       isSwapLyricExtended,
@@ -210,6 +211,9 @@ export default {
   font-size: var(--playDetail-lrc-font-size, 16px);
   -webkit-mask-image: linear-gradient(transparent 0%, #fff 12%, #fff 88%, transparent 100%);
   cursor: grab;
+  &.seekable:not(.draging) :global(.font-lrc) {
+    cursor: pointer;
+  }
   &.draging {
     cursor: grabbing;
   }

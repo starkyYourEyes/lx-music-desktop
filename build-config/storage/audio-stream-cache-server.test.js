@@ -9,6 +9,7 @@ const { createTestStorageRoot } = require('./helpers/test-storage-root.js')
 const root = path.resolve(__dirname, '../..')
 const storagePath = path.join(root, 'src/main/services/audioCacheStorage.ts')
 const serverPath = path.join(root, 'src/main/services/audioStreamCacheServer.ts')
+const audioHeader = loadTsModule(path.join(root, 'src/common/utils/audioHeader.ts'))
 
 const cleanups = []
 afterEach(async() => {
@@ -52,6 +53,7 @@ const createInMemoryAudioDb = () => {
         provider: input.provider,
         sourceTrackId: input.sourceTrackId,
         quality: input.quality,
+        qualityConfirmed: input.qualityConfirmed,
         fileKey: input.fileKey,
         state: 'partial',
         ext: input.ext,
@@ -73,6 +75,7 @@ const createInMemoryAudioDb = () => {
         provider: input.provider,
         sourceTrackId: input.sourceTrackId,
         quality: input.quality,
+        qualityConfirmed: input.qualityConfirmed,
         fileKey: input.fileKey,
         state: 'complete',
         ext: input.ext,
@@ -319,6 +322,7 @@ const createServerHarness = ({ getCustomDir, reuse, wrapStorage, now } = {}) => 
   const db = reuse?.db ?? createInMemoryAudioDb()
   const completedEvents = []
   const { createAudioStreamCacheServer } = loadTsModule(serverPath, {
+    '../../common/utils/audioHeader': audioHeader,
     './audioCacheStorage': { createAudioCacheStorage },
     '../../common/storage/cache': cacheModule,
     '../../common/utils/byteRanges': byteRangesModule,
@@ -335,6 +339,73 @@ const createServerHarness = ({ getCustomDir, reuse, wrapStorage, now } = {}) => 
 }
 
 describe('audio stream cache proxy server', () => {
+  const flacPayload = (depth = 16) => {
+    const payload = Buffer.alloc(8192)
+    payload.write('fLaC')
+    payload[7] = 34
+    payload.writeUInt16BE(4096, 8)
+    payload.writeUInt16BE(4096, 10)
+    payload.writeUInt32BE(44100 * 4096 + 512 + (depth - 1) * 16, 18)
+    return payload
+  }
+
+  it('forgets an earlier stream header when the upstream file changes during playback', async() => {
+    const upstream = await createUpstreamServer({ payload: flacPayload() })
+    const { server } = createServerHarness()
+    const key = { provider: 'wy', sourceTrackId: 'song-1', quality: 'flac24bit' }
+    const session = await server.registerStreamSession({ ...key, upstreamUrl: upstream.url, musicInfo: sampleMusicInfo })
+    await httpGet(session.proxyUrl, { Range: 'bytes=0-127' })
+    assert.equal(server.getStreamAudioHeader(session.token).bitDepth, 16)
+    upstream.state.etag = '"v2"'
+    upstream.state.payload = flacPayload(24)
+    await httpGet(session.proxyUrl, { Range: 'bytes=0-511' })
+    assert.equal(server.getStreamAudioHeader(session.token).bitDepth, 24)
+  })
+
+  it('detects FLAC in a mislabeled stream and cached replay without another request or changing strict eligibility', async() => {
+    const payload = flacPayload()
+    const upstream = await createUpstreamServer({ payload, contentType: 'audio/mpeg' })
+    const { server } = createServerHarness()
+    const key = { provider: 'wy', sourceTrackId: 'song-1', quality: 'flac24bit' }
+    const request = { ...key, upstreamUrl: upstream.url, musicInfo: sampleMusicInfo }
+    const first = await server.registerStreamSession(request)
+    assert.deepEqual((await httpGet(first.proxyUrl)).body, payload)
+    await server.confirmSessionValidated(first.token)
+    const header = { codec: 'FLAC', sampleRate: 44100, bitDepth: 16, channels: 2 }
+    assert.deepEqual(server.getStreamAudioHeader(first.token), header)
+    const cached = await server.lookupCompleteFile(key)
+    assert.equal(cached.entry.ext, 'flac')
+    assert.equal(cached.entry.mimeType, 'audio/flac')
+    assert.equal(await server.lookupCompleteFile({ ...key, qualityConfirmed: true }), null)
+    await server.abortStreamSession(first.token)
+    assert.equal(server.getStreamAudioHeader(first.token), null)
+    const replay = await server.registerStreamSession(request)
+    await httpGet(replay.proxyUrl, { Range: 'bytes=512-767' })
+    assert.equal(server.getStreamAudioHeader(replay.token), null)
+    await httpGet(replay.proxyUrl, { Range: 'bytes=0-11' })
+    await httpGet(replay.proxyUrl, { Range: 'bytes=12-63' })
+    assert.deepEqual(server.getStreamAudioHeader(replay.token), header)
+    assert.equal(upstream.state.requests.length, 1)
+  })
+
+  it('does not replay unverified bytes when a source confirms the requested quality', async() => {
+    const upstream = await createUpstreamServer({ payload: Buffer.alloc(1024, 1) })
+    const { server } = createServerHarness()
+    const key = { provider: 'wy', sourceTrackId: 'song-1', quality: 'flac' }
+    const request = { ...key, upstreamUrl: upstream.url, musicInfo: sampleMusicInfo }
+    const first = await server.registerStreamSession(request)
+    assert.equal((await httpGet(first.proxyUrl)).body[0], 1)
+    await server.confirmSessionValidated(first.token)
+    await server.abortStreamSession(first.token)
+    assert.ok(await server.lookupCompleteFile(key))
+    assert.equal(await server.lookupCompleteFile({ ...key, qualityConfirmed: true }), null)
+    upstream.state.payload = Buffer.alloc(1024, 2)
+    const second = await server.registerStreamSession({ ...request, qualityConfirmed: true })
+    assert.equal((await httpGet(second.proxyUrl)).body[0], 2)
+    await server.confirmSessionValidated(second.token)
+    assert.equal((await server.lookupCompleteFile(key)).entry.qualityConfirmed, true)
+  })
+
   it('streams sequentially, persists complete file after validation, and emits completion event', async() => {
     const payload = makePatternBuffer(180_000)
     const upstream = await createUpstreamServer({ payload })

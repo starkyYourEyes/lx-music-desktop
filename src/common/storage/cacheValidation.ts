@@ -1,3 +1,4 @@
+import { QUALITY_ORDER } from '../utils/quality'
 import type {
   AuthorizedMusicUrlDeleteInputV1,
   AuthorizedMusicUrlGetInputV1,
@@ -18,7 +19,7 @@ type PlainData = Record<string, unknown>
 const textBytes = (value: string): number => new TextEncoder().encode(value).byteLength
 // eslint-disable-next-line no-control-regex -- Cache keys must reject all ASCII control characters.
 const controlCharacters = /[\u0000-\u001f\u007f]/
-const musicUrlQualities = new Set<LX.Quality>(['128k', '320k', 'flac', 'flac24bit', '192k', 'ape', 'wav'])
+const musicUrlQualities = new Set<LX.Quality>(QUALITY_ORDER)
 
 export const isMusicUrlQuality = (value: unknown): value is LX.Quality =>
   typeof value == 'string' && musicUrlQualities.has(value as LX.Quality)

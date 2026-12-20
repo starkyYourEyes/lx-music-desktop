@@ -1,4 +1,5 @@
 import { computed, ref, reactive, nextTick } from '@common/utils/vueTools'
+import { getMFDetailPage } from '@common/musicFree'
 import musicSdk from '@renderer/utils/musicSdk'
 import { useI18n } from '@renderer/plugins/i18n'
 import { hasDislike } from '@renderer/core/dislikeList'
@@ -79,7 +80,9 @@ export default ({
   })
 
   const showMenu = (event, musicInfo) => {
-    itemMenuControl.sourceDetail = !!musicSdk[musicInfo.source]?.getMusicDetailPageUrl
+    itemMenuControl.sourceDetail = musicInfo.source == 'mf'
+      ? !!getMFDetailPage(musicInfo)
+      : !!musicSdk[musicInfo.source]?.getMusicDetailPageUrl
     // this.listMenu.itemMenuControl.play =
     //   this.listMenu.itemMenuControl.playLater =
     itemMenuControl.download = canOpenPrimaryDownload(musicInfo.source)

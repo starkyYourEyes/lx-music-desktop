@@ -1,3 +1,4 @@
+import { isPlatformList } from '../../../../../common/utils/listSyncScope'
 import { LIST_IDS } from '@common/constants'
 import { BoundedCache } from '@common/performance/boundedCache'
 import { arrPush, arrPushByPosition, arrUnshift } from '@common/utils/common'
@@ -60,6 +61,9 @@ export const getAllUserList = (): LX.List.UserListInfo[] => {
   })
 }
 
+// Compute the shared index in the same worker turn as the mutation.
+const sharedPosition = (position: number) => position < 0 ? position : userLists.slice(0, position).filter(list => !isPlatformList(list.id)).length
+
 /**
  * 批量创建列表
  * @param position 列表位置
@@ -86,6 +90,7 @@ export const createUserLists = (position: number, lists: LX.List.UserListInfo[])
     insertUserLists(newUserLists, true)
     userLists = newUserLists
   }
+  return sharedPosition(position)
 }
 
 /**
@@ -161,6 +166,7 @@ export const updateUserListsPosition = (position: number, ids: string[]) => {
   })
   insertUserLists(newUserLists, true)
   userLists = newUserLists
+  return sharedPosition(position)
 }
 
 /**
@@ -384,10 +390,16 @@ export const musicsPositionUpdate = (listId: string, position: number, ids: stri
  * 覆盖所有列表数据
  * @param myListData 完整列表数据
  */
-export const listDataOverwrite = (myListData: MakeOptional<LX.List.ListDataFull, 'tempList'>) => {
+export const listDataOverwrite = (myListData: MakeOptional<LX.List.ListDataFull, 'tempList'>, fromSync = false) => {
+  // Read and restore local caches in the same worker turn, so a concurrent
+  // platform refresh cannot be lost between the read and the SQLite transaction.
+  const retained = fromSync
+    ? getAllUserList().filter(item => isPlatformList(item.id)).map(item => ({ ...item, list: getListMusics(item.id) }))
+    : []
   const dbLists: LX.DBService.UserListInfo[] = []
   const listData: LX.List.ListDataFull = {
     ...myListData,
+    userList: fromSync ? [...myListData.userList.filter(item => !isPlatformList(item.id)), ...retained] : myListData.userList,
     tempList: myListData.tempList ?? getListMusics(LIST_IDS.TEMP),
   }
 
@@ -410,6 +422,7 @@ export const listDataOverwrite = (myListData: MakeOptional<LX.List.ListDataFull,
   musicLists.set(LIST_IDS.LOVE, listData.loveList)
   musicLists.set(LIST_IDS.TEMP, listData.tempList)
   for (const list of listData.userList) musicLists.set(list.id, list.list)
+  return retained
 }
 
 /**

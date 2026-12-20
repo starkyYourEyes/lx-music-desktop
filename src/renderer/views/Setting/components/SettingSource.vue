@@ -1,7 +1,27 @@
 <template lang="pug">
 dt#source {{ $t('setting__source') }}
 
-SettingGroup(:title="$t('setting__basic_source')" title-id="basic_source_user_api")
+SettingGroup(:title="$t('mf__framework')" title-id="source_framework")
+  .setting-block
+    div(:class="$style.sourceGroups" role="group" :aria-label="$t('mf__framework')")
+      base-btn(
+        v-for="mode in ['lx', 'mf', 'dual']" :key="mode" min
+        :outline="framework != mode" :aria-pressed="framework == mode"
+        @click="updateSetting({ 'common.sourceFramework': mode })") {{ mode == 'dual' ? $t('mf__dual') : mode.toUpperCase() }}
+    p.gap-top(:class="$style.platformHint") {{ $t('mf__mode_' + framework) }}
+
+SettingGroup(v-if="framework != 'lx'" :title="$t('mf__plugins')" title-id="mf_plugins")
+  .setting-block
+    MusicFreePlugins
+    details.gap-top(:class="[$style.platformHint, $style.proxyHosts]")
+      summary {{ $t('mf__proxy_hosts') }}
+      p {{ $t('mf__proxy_hosts_tip') }}
+      input(
+        type="text" maxlength="2048" placeholder="api.example.com, media.example.com"
+        :aria-label="$t('mf__proxy_hosts')" :value="appSetting['common.mfFakeIpHosts']"
+        @change="updateSetting({ 'common.mfFakeIpHosts': $event.target.value.trim() })")
+
+SettingGroup(v-if="framework != 'mf'" :title="$t('setting__basic_source')" title-id="basic_source_user_api")
   .setting-block
     h4(:class="$style.subTitle")
       | {{ $t('setting__basic_source_user_api_local') }}
@@ -9,7 +29,7 @@ SettingGroup(:title="$t('setting__basic_source')" title-id="basic_source_user_ap
     .p
       base-btn.btn(min @click="isShowUserApiModal = true") {{ $t('setting__basic_source_user_api_btn') }}
 
-SettingGroup(:title="$t('setting__basic_source_primary')" title-id="basic_source")
+SettingGroup(v-if="framework != 'mf'" :title="$t('setting__basic_source_primary')" title-id="basic_source")
   .setting-block
     div.gap-top(:class="$style.sourceGroups" role="group" :aria-label="$t('setting__basic_source_primary')")
       base-btn(
@@ -35,7 +55,7 @@ SettingGroup(:title="$t('setting__basic_source_primary')" title-id="basic_source
               span(v-if="item.desc" :class="$style.desc") {{ item.desc }}
               span(v-if="item.statusLabel" :class="$style.status") {{ item.statusLabel }}
 
-SettingGroup(:title="$t('setting__basic_source_fallback')" title-id="basic_source_fallback")
+SettingGroup(v-if="framework != 'mf'" :title="$t('setting__basic_source_fallback')" title-id="basic_source_fallback")
   .setting-block
     ApiFallbackSources(
       :sources="apiSources"
@@ -45,7 +65,7 @@ SettingGroup(:title="$t('setting__basic_source_fallback')" title-id="basic_sourc
       @update:fallback-ids="updateSetting({ 'common.apiFallbackSources': $event })"
     )
 
-SettingGroup(:title="$t('setting__source_platform')" title-id="basic_source_platform")
+SettingGroup(v-if="framework != 'mf'" :title="$t('setting__source_platform')" title-id="basic_source_platform")
   .setting-block
     p(:class="$style.platformHint") {{ $t('setting__source_platform_tip') }}
     div(:class="$style.platformList")
@@ -57,11 +77,11 @@ SettingGroup(:title="$t('setting__source_platform')" title-id="basic_source_plat
           @change="setPlatformSource(platform, $event.target.value)")
           option(value="") {{ $t('setting__source_platform_default') }}
           option(v-for="item in platformOptions(platform)" :key="item.id" :value="item.id") {{ item.label }}
-user-api-modal(v-model="isShowUserApiModal")
+user-api-modal(v-if="framework != 'mf'" v-model="isShowUserApiModal")
 </template>
 
 <script>
-import { computed, ref, watch } from '@common/utils/vueTools'
+import { computed, ref, watch, defineAsyncComponent } from '@common/utils/vueTools'
 import { GITHUB_USER_API_REPOS, formatGitHubUserApiName, formatUserApiName, getGitHubUserApiRepo } from '@common/utils/githubUserApi'
 import { sourceNames, userApi } from '@renderer/store'
 import { PLAYBACK_PLATFORMS } from '@common/utils/playbackSourceSetting'
@@ -78,6 +98,7 @@ const OTHER_SOURCE_GROUP = 'other'
 export default {
   name: 'SettingSource',
   components: {
+    MusicFreePlugins: defineAsyncComponent(async() => import(/* webpackChunkName: "music-free.settings" */ './MusicFreePlugins.vue')),
     UserApiModal,
     ApiFallbackSources,
     SettingGroup,
@@ -187,6 +208,7 @@ export default {
     }
 
     return {
+      framework: computed(() => appSetting['common.sourceFramework'] || 'lx'),
       sourceNames,
       playbackPlatforms: PLAYBACK_PLATFORMS,
       platformOptions,
@@ -213,6 +235,21 @@ export default {
   color: var(--color-500);
   line-height: 1.5;
   margin-bottom: 12px;
+}
+
+.proxyHosts {
+  summary { cursor: pointer; }
+  input {
+    box-sizing: border-box;
+    margin-top: 6px;
+    width: 100%;
+    max-width: 520px;
+    padding: 5px 8px;
+    border: 1px solid var(--color-300);
+    border-radius: 4px;
+    color: var(--color-900);
+    background: transparent;
+  }
 }
 
 .platformList {

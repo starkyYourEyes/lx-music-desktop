@@ -18,6 +18,8 @@ export type ByteRangeTuple = readonly [start: number, end: number]
 export type AudioCacheEntryStateV1 = 'partial' | 'complete'
 
 export interface AudioCacheKeyV1 {
+  /** True only when the source explicitly reported the cached rendition. */
+  qualityConfirmed?: boolean
   provider: LX.OnlineSource
   sourceTrackId: string
   quality: LX.Quality
@@ -90,6 +92,7 @@ export type AudioCachePruneResultV1 = AudioCachePruneReportV1 | {
 }
 
 export interface AudioCacheCompletedEventV1 {
+  qualityConfirmed?: boolean
   provider: LX.OnlineSource
   sourceTrackId: string
   quality: LX.Quality

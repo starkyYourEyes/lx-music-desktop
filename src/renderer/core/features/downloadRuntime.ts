@@ -5,6 +5,7 @@ import { downloadWorkerManager } from '@renderer/worker/utils'
 import { registerFeaturePreparation, reportFeatureState } from './runtime'
 
 interface DownloadController {
+  pauseDisabledSources: () => Promise<void>
   stopScheduling: () => void
   pause: () => Promise<void>
   flush: () => Promise<void>
@@ -31,6 +32,9 @@ const initialize = () => {
   if (initialized) return
   initialized = true
   downloadWorkerManager.subscribe(report)
+  watch(() => appSetting['common.sourceFramework'], () => {
+    void controller?.pauseDisabledSources().catch(reportDownloadError)
+  }, { flush: 'sync' })
   watch(() => getFeatureMode(appSetting, 'download'), mode => {
     if (mode == 'off') {
       ++generation

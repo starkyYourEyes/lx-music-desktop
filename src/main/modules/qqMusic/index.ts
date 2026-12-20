@@ -597,6 +597,10 @@ const getAccountService = () => {
   const homeRecommendService = createQQMusicHomeRecommendService({ getCookie })
   const playlistDetailService = createQQMusicPlaylistDetailService({ getCookie })
   const feedbackService = createQQMusicFeedbackService({ getCookie })
+  // Feedback uses the song identifiers only. Local quality tiers are outside the SDK contract.
+  const feedbackSong = (music: LX.Music.MusicInfo_tx) => ({
+    ...music, meta: { ...music.meta, qualitys: [], _qualitys: {}, toggleMusicInfo: null },
+  })
   const userPlaylistService = createQQMusicUserPlaylistService({
     getCookie,
     getProfile: () => getAccountData(accounts).profile,
@@ -616,7 +620,10 @@ const getAccountService = () => {
     dailyRecommendService,
     homeRecommendService,
     playlistDetailService,
-    feedbackService,
+    feedbackService: {
+      likeMusic: music => feedbackService.likeMusic(feedbackSong(music)),
+      dislikeMusic: music => feedbackService.dislikeMusic(feedbackSong(music)),
+    },
     userPlaylistService,
     credentialService,
     musicUrlAuthorization,

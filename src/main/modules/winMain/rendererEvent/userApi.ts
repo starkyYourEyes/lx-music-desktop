@@ -92,6 +92,9 @@ const serializeReplaceError = (
 
 export default () => {
   const runtimePool = getUserApiRuntimePool()
+  const assertEnabled = () => {
+    if (global.lx?.appSetting?.['common.sourceFramework'] == 'mf') throw new Error('LX: disabled')
+  }
   const registeredOwners = new Set<number>()
   const registerOwner = (sender: Electron.WebContents) => {
     if (registeredOwners.has(sender.id)) return
@@ -159,11 +162,13 @@ export default () => {
 
   mainHandle<unknown, LX.UserApi.UserApiRequestResult>(WIN_MAIN_RENDERER_EVENT_NAME.request_user_api, async({ event, params }) => {
     registerOwner(event.sender)
+    assertEnabled()
     return request(parseUserApiRequestPayload(params), event.sender.id)
   })
   mainHandle<unknown, LX.UserApi.UserApiEnsureResult>(WIN_MAIN_RENDERER_EVENT_NAME.ensure_user_api, async({ params }) => {
     const apiId = parseUserApiEnsurePayload(params)
     try {
+      assertEnabled()
       await runtimePool.ensure(apiId)
       return { ok: true, value: runtimePool.getStatus(apiId) }
     } catch (error) {

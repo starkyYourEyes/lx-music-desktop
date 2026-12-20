@@ -46,6 +46,9 @@ export const getMusicUrl = async({
   } else if (musicInfo.source == 'webdav') {
     return { url: await getWebDAVMusicUrl({ musicInfo, isRefresh }) }
   } else {
+    if (musicInfo.source == 'mf') {
+      return (await import(/* webpackChunkName: "music-free.playback" */ './musicFree')).getMedia(musicInfo, quality)
+    }
     return getOnlineMusicUrl({ musicInfo, isRefresh, quality, onToggleSource, allowToggleSource })
   }
 }
@@ -68,6 +71,7 @@ export const getPicPath = async({
   } else if (musicInfo.source == 'webdav') {
     return getWebDAVPicUrl({ musicInfo, isRefresh, listId })
   } else {
+    if (musicInfo.source == 'mf') return musicInfo.meta.picUrl ?? ''
     return getOnlinePicUrl({ musicInfo, isRefresh, listId, onToggleSource })
   }
 }
@@ -88,6 +92,9 @@ export const getLyricInfo = async({
   } else if (musicInfo.source == 'webdav') {
     return getWebDAVLyricInfo({ musicInfo, isRefresh })
   } else {
+    if (musicInfo.source == 'mf') {
+      return (await import(/* webpackChunkName: "music-free.playback" */ './musicFree')).getLyric(musicInfo)
+    }
     return getOnlineLyricInfo({ musicInfo, isRefresh, onToggleSource })
   }
 }

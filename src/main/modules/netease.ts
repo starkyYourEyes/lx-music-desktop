@@ -1,3 +1,4 @@
+import type { MusicInfoOnline as PlatformSong } from '@common/platform-api/types'
 import { NETEASE_HOME_CHART_CONFIGS, buildNeteasePlaylistChart, parseNeteaseSalesChart } from '@common/platform-api/netease/charts'
 import {
   createNeteaseDailyCategoryPlaylist,
@@ -178,7 +179,7 @@ const formatPlayCount = (count: unknown): string => {
   return String(Math.floor(value))
 }
 
-export const getRecommendSongs = async(): Promise<LX.Music.MusicInfoOnline[]> => {
+export const getRecommendSongs = async(): Promise<PlatformSong[]> => {
   const cookie = getAccountCookie()
   if (!cookie) throw new Error('Not logged in')
 
@@ -549,7 +550,7 @@ const getHomeRadarPlaylists = async(
   return radarPlaylists
 }
 
-const parseHomepageSongBlock = (blocks: unknown[], blockCode: string, limit: number): LX.Music.MusicInfoOnline[] => {
+const parseHomepageSongBlock = (blocks: unknown[], blockCode: string, limit: number): PlatformSong[] => {
   return collectNeteaseHomeSongs(getHomeBlock(blocks, blockCode), neteaseFormatSpaced, { inheritCreative: true, limit })
 }
 
@@ -558,7 +559,7 @@ const getHomeStyleSongs = async(
   cookie: string,
   limit: number,
   forceRefresh = false,
-): Promise<{ title: string, songs: LX.Music.MusicInfoOnline[] }> => {
+): Promise<{ title: string, songs: PlatformSong[] }> => {
   let title = getHomeBlockTitle(blocks, HOME_BLOCK_CODES.styleSongs)
   let songs = parseHomepageSongBlock(blocks, HOME_BLOCK_CODES.styleSongs, limit)
 
@@ -579,12 +580,12 @@ const getHomeStyleSongs = async(
   }
 }
 
-const getPersonalizedNewSongs = async(cookie: string, limit: number): Promise<LX.Music.MusicInfoOnline[]> => {
+const getPersonalizedNewSongs = async(cookie: string, limit: number): Promise<PlatformSong[]> => {
   const result = await requestRecommendation('Failed to load new songs', () => getNeteasePersonalizedNewSongs(neteaseClient, limit, cookie))
   return parseNeteaseNewSongs(result.body, neteaseFormatSpaced, limit)
 }
 
-const getHomeSimilarSongs = async(blocks: unknown[], cookie: string, limit: number, forceRefresh = false): Promise<LX.Music.MusicInfoOnline[]> => {
+const getHomeSimilarSongs = async(blocks: unknown[], cookie: string, limit: number, forceRefresh = false): Promise<PlatformSong[]> => {
   let blockSongs = parseHomepageSongBlock(blocks, HOME_BLOCK_CODES.similarSongs, limit)
   if (!blockSongs.length) {
     const redSongBlocks = await getHomepageBatchBlocks(cookie, forceRefresh, [HOME_BLOCK_CODES.similarSongs]).catch(() => [])
@@ -720,7 +721,7 @@ export const getHomeRecommendation = async(params: LX.Netease.HomeRecommendation
       : Promise.resolve<LX.Netease.Playlist[]>([]),
     needStyleSongs
       ? getHomeStyleSongs(batchResult.homepageBlocks, cookie, songLimit, !!params.forceRefresh)
-      : Promise.resolve({ title: '', songs: [] as LX.Music.MusicInfoOnline[] }),
+      : Promise.resolve({ title: '', songs: [] as PlatformSong[] }),
     needDailySongCategories
       ? getDailySongCategoryPlaylists().catch(() => [])
       : Promise.resolve<LX.Netease.Playlist[]>([]),
@@ -729,7 +730,7 @@ export const getHomeRecommendation = async(params: LX.Netease.HomeRecommendation
       : Promise.resolve<LX.Netease.Playlist[]>([]),
     needSimilarSongs
       ? getHomeSimilarSongs(batchResult.homepageBlocks, cookie, songLimit, !!params.forceRefresh)
-      : Promise.resolve<LX.Music.MusicInfoOnline[]>([]),
+      : Promise.resolve<PlatformSong[]>([]),
     needCharts
       ? getHomeCharts(cookie).catch(() => [])
       : Promise.resolve<LX.Netease.HomeChart[]>([]),

@@ -11,6 +11,19 @@ import { retainMusicList } from '@renderer/store/list/listManage/state'
 
 export type SearchSource = LX.OnlineSource | 'all'
 
+export const playSearchSong = async(targetSong: LX.Music.MusicInfo) => {
+  if (!canStartPlayback(targetSong.source)) return
+  const release = retainMusicList(LIST_IDS.DEFAULT)
+  try {
+    const defaultListMusics = await getListMusics(LIST_IDS.DEFAULT)
+
+    await addListMusics(LIST_IDS.DEFAULT, [targetSong])
+
+    let targetIndex = defaultListMusics.findIndex(s => s.id === targetSong.id)
+    if (targetIndex > -1) playList(LIST_IDS.DEFAULT, targetIndex)
+  } finally { release() }
+}
+
 export default () => {
   const listRef = ref<any>(null)
 
@@ -36,20 +49,7 @@ export default () => {
     })
   }
 
-  const handlePlayList = async(index: number) => {
-    let targetSong = listInfo.value.list[index]
-
-    if (!canStartPlayback(targetSong.source)) return
-    const release = retainMusicList(LIST_IDS.DEFAULT)
-    try {
-      const defaultListMusics = await getListMusics(LIST_IDS.DEFAULT)
-
-      await addListMusics(LIST_IDS.DEFAULT, [targetSong])
-
-      let targetIndex = defaultListMusics.findIndex(s => s.id === targetSong.id)
-      if (targetIndex > -1) playList(LIST_IDS.DEFAULT, targetIndex)
-    } finally { release() }
-  }
+  const handlePlayList = async(index: number) => playSearchSong(listInfo.value.list[index])
 
   return {
     listRef,

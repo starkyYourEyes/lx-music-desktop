@@ -25,6 +25,8 @@ const dbService = require('../../src/main/worker/dbService/db.ts')
 const {
   CACHE_MIGRATION_CHECKSUM,
   CACHE_MIGRATION_NAME,
+  CACHE_MIGRATION_V3_NAME,
+  CACHE_MIGRATION_V3_CHECKSUM,
   CACHE_MIGRATION_V1_CHECKSUM,
   CACHE_MIGRATION_V1_NAME,
   CACHE_MIGRATION_V2_CHECKSUM,
@@ -34,7 +36,7 @@ const {
   migrateCacheSchemaV1ToV2,
   migrateCacheSchemaV2ToV3,
 } = require('../../src/main/worker/dbService/cacheMigrate.ts')
-const { CACHE_SCHEMA_SOURCE, CACHE_SCHEMA_V2_SOURCE } = require('../../src/main/worker/dbService/cacheTables.ts')
+const { CACHE_SCHEMA_SOURCE, CACHE_SCHEMA_V2_SOURCE, CACHE_SCHEMA_V3_SOURCE } = require('../../src/main/worker/dbService/cacheTables.ts')
 const { verifyCacheSchema, verifyCacheSchemaV2 } = require('../../src/main/worker/dbService/cacheSchemaContract.ts')
 const { createTestStorageRoot } = require('../storage/helpers/test-storage-root.js')
 
@@ -223,7 +225,7 @@ const expectedColumns = {
   audio_cache_entries: [
     'provider', 'source_track_id', 'quality', 'file_key', 'state', 'ext', 'mime_type',
     'total_bytes', 'stored_bytes', 'ranges_json', 'etag', 'last_modified',
-    'created_at_ms', 'last_accessed_at_ms',
+    'created_at_ms', 'last_accessed_at_ms', 'quality_confirmed',
   ],
   cache_schema_migrations: ['version', 'name', 'checksum', 'applied_at_ms'],
   raw_lyric_groups: ['provider', 'source_track_id', 'byte_size', 'created_at_ms', 'last_accessed_at_ms'],
@@ -385,6 +387,7 @@ const createCacheFromSchemaSource = (cachePath, schemaSource) => {
       INSERT INTO cache_schema_migrations(version, name, checksum, applied_at_ms)
       VALUES (?, ?, ?, ?)
     `).run(CACHE_SCHEMA_V2_VERSION, CACHE_MIGRATION_V2_NAME, CACHE_MIGRATION_V2_CHECKSUM, 1)
+    db.prepare('INSERT INTO cache_schema_migrations VALUES (?, ?, ?, ?)').run(3, CACHE_MIGRATION_V3_NAME, CACHE_MIGRATION_V3_CHECKSUM, 1)
     db.prepare(`
       INSERT INTO cache_schema_migrations(version, name, checksum, applied_at_ms)
       VALUES (?, ?, ?, ?)
@@ -396,14 +399,36 @@ const createCacheFromSchemaSource = (cachePath, schemaSource) => {
 }
 
 describe('guarded cache database', () => {
-  it('creates schema version 3 with nullable checked reported quality and audio_cache_entries', async() => {
+  it('upgrades v3 without dropping unverified audio or reclassifying it as confirmed', async() => {
+    const { cacheRoot } = await createAppFixture()
+    const file = path.join(cacheRoot, 'cache.db')
+    fs.mkdirSync(cacheRoot, { recursive: true })
+    const seed = new Database(file)
+    try {
+      seed.pragma('journal_mode = WAL')
+      seed.exec(CACHE_SCHEMA_V3_SOURCE)
+      const record = seed.prepare('INSERT INTO cache_schema_migrations VALUES (?, ?, ?, 1)')
+      record.run(1, CACHE_MIGRATION_V1_NAME, CACHE_MIGRATION_V1_CHECKSUM)
+      record.run(2, CACHE_MIGRATION_V2_NAME, CACHE_MIGRATION_V2_CHECKSUM)
+      record.run(3, CACHE_MIGRATION_V3_NAME, CACHE_MIGRATION_V3_CHECKSUM)
+      seed.exec(`INSERT INTO audio_cache_entries VALUES
+        ('wy','track','flac','${'a'.repeat(64)}','complete','flac','audio/flac',2,2,'[[0,2]]',NULL,NULL,1,1)`)
+      seed.pragma('user_version = 3')
+    } finally { seed.close() }
+    const service = createCacheService()
+    assert.equal((await service.openCacheDatabase()).status, 'ready')
+    assert.deepEqual(await service.runCacheRead(db => db.prepare('SELECT quality, quality_confirmed FROM audio_cache_entries').get()),
+      { status: 'hit', value: { quality: 'flac', quality_confirmed: null } })
+  })
+
+  it('creates schema version 4 with nullable checked reported quality and audio_cache_entries', async() => {
     const { cacheRoot } = await createAppFixture()
     const service = createCacheService({ now: () => 1234 })
     assert.deepEqual(await service.openCacheDatabase(), {
-      status: 'created', schemaVersion: 3, diagnostic: null,
+      status: 'created', schemaVersion: 4, diagnostic: null,
     })
     assert.deepEqual(await service.openCacheDatabase(), {
-      status: 'ready', schemaVersion: 3, diagnostic: null,
+      status: 'ready', schemaVersion: 4, diagnostic: null,
     })
     const db = new Database(path.join(cacheRoot, 'cache.db'), { readonly: true })
     try {
@@ -438,16 +463,16 @@ describe('guarded cache database', () => {
     })
   })
 
-  it('atomically migrates exact schema v1 rows to v3 with audio_cache_entries', async() => {
+  it('atomically migrates exact schema v1 rows to v4 with audio_cache_entries', async() => {
     const { cacheRoot } = await createAppFixture()
     createExactV1Cache(path.join(cacheRoot, 'cache.db'), { withRows: true })
     const service = createCacheService({ now: () => 5678 })
     assert.deepEqual(await service.openCacheDatabase(), {
-      status: 'ready', schemaVersion: 3, diagnostic: null,
+      status: 'ready', schemaVersion: 4, diagnostic: null,
     })
     const db = new Database(path.join(cacheRoot, 'cache.db'), { readonly: true })
     try {
-      assert.equal(db.pragma('user_version', { simple: true }), 3)
+      assert.equal(db.pragma('user_version', { simple: true }), 4)
       assert.deepEqual(db.prepare(`SELECT url, reported_quality AS reportedQuality FROM music_urls`).get(), {
         url: 'https://media.invalid/legacy', reportedQuality: null,
       })
@@ -458,13 +483,14 @@ describe('guarded cache database', () => {
         { version: 1, name: 'cache_schema_v1' },
         { version: 2, name: 'cache_schema_v2_reported_quality' },
         { version: 3, name: 'cache_schema_v3_audio_cache' },
+        { version: 4, name: 'cache_schema_v4_high_quality' },
       ])
     } finally {
       db.close()
     }
   })
 
-  it('atomically migrates exact schema v2 rows to v3 preserving existing rows', async() => {
+  it('atomically migrates exact schema v2 rows to v4 preserving existing rows', async() => {
     const { cacheRoot } = await createAppFixture()
     const cachePath = path.join(cacheRoot, 'cache.db')
     fs.mkdirSync(path.dirname(cachePath), { recursive: true })
@@ -493,11 +519,11 @@ describe('guarded cache database', () => {
 
     const service = createCacheService({ now: () => 9999 })
     assert.deepEqual(await service.openCacheDatabase(), {
-      status: 'ready', schemaVersion: 3, diagnostic: null,
+      status: 'ready', schemaVersion: 4, diagnostic: null,
     })
     const db = new Database(cachePath, { readonly: true })
     try {
-      assert.equal(db.pragma('user_version', { simple: true }), 3)
+      assert.equal(db.pragma('user_version', { simple: true }), 4)
       assert.deepEqual(db.prepare(`SELECT url, reported_quality AS reportedQuality FROM music_urls`).get(), {
         url: 'https://v2.invalid/a', reportedQuality: '320k',
       })
@@ -578,7 +604,7 @@ describe('guarded cache database', () => {
         const before = sha256File(cachePath)
         const service = createCacheService({ now: () => 5678, randomUUID: () => PRESERVE_ID })
         assert.deepEqual(await service.openCacheDatabase(), {
-          status: 'recreated', schemaVersion: 3, diagnostic: null,
+          status: 'recreated', schemaVersion: 4, diagnostic: null,
         })
         assert.equal(sha256File(preservedArtifactPath(cacheRoot, 'cache.db')), before)
         assert.notEqual(sha256File(cachePath), before)
@@ -653,7 +679,7 @@ describe('guarded cache database', () => {
     const service = createCacheService({ fileSystem })
 
     assert.deepEqual(await service.openCacheDatabase(), {
-      status: 'created', schemaVersion: 3, diagnostic: null,
+      status: 'created', schemaVersion: 4, diagnostic: null,
     })
     assert.equal(swapped, false)
   })
@@ -664,7 +690,7 @@ describe('guarded cache database', () => {
     const service = createCacheService({ now: () => 1234 })
 
     assert.deepEqual(await service.openCacheDatabase(), {
-      status: 'created', schemaVersion: 3, diagnostic: null,
+      status: 'created', schemaVersion: 4, diagnostic: null,
     })
 
     const cachePath = path.join(cacheRoot, 'cache.db')
@@ -711,10 +737,11 @@ describe('guarded cache database', () => {
         { version: 1, name: 'cache_schema_v1' },
         { version: 2, name: 'cache_schema_v2_reported_quality' },
         { version: 3, name: 'cache_schema_v3_audio_cache' },
+        { version: 4, name: 'cache_schema_v4_high_quality' },
       ])
       assert.equal(ledger.every(row => /^[a-f0-9]{64}$/.test(row.checksum)), true)
       assert.equal(ledger.every(row => row.applied_at_ms == 1234), true)
-      assert.equal(inspection.pragma('user_version', { simple: true }), 3)
+      assert.equal(inspection.pragma('user_version', { simple: true }), 4)
       assert.equal(inspection.pragma('quick_check', { simple: true }), 'ok')
       assert.deepEqual(inspection.pragma('foreign_key_check'), [])
     } finally {
@@ -738,7 +765,7 @@ describe('guarded cache database', () => {
     const service = createCacheService({ fileSystem: guardedModeFs })
 
     assert.deepEqual(await service.openCacheDatabase(), {
-      status: 'created', schemaVersion: 3, diagnostic: null,
+      status: 'created', schemaVersion: 4, diagnostic: null,
     })
     assert.equal(pathModeCalls, 0)
     assert.deepEqual(appFingerprint(appDbPath), before)
@@ -793,7 +820,7 @@ describe('guarded cache database', () => {
         const service = createCacheService({ randomUUID: () => PRESERVE_ID })
 
         assert.deepEqual(await service.openCacheDatabase(), {
-          status: 'recreated', schemaVersion: 3, diagnostic: null,
+          status: 'recreated', schemaVersion: 4, diagnostic: null,
         })
         for (const [original, snapshot] of Object.entries(artifactsBefore)) {
           assert.deepEqual(fileNodeSnapshot(preservedArtifactPath(cacheRoot, path.basename(original))), snapshot)
@@ -934,7 +961,7 @@ describe('guarded cache database', () => {
         const service = createCacheService({ randomUUID: () => PRESERVE_ID })
 
         assert.deepEqual(await service.openCacheDatabase(), {
-          status: 'recreated', schemaVersion: 3, diagnostic: null,
+          status: 'recreated', schemaVersion: 4, diagnostic: null,
         })
         assert.deepEqual(
           fileNodeSnapshot(preservedArtifactPath(cacheRoot, path.basename(sidecarPath))),
@@ -978,7 +1005,7 @@ describe('guarded cache database', () => {
     const service = createCacheService({ randomUUID: () => PRESERVE_ID })
 
     assert.deepEqual(await service.openCacheDatabase(), {
-      status: 'recreated', schemaVersion: 3, diagnostic: null,
+      status: 'recreated', schemaVersion: 4, diagnostic: null,
     })
     assert.deepEqual(fileNodeSnapshot(preservedArtifactPath(cacheRoot, 'cache.db-wal')), walBefore)
     assert.deepEqual(appFingerprint(appDbPath), before)
@@ -1023,7 +1050,7 @@ describe('guarded cache database', () => {
     const service = createCacheService()
 
     assert.deepEqual(await service.openCacheDatabase(), {
-      status: 'ready', schemaVersion: 3, diagnostic: null,
+      status: 'ready', schemaVersion: 4, diagnostic: null,
     })
     assert.deepEqual(await service.runCacheRead(db => db.prepare(`
       SELECT provider FROM raw_lyric_groups WHERE source_track_id = 'wal-only'
@@ -1092,7 +1119,7 @@ describe('guarded cache database', () => {
           assert.deepEqual(cacheArtifactSnapshots(cachePath), artifactsBefore)
         } else {
           assert.deepEqual(await service.openCacheDatabase(), {
-            status: 'recreated', schemaVersion: 3, diagnostic: null,
+            status: 'recreated', schemaVersion: 4, diagnostic: null,
           })
           assert.equal(constructions, 1, 'only the replacement cache is opened through SQLite')
           for (const [original, snapshot] of Object.entries(artifactsBefore)) {
@@ -1137,7 +1164,7 @@ describe('guarded cache database', () => {
     const service = createCacheService()
 
     assert.deepEqual(await service.openCacheDatabase(), {
-      status: 'ready', schemaVersion: 3, diagnostic: null,
+      status: 'ready', schemaVersion: 4, diagnostic: null,
     })
     assert.deepEqual(await service.runCacheRead(db => db.prepare(`
       SELECT provider FROM raw_lyric_groups WHERE source_track_id = 'not-committed'
@@ -1176,7 +1203,7 @@ describe('guarded cache database', () => {
     const service = createCacheService()
 
     assert.deepEqual(await service.openCacheDatabase(), {
-      status: 'ready', schemaVersion: 3, diagnostic: null,
+      status: 'ready', schemaVersion: 4, diagnostic: null,
     })
     assert.deepEqual(await service.runCacheRead(db => db.prepare(`
       SELECT provider FROM raw_lyric_groups WHERE source_track_id = 'committed-prefix'
@@ -1205,6 +1232,7 @@ describe('guarded cache database', () => {
         INSERT INTO cache_schema_migrations(version, name, checksum, applied_at_ms)
         VALUES (?, ?, ?, ?)
       `).run(CACHE_SCHEMA_V2_VERSION, CACHE_MIGRATION_V2_NAME, CACHE_MIGRATION_V2_CHECKSUM, 1)
+      writer.prepare('INSERT INTO cache_schema_migrations VALUES (?, ?, ?, ?)').run(3, CACHE_MIGRATION_V3_NAME, CACHE_MIGRATION_V3_CHECKSUM, 1)
       writer.prepare(`
         INSERT INTO cache_schema_migrations(version, name, checksum, applied_at_ms)
         VALUES (?, ?, ?, ?)
@@ -1259,7 +1287,7 @@ describe('guarded cache database', () => {
     const service = createCacheService()
 
     assert.deepEqual(await service.openCacheDatabase(), {
-      status: 'ready', schemaVersion: 3, diagnostic: null,
+      status: 'ready', schemaVersion: 4, diagnostic: null,
     })
     assert.deepEqual(await service.runCacheRead(db => db.prepare(`
       SELECT count(*) FROM raw_lyric_groups
@@ -1292,7 +1320,7 @@ describe('guarded cache database', () => {
     const service = createCacheService()
 
     assert.deepEqual(await service.openCacheDatabase(), {
-      status: 'ready', schemaVersion: 3, diagnostic: null,
+      status: 'ready', schemaVersion: 4, diagnostic: null,
     })
     assert.deepEqual(await service.runCacheRead(db => db.prepare(`
       SELECT provider FROM raw_lyric_groups WHERE source_track_id = 'crash-tail'
@@ -1326,7 +1354,7 @@ describe('guarded cache database', () => {
     const service = createCacheService()
 
     assert.deepEqual(await service.openCacheDatabase(), {
-      status: 'ready', schemaVersion: 3, diagnostic: null,
+      status: 'ready', schemaVersion: 4, diagnostic: null,
     })
     assert.deepEqual(await service.runCacheRead(db => db.prepare(`
       SELECT provider FROM raw_lyric_groups WHERE source_track_id = 'reuse-tail'
@@ -1349,7 +1377,7 @@ describe('guarded cache database', () => {
     const replacement = createCacheService({ randomUUID: () => PRESERVE_ID })
 
     assert.deepEqual(await replacement.openCacheDatabase(), {
-      status: 'recreated', schemaVersion: 3, diagnostic: null,
+      status: 'recreated', schemaVersion: 4, diagnostic: null,
     })
     const preservedPath = preservedArtifactPath(cacheRoot, 'cache.db')
     assert.deepEqual(nodeIdentity(preservedPath), cacheBefore)
@@ -1388,7 +1416,7 @@ describe('guarded cache database', () => {
     const replacement = createCacheService({ randomUUID: () => PRESERVE_ID })
 
     assert.deepEqual(await replacement.openCacheDatabase(), {
-      status: 'recreated', schemaVersion: 3, diagnostic: null,
+      status: 'recreated', schemaVersion: 4, diagnostic: null,
     })
     const preservedPath = preservedArtifactPath(cacheRoot, 'cache.db')
     assert.deepEqual(nodeIdentity(preservedPath), cacheBefore)
@@ -1419,7 +1447,7 @@ describe('guarded cache database', () => {
     const replacement = createCacheService({ randomUUID: () => PRESERVE_ID })
 
     assert.deepEqual(await replacement.openCacheDatabase(), {
-      status: 'recreated', schemaVersion: 3, diagnostic: null,
+      status: 'recreated', schemaVersion: 4, diagnostic: null,
     })
     const preservedPath = preservedArtifactPath(cacheRoot, 'cache.db')
     assert.deepEqual(nodeIdentity(preservedPath), cacheBefore)
@@ -1511,7 +1539,7 @@ describe('guarded cache database', () => {
         const replacement = createCacheService({ randomUUID: () => PRESERVE_ID })
 
         assert.deepEqual(await replacement.openCacheDatabase(), {
-          status: 'recreated', schemaVersion: 3, diagnostic: null,
+          status: 'recreated', schemaVersion: 4, diagnostic: null,
         })
         const preservedPath = preservedArtifactPath(cacheRoot, 'cache.db')
         assert.deepEqual(nodeIdentity(preservedPath), cacheBefore)
@@ -1579,7 +1607,7 @@ describe('guarded cache database', () => {
         const replacement = createCacheService({ randomUUID: () => PRESERVE_ID })
 
         assert.deepEqual(await replacement.openCacheDatabase(), {
-          status: 'recreated', schemaVersion: 3, diagnostic: null,
+          status: 'recreated', schemaVersion: 4, diagnostic: null,
         })
         const preservedPath = preservedArtifactPath(cacheRoot, 'cache.db')
         assert.deepEqual(nodeIdentity(preservedPath), cacheBefore)
@@ -1628,7 +1656,7 @@ describe('guarded cache database', () => {
     }
     const service = createCacheService()
     assert.deepEqual(await service.openCacheDatabase(), {
-      status: 'ready', schemaVersion: 3, diagnostic: null,
+      status: 'ready', schemaVersion: 4, diagnostic: null,
     })
   })
 
@@ -2101,7 +2129,7 @@ describe('guarded cache database', () => {
     const result = await service.openCacheDatabase()
 
     assert.deepEqual(result, {
-      status: 'recreated', schemaVersion: 3, diagnostic: null,
+      status: 'recreated', schemaVersion: 4, diagnostic: null,
     })
     assert.deepEqual(destructiveCalls.filter(([kind]) => kind == 'unlink'), [])
     assert.deepEqual(destructiveCalls.filter(([kind]) => kind == 'rename'), [

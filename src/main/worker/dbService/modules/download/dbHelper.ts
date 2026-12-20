@@ -11,9 +11,9 @@ import {
 /**
  * 查询下载歌曲列表
  */
-export const queryDownloadList = () => {
-  const queryStatement = createQueryStatement()
-  return queryStatement.all() as LX.DBService.DownloadMusicInfo[]
+export const queryDownloadList = (ids: string[] = []) => {
+  const queryStatement = createQueryStatement(ids.length)
+  return queryStatement.all(...ids) as LX.DBService.DownloadMusicInfo[]
 }
 
 /**

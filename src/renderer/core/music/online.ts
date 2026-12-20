@@ -1,3 +1,4 @@
+import { matchesQuality, normalizeQuality } from '@common/utils/quality'
 import { MUSIC_URL_FALLBACK_TTL_MS } from '@common/storage/cache'
 import { updateListMusics } from '@renderer/store/list/action'
 import { appSetting } from '@renderer/store/setting'
@@ -23,36 +24,40 @@ export const getPrimaryMusicUrl = async({ musicInfo, quality, isRefresh, allowTo
   allowToggleSource?: boolean
   onToggleSource?: (musicInfo?: LX.Music.MusicInfoOnline) => void
 }): Promise<LX.Music.MusicUrlResult> => {
-  // if (!musicInfo._types[type]) {
-  //   // 兼容旧版酷我源搜索列表过滤128k音质的bug
-  //   if (!(musicInfo.source == 'kw' && type == '128k')) throw new Error('该歌曲没有可播放的音频')
-
-  //   // return Promise.reject(new Error('该歌曲没有可播放的音频'))
-  // }
+  const strict = appSetting['player.strictQuality']
   const targetQuality = quality ?? getPlayQuality(appSetting['player.playQuality'], musicInfo)
   const cacheKey = await getMusicUrlCacheKey(musicInfo, targetQuality)
-  const cachedUrl = cacheKey == null ? '' : (await getStoreMusicUrl(cacheKey))?.url ?? ''
-  if (cachedUrl && !isRefresh) return { url: cachedUrl, quality: targetQuality, musicInfo }
+  const cached = cacheKey == null || isRefresh ? null : await getStoreMusicUrl(cacheKey)
+  const cachedQuality = normalizeQuality(cached?.reportedQuality)
+  if (cached?.url && matchesQuality(targetQuality, cachedQuality, strict)) {
+    return {
+      url: cached.url,
+      quality: cachedQuality ?? targetQuality,
+      ...(cachedQuality ? { reportedQuality: cachedQuality } : {}),
+      musicInfo,
+    }
+  }
 
   return handleGetOnlineMusicUrl({
     musicInfo,
-    quality,
+    quality: targetQuality,
+    strict,
     onToggleSource,
     isRefresh,
     allowToggleSource,
     cacheKey,
-  }).then(({ url, quality: resolvedQuality, musicInfo: resolvedMusicInfo, isFromCache, cacheKey: resolvedCacheKey, expiresAtMs }) => {
+  }).then(({ url, quality: resolvedQuality, reportedQuality, musicInfo: resolvedMusicInfo, isFromCache, cacheKey: resolvedCacheKey, expiresAtMs }) => {
     if (!isFromCache && resolvedCacheKey != null) {
       const effectiveExpiresAtMs = typeof expiresAtMs == 'number' && Number.isSafeInteger(expiresAtMs) && expiresAtMs >= 0
         ? expiresAtMs
         : Date.now() + MUSIC_URL_FALLBACK_TTL_MS
       void saveMusicUrl(resolvedCacheKey, {
         url,
-        reportedQuality: resolvedQuality,
+        reportedQuality: reportedQuality ?? null,
         expiresAtMs: effectiveExpiresAtMs,
       }, effectiveExpiresAtMs).catch(() => {})
     }
-    return { url, quality: resolvedQuality, musicInfo: resolvedMusicInfo }
+    return { url, quality: resolvedQuality, ...(reportedQuality ? { reportedQuality } : {}), musicInfo: resolvedMusicInfo }
   })
 }
 

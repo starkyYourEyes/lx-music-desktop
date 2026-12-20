@@ -5,6 +5,9 @@ const loadModule = require('../scripts/test-utils/load-ts-module')
 
 const root = path.join(__dirname, '../src')
 const formatters = loadModule(path.join(root, 'common/utils/common.ts'))
+const qualityMetadata = loadModule(path.join(root, 'renderer/utils/musicSdk/qualityMetadata.ts'), {
+  '@common/utils/common': formatters,
+})
 const primary = '/api/search/song/get'
 const fallback = '/api/cloudsearch/pc'
 const song = {
@@ -25,6 +28,7 @@ const page = (resources, totalCount, hasMore) => ({ code: 200, data: { resources
 const setup = (...responses) => {
   const calls = []
   const api = loadModule(path.join(root, 'renderer/utils/musicSdk/wy/musicSearch.js'), {
+    '../qualityMetadata': qualityMetadata,
     '../../index': formatters,
     './utils/index': {
       eapiRequest(url, data) {

@@ -30,7 +30,7 @@ export default () => {
   })
 
   watch(() => appSetting['common.apiSource'], apiSource => {
-    void setUserApi(apiSource)
+    if (appSetting['common.sourceFramework'] != 'mf') void setUserApi(apiSource)
   })
 
   watch(() => appSetting['common.font'], (val) => {

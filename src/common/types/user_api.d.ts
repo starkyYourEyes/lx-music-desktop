@@ -119,7 +119,7 @@ declare namespace LX {
       | { ok: false, error: LX.Playback.SourceFailureData }
     interface MusicUrlResponseData {
       source: LX.Source
-      type: LX.Quality
+      type?: LX.Quality
       url: string
       persistentCache: false
     }

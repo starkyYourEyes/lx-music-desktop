@@ -48,15 +48,10 @@ export const registerEvent = (socket: LX.Sync.Client.Socket) => {
     removeListeners: () => { for (const remove of removers) remove() },
   }
   registration = current
-  const changed = async() => { request(current) }
   removers.push(onPlaylistMetadataChanged(origin => {
     // Suppress only this connection's echo; local edits during an apply still sync.
     if (origin !== socket) request(current)
   }))
-  for (const eventName of ['list_create', 'list_remove', 'list_data_overwrite'] as const) {
-    global.lx.event_list.on(eventName, changed)
-    removers.push(() => { global.lx.event_list.off(eventName, changed) })
-  }
   return () => { removeRegistration(current) }
 }
 

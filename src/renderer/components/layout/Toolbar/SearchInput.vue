@@ -12,7 +12,7 @@ import {
 } from '@common/utils/vueTools'
 import { useRouter, useRoute } from '@common/utils/vueRouter'
 import { appSetting } from '@renderer/store/setting'
-import { searchText as _searchText } from '@renderer/store/search/state'
+import { searchText as _searchText, useMusicFreeSearch } from '@renderer/store/search/state'
 import { setSearchText } from '@renderer/store/search/action'
 import { getSearchSetting } from '@renderer/utils/data'
 
@@ -45,16 +45,25 @@ export default {
     })
 
 
+    const mfActive = () => appSetting['common.sourceFramework'] == 'mf' ||
+      (appSetting['common.sourceFramework'] == 'dual' && useMusicFreeSearch.value)
+    watch(mfActive, active => {
+      if (!active) return
+      tipList.value = []
+      if (prevTempSearchSource) music[prevTempSearchSource].tipSearch.cancelTipSearch()
+    })
     const tipSearch = debounce(async() => {
+      if (mfActive()) return
       if (searchText.value === '' && prevTempSearchSource) {
         tipList.value = []
         music[prevTempSearchSource].tipSearch.cancelTipSearch()
         return
       }
       const { temp_source } = await getSearchSetting()
+      if (mfActive()) return
       prevTempSearchSource ||= temp_source
       music[prevTempSearchSource].tipSearch.search(searchText.value).then(list => {
-        tipList.value = list
+        if (!mfActive()) tipList.value = list
       }).catch(() => {})
     }, 50)
 

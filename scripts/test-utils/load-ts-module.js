@@ -44,7 +44,12 @@ module.exports = (filePath, mocks = {}, platformModules = new Map()) => {
       return platformModules.get(target)
     }
     if (request == '@renderer/store/kugouMusic') return { getKugouMusicAccountKey: () => null }
+    if (request == '@common/musicFree') return module.exports(path.resolve(__dirname, '../../src/common/musicFree.ts'))
     if (request == '@common/kugouMusic') return module.exports(path.resolve(__dirname, '../../src/common/kugouMusic.ts'))
+    if (request == '@common/utils/audioHeader') return module.exports(path.resolve(__dirname, '../../src/common/utils/audioHeader.ts'))
+    if (request == '@common/utils/quality' || request == './utils/quality' || request == '../utils/quality') {
+      return module.exports(path.resolve(__dirname, '../../src/common/utils/quality.ts'))
+    }
     if (request == '@common/utils/playbackSourceSetting') {
       return module.exports(path.resolve(__dirname, '../../src/common/utils/playbackSourceSetting.ts'))
     }

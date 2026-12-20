@@ -1,3 +1,4 @@
+import { sendPeerAction } from './peerLists'
 import { SYNC_CLOSE_CODE } from '@common/constants_sync'
 import { registerListActionEvent } from '../../../../listEvent'
 import { getUserSpace } from '../../../user'
@@ -14,7 +15,7 @@ const sendListAction = async(wss: LX.Sync.Server.SocketServer, action: LX.Sync.L
     if (!client.moduleReadys?.list) continue
     // eslint-disable-next-line require-atomic-updates
     if (!key) key = await userSpace.listManage.createSnapshot()
-    void client.remoteQueueList.onListSyncAction(action).then(async() => {
+    void sendPeerAction(client, action).then(async() => {
       return userSpace.listManage.updateDeviceSnapshotKey(client.keyInfo.clientId, key)
     }).catch(err => {
       // TODO send status

@@ -1,4 +1,5 @@
 import { computed, ref, shallowReactive, reactive, nextTick } from '@common/utils/vueTools'
+import { getMFDetailPage } from '@common/musicFree'
 import musicSdk from '@renderer/utils/musicSdk'
 import { useI18n } from '@renderer/plugins/i18n'
 import { DOWNLOAD_STATUS } from '@common/constants'
@@ -80,7 +81,9 @@ export default ({
   })
 
   const showMenu = (event, taskInfo) => {
-    itemMenuControl.sourceDetail = !!musicSdk[taskInfo.metadata.musicInfo.source]?.getMusicDetailPageUrl
+    itemMenuControl.sourceDetail = taskInfo.metadata.musicInfo.source == 'mf'
+      ? !!getMFDetailPage(taskInfo.metadata.musicInfo)
+      : !!musicSdk[taskInfo.metadata.musicInfo.source]?.getMusicDetailPageUrl
 
     if (taskInfo.isComplate) {
       itemMenuControl.play =

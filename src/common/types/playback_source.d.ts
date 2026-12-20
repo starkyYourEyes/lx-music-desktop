@@ -81,7 +81,8 @@ declare namespace LX {
     }
 
     interface MusicUrlResult {
-      type: LX.Quality
+      type?: LX.Quality
+      resolvedQuality?: LX.Quality
       url: string
       source: LX.Source
       persistentCache: boolean

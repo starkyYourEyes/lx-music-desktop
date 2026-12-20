@@ -159,7 +159,7 @@ export default () => {
     getPlaylistMetadata: () => global.lx.worker.dbService.getPlaylistMetadata(),
     applyPlaylistMetadata: async command => {
       const metadata = await global.lx.worker.dbService.applyPlaylistMetadata(command)
-      notifyPlaylistMetadataChanged(metadata)
+      notifyPlaylistMetadataChanged(metadata, undefined, command.action == 'retain' ? undefined : command.playlistId)
       return metadata
     },
     getSearchHistory: () => global.lx.worker.dbService.getSearchHistory(),

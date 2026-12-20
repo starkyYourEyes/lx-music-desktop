@@ -66,7 +66,7 @@ const renderCases = async(pluginCode, eqMathCode, typesCode, hallImpulseBase64) 
       let output = context.destination
       // Every effects-branch scenario ends in the production output limiter.
       if (['disabled', 'reset', 'during-playback', 'enabled', 'reenabled', 'eq', 'restore-effects',
-        'boost', 'eq-reset', 'eq-live', 'visualization-off', 'legacy-curve', 'rebuild-live'].includes(scenario)) {
+        'boost', 'eq-reset', 'eq-live', 'visualization-off', 'legacy-curve', 'rebuild-live', 'advanced', 'advanced-off'].includes(scenario)) {
         output = context.createDynamicsCompressor()
         output.threshold.value = production.LIMITER_THRESHOLD_DB
         output.knee.value = production.LIMITER_KNEE
@@ -89,7 +89,11 @@ const renderCases = async(pluginCode, eqMathCode, typesCode, hallImpulseBase64) 
         source.connect(dryGain).connect(panner)
         source.connect(convolver).connect(wetGain).connect(panner)
         panner.connect(output)
-      } else if (['eq', 'restore-effects', 'boost', 'eq-live', 'visualization-off'].includes(scenario)) {
+      } else if (scenario == 'advanced') {
+        const trim = context.createGain()
+        trim.gain.value = 0.5
+        source.connect(trim).connect(output)
+      } else if (['eq', 'advanced-off', 'restore-effects', 'boost', 'eq-live', 'visualization-off'].includes(scenario)) {
         const filter = context.createBiquadFilter()
         filter.type = 'peaking'
         filter.frequency.value = 1000
@@ -131,6 +135,13 @@ const renderCases = async(pluginCode, eqMathCode, typesCode, hallImpulseBase64) 
       }
       const eq = gain => legacyFreqs.map(freq => freq == 1000 ? gain : 0)
       if (['eq', 'restore-effects', 'visualization-off'].includes(scenario)) setEqualizerGains(eq(-6))
+      if (scenario == 'advanced' || scenario == 'advanced-off') {
+        setEqualizerGains(eq(-6))
+        await player.enableAdvancedEq(() => { throw new Error('Failed to process advanced EQ') }, () => ({
+          banks: [{ channels: [[], []], gains: [0.5, 0.5] }], slot: 0, factor: 1, protect: 'off',
+        }))
+        if (scenario == 'advanced-off') player.disableAdvancedEq()
+      }
       if (scenario == 'visualization-off') {
         player.setAudioFeaturePolicy({ soundEffects: 'onDemand', audioVisualization: 'off' })
       }
@@ -350,7 +361,7 @@ const renderCases = async(pluginCode, eqMathCode, typesCode, hallImpulseBase64) 
       for (const scenario of ['flat', 'disabled', 'reset', 'during-playback', 'enabled', 'reenabled', 'eq',
         'original', 'restore-effects', 'boost', 'overlap', 'eq-reset', 'mode-live', 'eq-live',
         'policy-off', 'visualization-off', 'effects-off-live', 'limiter-unity', 'limiter-near-threshold', 'limiter-ceiling',
-        'legacy-curve', 'rebuild-live']) {
+        'legacy-curve', 'rebuild-live', 'advanced', 'advanced-off']) {
         // 0.85 is about -1.4 dBFS: just under the -1 dB limiter threshold.
         const input = {
           'limiter-unity': 0.25, 'limiter-near-threshold': 0.85, 'limiter-ceiling': 2, 'rebuild-live': 0.5,
@@ -427,7 +438,7 @@ app.whenReady().then(async() => {
     webPreferences: { nodeIntegration: false, contextIsolation: true, backgroundThrottling: false },
   })
   win.webContents.setAudioMuted(true)
-  await win.loadURL('about:blank')
+  await win.loadFile(path.join(outputPath, 'index.html'))
   const [pluginCode, eqMathCode, typesCode] = ['player.js', 'eqMath.js', 'types.js']
     .map(name => JSON.stringify(fs.readFileSync(path.join(outputPath, name), 'utf8')))
   const hallImpulse = JSON.stringify(fs.readFileSync(path.join(__dirname, '../../src/renderer/assets/medias/filters/bright-hall.wav')).toString('base64'))

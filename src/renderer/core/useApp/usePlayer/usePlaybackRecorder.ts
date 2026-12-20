@@ -494,7 +494,11 @@ export default () => {
   }
   const handleWaiting = () => { controller.bufferingStart() }
   const handleSeek = (intent: { origin: PlaybackSeekOrigin, fromMs: number, toMs: number }) => { controller.seek(intent) }
-  const handleAdvance = (advance: { automatic: boolean, reason: PlaybackSkipReason | 'natural_end' }) => { controller.advance(advance) }
+  const handleAdvance = (advance: { automatic: boolean, reason: PlaybackSkipReason | 'natural_end' }) => {
+    // During a crossfade the old element is detached before its native ended event.
+    if (advance.reason == 'natural_end') controller.naturalEnd()
+    else controller.advance(advance)
+  }
   const handleError = (error: Omit<PlaybackPreplayFailureV1['error'], 'version' | 'type'>) => { controller.error(error) }
   const handleEnded = () => { controller.naturalEnd() }
   const handleRateChange = () => { controller.rateChanged(getPlaybackRate()) }

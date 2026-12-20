@@ -45,6 +45,7 @@ const loadModernBar = (state, clipboardCalls) => loadVueSfc(modernBarPath, {
   '@renderer/store/setting': { appSetting: { 'common.playBarHeight': 74 } },
   '@renderer/store/player/action': { setMusicInfo() {}, setShowPlayerDetail() {} },
   '@renderer/core/player': { togglePlay() {}, playNext() {}, playPrev() {} },
+  '@renderer/core/player/playButtonEvents': { playButtonEvents: { prev: {}, next: {} } },
   '@common/constants': { LIST_IDS: { DOWNLOAD: 'download' } },
   '@renderer/store/party': { party: { room: null, isShowModal: false } },
   '@renderer/store/privateFm/state': { isPrivateFmMode: ref(false) },
@@ -147,7 +148,7 @@ const assertDeclarations = (stylesheet, selector, expected) => {
   return declarations
 }
 
-const qualities = ['128k', '192k', '320k', 'flac', 'flac24bit', 'ape', 'wav']
+const qualities = ['128k', '192k', '320k', 'flac', 'flac24bit', 'ape', 'wav', 'master', 'atmos_plus', 'atmos']
 
 for (const quality of qualities) {
   test(`play bar renders raw quality ${quality}`, async() => {
@@ -166,13 +167,20 @@ test('play bar hides an empty quality and all progress styles share ModernBar ma
   }
 })
 
+test('unverified quality is identified without showing the requested tier as actual', async() => {
+  const { html } = await renderPlayBar({ quality: 'unverified', progressStyle: 'full' })
+  assert.match(html, /title="quality__unverified"[^>]*>\?<\/span>/)
+})
+
 test('only the title copies the song name while the quality remains passive metadata', () => {
   const mounted = createPlayBarMount()
   const title = findNode(mounted.container, node => node.props?.class == 'title')
   const quality = findNode(mounted.container, node => node.props?.class?.split(/\s+/).includes('quality'))
   assert.ok(title)
   assert.ok(quality)
-  assert.equal(title.parent, quality.parent)
+  assert.equal(title.parent.props.class, 'titleRow')
+  assert.equal(quality.parent.props.class, 'singerRow')
+  assert.equal(quality.parent.children.indexOf(quality) < quality.parent.children.findIndex(node => node.props?.class == 'singer'), true)
   assert.equal(typeof title.props.onClick, 'function')
   assert.equal(quality.props.onClick, undefined)
   title.props.onClick()
@@ -224,7 +232,7 @@ test('play bar compiles flex title and passive quality label styling', async() =
   assert.equal(player.height, 'var(--play-bar-height)', 'quality styling must preserve configurable player height')
 })
 
-test('the favourite heart sits right after the quality label at the song title size', async() => {
+test('the favourite heart sits right after the title at the song title size', async() => {
   // The heart paths span 0 0 444.85 391.2; a larger viewBox shrinks the heart into its top-left.
   const controlBtns = fs.readFileSync(path.join(root, 'src/renderer/components/layout/PlayBar/ControlBtns.vue'), 'utf8')
   const favoriteSvg = controlBtns.match(/<button\s+v-if="showFavorite"[\s\S]*?<svg([^>]*)>/)
@@ -234,11 +242,17 @@ test('the favourite heart sits right after the quality label at the song title s
   const source = fs.readFileSync(modernBarPath, 'utf8')
   const titleRow = source.match(/<div :class="\$style\.titleRow">([\s\S]*?)\n {8}<\/div>/)
   assert.ok(titleRow, 'missing title row')
-  const order = ['$style.title"', '$style.quality"', '$style.favoriteControls"'].map(marker => titleRow[1].indexOf(marker))
-  assert.ok(order.every(index => index >= 0) && order[0] < order[1] && order[1] < order[2], 'title, quality, then heart in one row')
+  assert.match(titleRow[1], /\$style\.title"[\s\S]*\$style\.favoriteControls"/)
+  assert.doesNotMatch(titleRow[1], /\$style\.quality"/)
 
   const { modules, stylesheet } = await compilePlayBarStyle()
   const title = assertDeclarations(stylesheet, `.${modules.title}`, {})
   assertDeclarations(stylesheet, `.${modules.favoriteControls} button svg`, { height: title['font-size'], width: 'auto' })
   assertDeclarations(stylesheet, `.${modules.favoriteControls}`, { 'align-self': 'center' })
+})
+
+test('measured playback shows a compact label with the actual stream details on hover', async() => {
+  const quality = { label: 'FLAC', detail: 'FLAC · 16 bit · 44.1 kHz · 2 ch' }
+  const { html } = await renderPlayBar({ quality, progressStyle: 'full' })
+  assert.match(html, /title="FLAC · 16 bit · 44\.1 kHz · 2 ch"[^>]*>FLAC<\/span>/)
 })

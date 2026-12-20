@@ -52,8 +52,8 @@ declare namespace LX {
   }
 
   type OnlineSource = 'kw' | 'kg' | 'tx' | 'wy' | 'mg'
-  type Source = OnlineSource | 'local' | 'webdav'
-  type Quality = '128k' | '320k' | 'flac' | 'flac24bit' | '192k' | 'ape' | 'wav'
+  type Source = OnlineSource | 'local' | 'webdav' | 'mf'
+  type Quality = 'master' | 'atmos_plus' | 'atmos' | '128k' | '320k' | 'flac' | 'flac24bit' | '192k' | 'ape' | 'wav'
 
   type QualityList = Partial<Record<LX.Source, LX.Quality[]>>
 

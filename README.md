@@ -6,14 +6,14 @@ Nyatune 可以播放电脑和 WebDAV 云盘里的音乐，也能把在线歌曲�
 
 ## 下载 Windows x64 版
 
-| v3.0.0 | 大小 | 怎么用 |
+| v3.1.0 | 大小 | 怎么用 |
 | --- | ---: | --- |
-| **[下载安装版](https://github.com/starkyYourEyes/lx-music-desktop/releases/download/v3.0.0-windows-x64/starky-lx-music-desktop-v3.0.0-x64-Setup.exe)** | 96.7 MiB | 日常使用选这个。运行安装向导，选择安装目录。 |
-| **[下载便携版](https://github.com/starkyYourEyes/lx-music-desktop/releases/download/v3.0.0-windows-x64/starky-lx-music-desktop-v3.0.0-x64-portable.exe)** | 87.4 MiB | 放在可写的文件夹中直接运行。数据保存在旁边的 `portable` 文件夹，换电脑时一起带走。 |
+| **[下载安装版](https://github.com/starkyYourEyes/lx-music-desktop/releases/download/v3.1.0-windows-x64/starky-lx-music-desktop-v3.1.0-x64-Setup.exe)** | 96.9 MiB | 日常使用选这个。运行安装向导，选择安装目录。 |
+| **[下载便携版](https://github.com/starkyYourEyes/lx-music-desktop/releases/download/v3.1.0-windows-x64/starky-lx-music-desktop-v3.1.0-x64-portable.exe)** | 87.6 MiB | 放在可写的文件夹中直接运行。数据保存在旁边的 `portable` 文件夹，换电脑时一起带走。 |
 
-**从旧版更新**　先退出正在运行的旧版。原来用安装版的，直接运行新的安装包；原来用便携版的，把新的 exe 放进旧 exe 所在的文件夹再打开。歌单和设置都会保留。安装版和便携版的数据不互通。安装新版时会清空安装目录，自己放在里面的文件要先移走。
+**从旧版更新**　先退出正在运行的旧版。原来用安装版的，把自己放在安装目录里的文件移走，再运行新的安装包，更新会清空旧的安装目录。安装目录里有 `portable` 文件夹的，歌单和设置就存在那里，一定要先移走，装好后再放回去。原来用便携版的，把新的 exe 放进旧 exe 所在的文件夹再打开。歌单和设置都会保留，安装版和便携版的数据不互通。
 
-两个版本均未签名。可在下载目录打开 PowerShell，运行 `Get-FileHash .\starky-lx-music-desktop-*.exe -Algorithm SHA256`，将结果与 [SHA256SUMS.txt](https://github.com/starkyYourEyes/lx-music-desktop/releases/download/v3.0.0-windows-x64/SHA256SUMS.txt) 中对应文件的值核对。
+两个版本均未签名。可在下载目录打开 PowerShell，运行 `Get-FileHash .\starky-lx-music-desktop-*.exe -Algorithm SHA256`，将结果与 [SHA256SUMS.txt](https://github.com/starkyYourEyes/lx-music-desktop/releases/download/v3.1.0-windows-x64/SHA256SUMS.txt) 中对应文件的值核对。
 
 应用不会自动检查更新。新版和变更说明请看 [GitHub Releases](https://github.com/starkyYourEyes/lx-music-desktop/releases/latest)。
 

@@ -8,18 +8,17 @@ SettingGroup(:title="$t('setting__open_api')" title-id="open_api")
       SettingSwitch(id="setting_open_api_bind_lan" :model-value="appSetting['openAPI.bindLan']" @update:model-value="updateSetting({ 'openAPI.bindLan': $event })")
   SettingRow(:label="$t('setting__open_api_address')" :description="openAPI.message || undefined")
     template(#control)
-      span.select {{ openAPI.address }}
+      span.select {{ openAPI.address || $t('setting__shown_when_on') }}
   SettingRow(:label="$t('setting__open_api_port')" label-id="open_api_port")
     template(#control)
-      base-input(:class="$style.portInput" aria-labelledby="open_api_port" :model-value="appSetting['openAPI.port']" type="number" :placeholder="$t('setting__open_api_port_tip')" @update:model-value="setPort")
+      base-input.setting-field(aria-labelledby="open_api_port" :model-value="appSetting['openAPI.port']" type="number" :placeholder="$t('setting__open_api_port_tip')" @update:model-value="setPort")
   .setting-block
-    .p
+    p.tip
       | {{ $t('setting__open_api_tip') }}
       strong.hover.underline(:aria-label="projectIdentity.repositoryUrl + '#readme'" @click="openUrl(projectIdentity.repositoryUrl + '#readme')") {{ $t('setting__open_api_tip_link') }}
 </template>
 
 <script>
-// import { computed } from '@common/utils/vueTools'
 import { openAPI } from '@renderer/store'
 import { openUrl } from '@common/utils/electron'
 import { appSetting, updateSetting } from '@renderer/store/setting'
@@ -52,10 +51,3 @@ export default {
   },
 }
 </script>
-
-<style lang="less" module>
-@import '@renderer/assets/styles/layout.less';
-.portInput[disabled], .hostInput[disabled] {
-  opacity: .8 !important;
-}
-</style>

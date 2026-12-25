@@ -4,20 +4,26 @@
     ref="dom_scrollContainer"
     :class="containerClass"
     tabindex="0"
-    style="outline: none; height: 100%; overflow-y: auto; position: relative; display: block; contain: strict;"
+    style="outline: none; height: 100%; overflow-y: auto; position: relative; display: flex; flex-flow: column nowrap; contain: strict;"
   >
-    <div v-if="$slots.header" ref="dom_header">
+    <div v-if="$slots.header" ref="dom_header" style="flex: none;">
       <slot name="header" />
     </div>
-    <div v-if="$slots.stickyHeader" ref="dom_stickyHeader" style="position: sticky; top: 0; z-index: 3;">
-      <slot name="stickyHeader" />
-    </div>
-    <component :is="contentEl" :class="contentClass" :style="contentStyle">
-      <div v-for="item in views" :key="item.key" :style="item.style">
-        <slot name="default" v-bind="{ item: item.item, index: item.index }" />
+    <!-- Everything below the header. It reaches the bottom of the view even if the list is short. -->
+    <div :class="bodyClass" style="flex: 1 0 auto;">
+      <div v-if="$slots.columns" ref="dom_columns">
+        <slot name="columns" />
       </div>
-    </component>
-    <slot name="footer" />
+      <div v-if="$slots.stickyHeader" ref="dom_stickyHeader" style="position: sticky; top: 0; z-index: 3;">
+        <slot name="stickyHeader" />
+      </div>
+      <component :is="contentEl" :class="contentClass" :style="contentStyle">
+        <div v-for="item in views" :key="item.key" :style="item.style">
+          <slot name="default" v-bind="{ item: item.item, index: item.index }" />
+        </div>
+      </component>
+      <slot name="footer" />
+    </div>
   </component>
 </template>
 
@@ -110,6 +116,10 @@ export default {
       type: String,
       default: 'virtualized-list',
     },
+    bodyClass: {
+      type: [String, Array, Object],
+      default: undefined,
+    },
     contentEl: {
       type: String,
       default: 'div',
@@ -136,6 +146,7 @@ export default {
     const views = ref([])
     const dom_scrollContainer = ref(null)
     const dom_header = ref(null)
+    const dom_columns = ref(null)
     const dom_stickyHeader = ref(null)
     const headerHeight = ref(0)
     const stickyHeaderHeight = ref(0)
@@ -294,7 +305,7 @@ export default {
 
     const updateHeaderHeight = () => {
       const nextStickyHeight = dom_stickyHeader.value?.offsetHeight ?? 0
-      const nextHeight = (dom_header.value?.offsetHeight ?? 0) + nextStickyHeight
+      const nextHeight = (dom_header.value?.offsetHeight ?? 0) + (dom_columns.value?.offsetHeight ?? 0) + nextStickyHeight
       if (nextHeight == headerHeight.value && nextStickyHeight == stickyHeaderHeight.value) return
       stickyHeaderHeight.value = nextStickyHeight
       headerHeight.value = nextHeight
@@ -333,10 +344,10 @@ export default {
       endIndex = -1
       updateHeaderHeight()
 
-      if ((dom_header.value != null || dom_stickyHeader.value != null) && window.ResizeObserver) {
+      const headers = [dom_header.value, dom_columns.value, dom_stickyHeader.value].filter(header => header != null)
+      if (headers.length && window.ResizeObserver) {
         headerResizeObserver = new window.ResizeObserver(updateHeaderHeight)
-        if (dom_header.value) headerResizeObserver.observe(dom_header.value)
-        if (dom_stickyHeader.value) headerResizeObserver.observe(dom_stickyHeader.value)
+        for (const header of headers) headerResizeObserver.observe(header)
       }
 
       if (props.list.length) {
@@ -355,6 +366,7 @@ export default {
       views,
       dom_scrollContainer,
       dom_header,
+      dom_columns,
       dom_stickyHeader,
       contentStyle,
       scrollTo,

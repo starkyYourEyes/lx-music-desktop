@@ -8,6 +8,8 @@ const { compile } = require('@vue/compiler-dom')
 const root = path.resolve(__dirname, '../..')
 const outputPath = process.argv[2]
 app.setPath('userData', path.join(outputPath, 'profile'))
+// On a high-density screen every scroller has a layer of its own, whatever the styles say.
+app.commandLine.appendSwitch('force-device-scale-factor', '1')
 
 const compileComponent = async file => {
   const filename = path.join(root, file)
@@ -45,6 +47,7 @@ const mountSidebar = (renderCode, styles) => {
     ...toRefs(state),
     isModDown: false,
     listId: 'external0',
+    playingListId: 'external0',
     rightClickItemId: null,
     fetchingListStatus: {},
     loveList: { id: 'love', name: 'Favorites' },
@@ -80,6 +83,8 @@ const mountSidebar = (renderCode, styles) => {
   const instance = createApp({ setup: () => context, render })
   Object.assign(instance.config.globalProperties, { $style: styles, $t: key => key })
   instance.component('base-input', { render: () => h('input') })
+  instance.component('svg-icon', { render: () => h('svg') })
+  instance.component('material-playing-bars', { render: () => h('span') })
   for (const name of ['base-menu', 'DuplicateMusicModal', 'ListSortModal', 'ListUpdateModal']) {
     instance.component(name, { render: () => null })
   }
@@ -143,9 +148,8 @@ app.whenReady().then(async() => {
     await win.webContents.capturePage()
   }
   await settle()
-  const { root: documentNode } = await debug.sendCommand('DOM.getDocument')
-  const { nodeId } = await debug.sendCommand('DOM.querySelector', { nodeId: documentNode.nodeId, selector: '#right' })
-  const { node: rightNode } = await debug.sendCommand('DOM.describeNode', { nodeId })
+  // The page shares its layer with the background of the window: no layer of that size may be repainted.
+  const pageWidth = await win.webContents.executeJavaScript('document.getElementById("container").clientWidth')
   const groups = ['mine', 'external', ...['netease', 'qq_music', 'kugou'].flatMap(p => [`platform-${p}`, `${p}:created`, `${p}:collected`])]
   const results = []
   for (const scrollbar of [true, false]) {
@@ -156,8 +160,8 @@ app.whenReady().then(async() => {
       await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center'})`)
       await settle()
       for (let i = 0; i < 2; i++) {
-        const mainLayer = layers.find(layer => layer.backendNodeId == rightNode.backendNodeId && layer.drawsContent)
-        if (!mainLayer) throw new Error('Main page compositor layer was not observed')
+        const pageLayers = layers.filter(layer => layer.drawsContent && layer.width >= pageWidth).map(layer => layer.layerId)
+        if (!pageLayers.length) throw new Error('Main page compositor layer was not observed')
         const before = await win.webContents.executeJavaScript('measure()')
         paints = []
         const [expandedBefore, expandedAfter] = await win.webContents.executeJavaScript(`(async() => {
@@ -173,7 +177,7 @@ app.whenReady().then(async() => {
           expandedAfter,
           before,
           after: await win.webContents.executeJavaScript('measure()'),
-          sharedLayerPaints: paints.filter(paint => paint.layerId == mainLayer.layerId),
+          sharedLayerPaints: paints.filter(paint => pageLayers.includes(paint.layerId)),
           paintCount: paints.length,
         })
       }

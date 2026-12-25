@@ -64,12 +64,16 @@ export default {
 </script>
 
 <style lang="less" module>
+@import '@renderer/assets/styles/layout.less';
+
+// The same look as the segmented tabs of the pages (base/Tab.vue)
 .group {
   display: inline-flex;
   flex-wrap: wrap;
-  border: 1px solid var(--color-primary-alpha-700);
-  border-radius: 6px;
-  overflow: hidden;
+  gap: 2px;
+  padding: 3px;
+  border-radius: @radius-control;
+  background-color: var(--color-fill);
 }
 
 .input {
@@ -79,33 +83,35 @@ export default {
 }
 
 .option {
-  padding: 5px 14px;
+  box-sizing: border-box;
+  min-height: 26px;
+  padding: 3px 12px;
+  border-radius: 6px;
   font-size: 13px;
-  color: var(--color-button-font);
+  line-height: 20px;
+  color: var(--color-font-label);
   cursor: pointer;
-  transition: background-color 0.2s;
-
-  + .input + .option {
-    border-left: 1px solid var(--color-primary-alpha-800);
-  }
 
   &:hover {
-    background: var(--color-button-background-hover);
+    color: var(--color-font);
   }
 }
 
 .input:checked + .option {
-  color: var(--color-button-font-selected);
-  background: var(--color-button-background-selected);
+  font-weight: 550;
+  color: var(--color-font);
+  background-color: var(--color-raised-background);
+  box-shadow: 0 0 0 1px var(--color-line-strong);
+  cursor: default;
 }
 
 .input:focus-visible + .option {
-  outline: 2px solid var(--color-primary);
-  outline-offset: -2px;
+  outline: 2px solid var(--color-accent);
+  outline-offset: 0;
 }
 
 .input:disabled + .option {
-  cursor: not-allowed;
+  cursor: default;
   opacity: 0.5;
 }
 </style>

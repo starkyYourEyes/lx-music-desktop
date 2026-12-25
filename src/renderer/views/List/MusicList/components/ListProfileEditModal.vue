@@ -1,49 +1,44 @@
 <template>
-  <material-modal :show="visible" max-width="920px" width="82vw" teleport="#view" @close="handleCancel">
-    <main :class="$style.main">
-      <h2 :class="$style.title">{{ $t('list_profile__edit_title') }}</h2>
-      <div :class="$style.content">
-        <div :class="$style.form">
-          <label :class="$style.field">
-            <span :class="$style.label">{{ $t('list_profile__name') }}</span>
-            <div :class="$style.inputWrap">
-              <base-input v-model="name" :class="$style.input" :placeholder="$t('list__new_list_input')" @update:model-value="handleNameInput" />
-              <span :class="$style.counter">{{ name.length }}/40</span>
-            </div>
-          </label>
-          <label :class="[$style.field, $style.descField]">
-            <span :class="$style.label">{{ $t('list_profile__description') }}</span>
-            <div :class="$style.textareaWrap">
-              <textarea
-                v-model="description"
-                class="scroll"
-                :class="$style.textarea"
-                :maxlength="1000"
-                :placeholder="$t('list_profile__description_placeholder')"
-              />
-              <span :class="$style.descCounter">{{ description.length }}/1000</span>
-            </div>
-          </label>
+  <material-modal
+    :show="visible" :title="$t('list_profile__edit_title')" teleport="#view"
+    width="44rem" max-width="90%" max-height="90%" @close="handleCancel"
+  >
+    <main class="modal-body scroll" :class="$style.main">
+      <button type="button" :class="$style.cover" @click="handleSelectCover">
+        <span :class="$style.picture"><common-cover-image :src="coverPreview" /></span>
+        <span :class="$style.coverText"><svg-icon name="ui-pencil" />{{ $t('list_profile__select_cover') }}</span>
+      </button>
+      <div :class="$style.fields">
+        <div :class="$style.label">
+          <label for="list_profile_name">{{ $t('list_profile__name') }}</label>
+          <span>{{ name.length }}/40</span>
         </div>
-        <button type="button" :class="$style.coverEditor" :aria-label="$t('list_profile__select_cover')" @click="handleSelectCover">
-          <img v-if="coverPreview" :class="$style.coverImg" :src="coverPreview" loading="lazy" decoding="async">
-          <span v-else :class="$style.coverEmpty">
-            <svg-icon name="plus" />
-          </span>
-          <span :class="$style.coverMask">{{ $t('list_profile__select_cover') }}</span>
-        </button>
+        <base-input
+          id="list_profile_name" v-model="name" :class="$style.input" :trim="false" maxlength="40"
+          :placeholder="$t('list_profile__name_placeholder')" @update:model-value="handleNameInput"
+        />
+        <div :class="$style.label">
+          <label for="list_profile_description">{{ $t('list_profile__description') }}</label>
+          <span>{{ description.length }}/1000</span>
+        </div>
+        <textarea
+          id="list_profile_description" v-model="description" class="scroll" :class="$style.textarea"
+          :maxlength="1000" :placeholder="$t('list_profile__description_placeholder')"
+        />
       </div>
-      <footer :class="$style.footer">
-        <base-btn :class="$style.btn" :disabled="!canSubmit" @click="handleSubmit">{{ $t('btn_save') }}</base-btn>
-        <base-btn :class="$style.btn" outline @click="handleCancel">{{ $t('btn_cancel') }}</base-btn>
-      </footer>
     </main>
+    <template #footer>
+      <p v-if="errorText" :class="$style.error" role="alert">{{ errorText }}</p>
+      <button type="button" class="pill-btn" @click="handleCancel">{{ $t('btn_cancel') }}</button>
+      <button type="button" class="pill-btn primary" :disabled="!canSubmit" @click="handleSubmit">{{ $t('btn_save') }}</button>
+    </template>
   </material-modal>
 </template>
 
 <script>
 import { computed, ref, watch } from '@common/utils/vueTools'
 import { showSelectDialog } from '@renderer/utils/ipc'
+import { getErrorMessage } from '@renderer/utils/errorMessage'
 import { buildCoverUrl } from '../utils'
 
 const imageFilters = [
@@ -68,22 +63,28 @@ export default {
       type: Object,
       default: () => ({}),
     },
+    /** What the list shows as long as no picture has been chosen for it. */
+    cover: {
+      type: String,
+      default: '',
+    },
   },
   emits: ['update:visible', 'submit'],
   setup(props, { emit }) {
     const name = ref('')
     const description = ref('')
     const coverUrl = ref('')
-    const coverPreview = ref('')
+    const coverPreview = computed(() => buildCoverUrl(coverUrl.value) || props.cover)
     const isSaving = ref(false)
+    const errorText = ref('')
     const canSubmit = computed(() => name.value.trim().length > 0 && !isSaving.value)
 
     const initForm = () => {
       name.value = (props.listInfo?.name ?? '').substring(0, 40)
       description.value = (props.profile?.description ?? '').substring(0, 1000)
       coverUrl.value = props.profile?.coverUrl ?? ''
-      coverPreview.value = buildCoverUrl(coverUrl.value)
       isSaving.value = false
+      errorText.value = ''
     }
 
     watch(() => props.visible, visible => {
@@ -98,7 +99,6 @@ export default {
       })
       if (result.canceled || !result.filePaths.length) return
       coverUrl.value = result.filePaths[0]
-      coverPreview.value = buildCoverUrl(coverUrl.value)
     }
 
     const handleCancel = () => {
@@ -115,6 +115,7 @@ export default {
       const nextName = name.value.trim()
       if (!nextName || isSaving.value) return
       isSaving.value = true
+      errorText.value = ''
       try {
         await new Promise((resolve, reject) => {
           emit('submit', {
@@ -128,6 +129,8 @@ export default {
           })
         })
         emit('update:visible', false)
+      } catch (error) {
+        errorText.value = window.i18n.t('list_profile__save_failed', { message: getErrorMessage(error) })
       } finally {
         isSaving.value = false
       }
@@ -138,6 +141,7 @@ export default {
       description,
       coverPreview,
       canSubmit,
+      errorText,
       handleCancel,
       handleNameInput,
       handleSelectCover,
@@ -151,149 +155,136 @@ export default {
 @import '@renderer/assets/styles/layout.less';
 
 .main {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 28px 32px 42px;
-}
-.title {
-  font-size: 26px;
-  font-weight: 700;
-  margin-bottom: 28px;
-  color: var(--color-font);
-}
-.content {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 222px;
-  gap: 38px;
-  align-items: start;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  gap: 24px;
 }
-.form {
-  min-width: 0;
-}
-.field {
-  display: grid;
-  grid-template-columns: 68px minmax(0, 1fr);
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 24px;
-}
-.descField {
-  align-items: start;
-}
-.label {
-  color: var(--color-font);
-  font-size: 15px;
-  line-height: 36px;
-}
-.inputWrap,
-.textareaWrap {
-  position: relative;
-}
-.input {
-  width: 100%;
-  box-sizing: border-box;
-  padding-right: 58px !important;
-}
-.counter,
-.descCounter {
-  position: absolute;
-  right: 12px;
+
+.cover {
+  align-self: start;
+  padding: 0;
+  border: none;
+  border-radius: @radius-cover;
   color: var(--color-font-label);
-  font-size: 12px;
-  pointer-events: none;
+  background-color: transparent;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-font);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 4px;
+  }
 }
-.counter {
-  top: 50%;
-  transform: translateY(-50%);
+
+.picture {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: @radius-cover;
+  background-color: var(--color-fill-strong);
+  box-shadow: var(--shadow-soft);
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  > :global(.svg-icon) {
+    width: 34%;
+    height: 34%;
+  }
 }
-.textarea {
-  width: 100%;
-  height: 260px;
+
+.coverText {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  font-size: 13px;
+
+  :global(.svg-icon) {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+.fields {
+  min-width: 0;
+  display: flex;
+  flex-flow: column nowrap;
+}
+
+.label {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font-size: 13px;
+
+  span {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-font-label);
+  }
+}
+
+.input {
+  flex: none;
   box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  margin-bottom: 14px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+
+// In the look of the text field above it
+.textarea {
+  flex: auto;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 130px;
+  padding: 8px 12px;
   resize: none;
   border: none;
   outline: none;
   border-radius: @form-radius;
-  padding: 22px 20px 36px;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.6;
   color: var(--color-button-font);
   background-color: var(--color-primary-background);
-  font-size: 15px;
-  line-height: 1.55;
-  transition: background-color .2s ease;
+  box-shadow: inset 0 0 0 1px var(--color-line);
 
-  &:hover,
+  &:hover {
+    box-shadow: inset 0 0 0 1px var(--color-line-strong);
+  }
   &:focus {
-    background-color: var(--color-primary-background-hover);
+    box-shadow: inset 0 0 0 1px var(--color-accent);
   }
-}
-.descCounter {
-  left: 20px;
-  right: auto;
-  bottom: 18px;
-}
-.coverEditor {
-  position: relative;
-  width: 222px;
-  aspect-ratio: 1 / 1;
-  border: none;
-  padding: 0;
-  border-radius: 16px;
-  overflow: hidden;
-  cursor: pointer;
-  color: var(--color-primary);
-  background-color: var(--color-primary-background);
-  box-shadow: inset 0 0 0 1px rgba(128, 128, 128, .12), 0 12px 34px rgba(0, 0, 0, .1);
-}
-.coverImg {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.coverEmpty {
-  width: 100%;
-  height: 100%;
-  display: grid;
-  place-items: center;
-  font-size: 36px;
-}
-.coverMask {
-  position: absolute;
-  inset: auto 0 0;
-  padding: 12px;
-  color: #fff;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, .52));
-  opacity: 0;
-  transform: translateY(10px);
-  transition: opacity .2s ease, transform .2s ease;
-}
-.coverEditor:hover .coverMask,
-.coverEditor:focus-visible .coverMask {
-  opacity: 1;
-  transform: translateY(0);
-}
-.footer {
-  display: flex;
-  align-items: center;
-  gap: 30px;
-  margin: 34px 0 0 82px;
-}
-.btn {
-  min-width: 122px;
 }
 
-@media (max-width: 760px) {
+.error {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+@media (max-height: 640px) {
   .main {
-    padding: 24px;
+    grid-template-columns: 9rem minmax(0, 1fr);
   }
-  .content {
-    grid-template-columns: 1fr;
-  }
-  .coverEditor {
-    width: min(220px, 100%);
-  }
-  .footer {
-    margin-left: 0;
+  .textarea {
+    min-height: 88px;
   }
 }
 </style>

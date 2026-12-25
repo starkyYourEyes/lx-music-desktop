@@ -206,6 +206,7 @@ const createSyncExportFacade = ({ client, server }) => loadTsModule(path.join(so
     getStatus: client.getStatus,
   },
   './server': server,
+  './listeningTime': {},
 })
 
 const createCoordinatorDependencies = (checkCredentials, runMigrationHooks = async() => {}) => {

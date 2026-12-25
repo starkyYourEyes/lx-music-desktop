@@ -60,7 +60,7 @@ const startupFailureText = ({ kind, dataPath, error }: StartupFailure, zh: boole
   }
   return zh
     ? {
-        title: '无法启动 LX Music',
+        title: '无法启动 Nyatune',
         lines: [
           '启动前的数据检查没有通过，本次启动已中止。',
           '',
@@ -71,7 +71,7 @@ const startupFailureText = ({ kind, dataPath, error }: StartupFailure, zh: boole
         ],
       }
     : {
-        title: 'LX Music could not start',
+        title: 'Nyatune could not start',
         lines: [
           'A data check before startup did not pass, so startup has stopped.',
           '',

@@ -1,36 +1,31 @@
 <template lang="pug">
-material-modal(:show="show" teleport="#view" width="460px" height="76%" @close="close")
-  main(:class="$style.main")
-    h2 {{ $t('setting__basic_source_fallback_add') }}
-    base-input(v-model="query" :class="$style.search" :placeholder="$t('setting__basic_source_fallback_search')")
-    div(v-if="!isSearching" :class="$style.tabs" role="group" :aria-label="$t('setting__basic_source_fallback_add')")
-      base-btn(
-        v-for="tab in tabs" :key="tab.id"
-        min :outline="tab.id != activeTab" :aria-pressed="tab.id == activeTab"
-        @click="activeTab = tab.id")
-        | {{ tab.name }}
-        span(:class="$style.tabCount") {{ tab.count }}
+material-modal(:show="show" :title="$t('setting__basic_source_fallback_add')" teleport="#view" width="33rem" height="max(80%, min(94%, 25rem))" max-height="94%" @close="close" @after-enter="focusSearch")
+  main.modal-body(:class="$style.main")
+    label(:class="$style.search")
+      svg-icon(name="ui-search")
+      base-input(
+        ref="dom_search" v-model="query" :trim="false" :placeholder="$t('setting__basic_source_fallback_search')"
+        :aria-label="$t('setting__basic_source_fallback_search')" ignore-tip)
+    base-tab(v-if="!isSearching" v-model="activeTab" :class="$style.tabs" :list="tabs" segmented)
     div.scroll(:class="$style.list")
-      p(v-if="!sections.length" :class="$style.empty") {{ $t('setting__basic_source_fallback_no_match') }}
+      common-empty-state(v-if="!sections.length" :class="$style.empty" compact icon="ui-search" :message="$t('setting__basic_source_fallback_no_match')")
       template(v-for="section in sections" :key="section.key")
         button(
           v-if="section.name" type="button" :class="$style.sectionHeader"
           :aria-expanded="!collapsedSections.has(section.key)" @click="toggleSection(section.key)")
-          svg(:class="[$style.sectionIcon, { [$style.collapsed]: collapsedSections.has(section.key) }]" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024")
-            use(xlink:href="#icon-down")
+          svg-icon(name="ui-chevron-down" :class="[$style.sectionIcon, { [$style.collapsed]: collapsedSections.has(section.key) }]")
           span(:class="$style.sectionName") {{ section.name }}
           span(:class="$style.sectionCount") {{ section.items.length }}
         template(v-if="!section.name || !collapsedSections.has(section.key)")
-          div(v-for="item in section.items" :key="item.id" :class="[$style.item, { [$style.nested]: section.name }]")
-            base-checkbox(
-              :id="`setting_fallback_pick_${item.id}`" :model-value="selectedIds" :value="item.id"
-              :aria-label="item.label" @update:model-value="selectedIds = $event")
-              span(:class="$style.itemLabel")
-                | {{ isSearching ? item.label : item.shortName ?? item.label }}
-                span(v-if="item.desc" :class="$style.desc") {{ item.desc }}
-    div(:class="$style.footer")
-      base-btn(:class="$style.footerBtn" @click="close") {{ $t('setting__basic_source_fallback_cancel') }}
-      base-btn(:class="$style.footerBtn" :disabled="!selectedIds.length" @click="confirm") {{ $t('setting__basic_source_fallback_confirm', { count: selectedIds.length }) }}
+          base-checkbox(
+            v-for="item in section.items" :id="`setting_fallback_pick_${item.id}`" :key="item.id" :class="$style.item"
+            :model-value="selectedIds" :value="item.id" :aria-label="item.label" @update:model-value="selectedIds = $event")
+            span(:class="$style.itemLabel")
+              | {{ isSearching ? item.label : item.shortName ?? item.label }}
+              span(v-if="item.desc" :class="$style.desc") {{ item.desc }}
+  template(#footer)
+    button.pill-btn(type="button" @click="close") {{ $t('setting__basic_source_fallback_cancel') }}
+    button.pill-btn.primary(type="button" :disabled="!selectedIds.length" @click="confirm") {{ $t('setting__basic_source_fallback_confirm', { count: selectedIds.length }) }}
 </template>
 
 <script setup lang="ts">
@@ -63,6 +58,7 @@ const emit = defineEmits<{
   add: [ids: string[]]
 }>()
 
+const dom_search = ref<{ focus: () => void } | null>(null)
 const query = ref('')
 const activeTab = ref('')
 const selectedIds = ref<string[]>([])
@@ -73,7 +69,7 @@ const isSearching = computed(() => query.value.trim() != '')
 // Only groups that still have something to add get a tab.
 const tabs = computed(() => props.groups.flatMap((group: PickerGroup) => {
   const count = props.sources.filter((source: PickerSource) => source.group == group.id).length
-  return count ? [{ id: group.id, name: group.name, count }] : []
+  return count ? [{ id: group.id, label: `${group.name} ${count}`, count }] : []
 }))
 
 const sections = computed(() => {
@@ -102,6 +98,7 @@ watch(() => props.show, (show: boolean) => {
   if (!tabs.value.some((tab: { id: string }) => tab.id == activeTab.value)) activeTab.value = tabs.value[0]?.id ?? ''
 }, { immediate: true })
 
+const focusSearch = () => { dom_search.value?.focus() }
 const close = () => {
   emit('update:show', false)
 }
@@ -118,51 +115,51 @@ defineExpose({ query, activeTab, selectedIds, collapsedSections, tabs, sections,
 </script>
 
 <style lang="less" module>
+@import '@renderer/assets/styles/layout.less';
+
 .main {
-  height: 100%;
-  box-sizing: border-box;
-  padding: 15px 16px;
   display: flex;
   flex-flow: column nowrap;
-  gap: 10px;
-  min-height: 0;
-
-  h2 {
-    font-size: 16px;
-    color: var(--color-font);
-    line-height: 1.3;
-    text-align: center;
-  }
+  gap: 12px;
 }
 
 .search {
-  width: 100%;
-  box-sizing: border-box;
+  flex: none;
+  position: relative;
+  display: block;
+
+  input {
+    box-sizing: border-box;
+    width: 100%;
+    height: 36px;
+    padding: 0 12px 0 38px;
+    font-size: 14px;
+  }
+  :global(.svg-icon) {
+    position: absolute;
+    left: 11px;
+    top: 9px;
+    width: 18px;
+    height: 18px;
+    color: var(--color-font-label);
+    pointer-events: none;
+  }
 }
 
-.tabs {
-  display: flex;
-  flex-flow: row wrap;
-  gap: 8px;
-}
-
-.tabCount {
-  margin-left: 4px;
-  color: var(--color-font-label);
-  font-size: 12px;
+.tabs.tabs {
+  align-self: flex-start;
+  flex-wrap: wrap;
 }
 
 .list {
   flex: auto;
   min-height: 0;
   overflow-y: auto;
-  padding-right: 4px;
+  margin: 0 -12px;
 }
 
 .empty {
-  padding: 12px 0;
-  color: var(--color-500);
-  text-align: center;
+  padding: 0 12px;
 }
 
 .sectionHeader {
@@ -170,75 +167,69 @@ defineExpose({ query, activeTab, selectedIds, collapsedSections, tabs, sections,
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 30px;
+  min-height: 34px;
   margin-top: 4px;
-  padding: 2px 6px 2px 0;
+  padding: 0 12px 0 10px;
   border: 0;
-  border-radius: 4px;
+  border-radius: @radius-control;
+  font-size: 13px;
+  text-align: left;
   color: var(--color-font);
   background: transparent;
-  font: inherit;
-  text-align: left;
   cursor: pointer;
-  transition: background-color .2s ease;
 
-  &:hover,
+  &:hover {
+    background-color: var(--color-fill);
+  }
   &:focus-visible {
-    background-color: var(--color-primary-background-hover);
-    outline: none;
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
   }
 }
-
 .sectionIcon {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   flex: none;
   color: var(--color-font-label);
-  fill: currentColor;
-  transition: transform .2s ease;
+  transition: transform @transition-fast;
 
   &.collapsed {
     transform: rotate(-90deg);
   }
 }
-
 .sectionName {
-  font-weight: bold;
+  font-weight: 600;
 }
-
 .sectionCount {
   color: var(--color-font-label);
   font-size: 12px;
 }
 
-.item {
-  padding: 5px 0;
+.item.item {
+  display: block;
+  border-radius: @radius-control;
+  font-size: 14.5px;
 
-  &.nested {
-    padding-left: 20px;
+  &:hover {
+    background-color: var(--color-fill);
+  }
+
+  > label {
+    min-height: 44px;
+    padding: 0 12px;
+    cursor: pointer;
   }
 }
-
 .itemLabel {
-  margin-left: 5px;
+  flex: auto;
+  min-width: 0;
+  margin-left: 12px;
   line-height: 1.5;
-  cursor: pointer;
+  overflow-wrap: anywhere;
 }
-
 .desc {
-  margin-left: 5px;
-  color: var(--color-500);
+  margin-left: 8px;
+  color: var(--color-font-label);
   font-size: 12px;
-}
-
-.footer {
-  flex: none;
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.footerBtn {
-  min-width: 80px;
 }
 </style>

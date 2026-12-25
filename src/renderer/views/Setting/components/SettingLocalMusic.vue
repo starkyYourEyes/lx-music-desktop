@@ -12,7 +12,7 @@ SettingWebDAV
 SettingGroup(:title="$t('local_music__webdav_source')" title-id="local_music_webdav")
   SettingRow(:label="$t('local_music__upload_dir')" :description="$t('local_music__webdav_tip')" label-for="setting_local_music_webdav_dir")
     template(#control)
-      base-input(id="setting_local_music_webdav_dir" :class="$style.field" :model-value="appSetting['localMusic.webdavDir']" placeholder="local-music" @blur="handleLocalMusicWebDAVDirCommit" @submit="handleLocalMusicWebDAVDirCommit")
+      base-input(id="setting_local_music_webdav_dir" class="setting-field" :model-value="appSetting['localMusic.webdavDir']" placeholder="local-music" @blur="handleLocalMusicWebDAVDirCommit" @submit="handleLocalMusicWebDAVDirCommit")
 </template>
 
 <script>
@@ -74,12 +74,6 @@ export default {
 </script>
 
 <style lang="less" module>
-.field {
-  width: 320px;
-  max-width: 100%;
-  box-sizing: border-box;
-}
-
 .dirItem {
   display: flex;
   align-items: center;

@@ -57,6 +57,8 @@ export type PlaybackRequestResult =
 export type CreatePlaybackRequest = (input: {
   musicInfo: LX.Music.MusicInfo | LX.Download.ListItem
   reason: LX.Playback.ResolveReason
+  /** Whether the song was skipped in the meantime. */
+  isCancelled?: () => boolean
 }) => Promise<PlaybackRequestResult>
 
 // The public contract is intentionally a type alias for Task 11's facade.
@@ -515,7 +517,7 @@ export const createPlaybackResolutionCoordinator: CreatePlaybackResolutionCoordi
   ): Promise<DirectPlaybackResource | CandidatePlaybackResource> => {
     let result: PlaybackRequestResult
     try {
-      result = await deps.createRequest(input)
+      result = await deps.createRequest({ ...input, isCancelled: () => isResolutionClosed(record) })
     } catch (error) {
       if (isResolutionClosed(record)) throw createCancellationError()
       throw error

@@ -1,43 +1,47 @@
 <template>
-  <div :class="$style.equalizer">
-    <EqCurve
-      :bands="bands"
-      :total-bands="totalBands"
-      :selected="selected"
-      :session="soundEffectState.deviceKey"
-      @select="handleSelect"
-      @change="handleChange"
-      @commit="commitParams"
-      @add="handleAdd"
-      @remove="handleRemove"
-    />
-    <BandInspector v-if="selectedBand" :band="selectedBand" :index="selected" @update="handleInspectorUpdate" @remove="handleRemove(selected)" />
-    <p v-else :class="$style.hint">{{ $t('player__sound_effect_eq_hint') }}</p>
-    <div :class="$style.info">
-      <span :class="$style.preamp">{{ preampLabel }}</span>
-      <span :class="$style.correction">
-        <button type="button" :class="$style.link" :aria-expanded="pickerVisible" data-action="open-correction" @click="togglePicker">
-          {{ $t('player__sound_effect_correction_status', { name: soundEffectState.correction?.name ?? $t('player__sound_effect_correction_none') }) }}
-        </button>
-        <button
-          v-if="soundEffectState.correction"
-          type="button"
-          role="switch"
-          :class="[$style.switch, { [$style.on]: soundEffectState.correctionEnabled }]"
-          :aria-checked="soundEffectState.correctionEnabled"
-          :aria-label="$t('player__sound_effect_correction')"
-          @click="setCorrectionEnabled(!soundEffectState.correctionEnabled)"
-        >
-          {{ $t(soundEffectState.correctionEnabled ? 'player__sound_effect_correction_on' : 'player__sound_effect_correction_off') }}
-        </button>
-      </span>
-      <span :class="$style.actions">
-        <base-btn min data-action="import-autoeq" @click="handleImport">{{ $t('player__sound_effect_eq_import_autoeq') }}</base-btn>
-        <base-btn min data-action="reset" @click="handleReset">{{ $t('player__sound_effect_eq_reset') }}</base-btn>
-      </span>
-    </div>
-    <p v-if="message" :class="$style.message" role="alert">{{ message }}</p>
+  <div :class="[$style.equalizer, { [$style.picking]: pickerVisible }]">
     <CorrectionPicker v-if="pickerVisible" @import="handleImport" @close="pickerVisible = false" />
+    <template v-else>
+      <EqCurve
+        :bands="bands"
+        :total-bands="totalBands"
+        :selected="selected"
+        :session="soundEffectState.deviceKey"
+        @select="handleSelect"
+        @change="handleChange"
+        @commit="commitParams"
+        @add="handleAdd"
+        @remove="handleRemove"
+      />
+      <BandInspector v-if="selectedBand" :band="selectedBand" :index="selected" @update="handleInspectorUpdate" @remove="handleRemove(selected)" />
+      <p v-else-if="!message" :class="$style.hint">{{ $t('player__sound_effect_eq_hint') }}</p>
+    </template>
+    <p v-if="message" :class="$style.message" role="alert"><svg-icon name="ui-warning" />{{ message }}</p>
+    <div :class="$style.info">
+      <button type="button" :class="['tool-btn', $style.correction]" :aria-expanded="pickerVisible" data-action="open-correction" @click="togglePicker">
+        <svg-icon name="ui-headphones" />
+        <span :class="$style.correctionName">{{ $t('player__sound_effect_correction_status', { name: soundEffectState.correction?.name ?? $t('player__sound_effect_correction_none') }) }}</span>
+        <svg-icon name="ui-chevron-down" />
+      </button>
+      <button
+        v-if="soundEffectState.correction"
+        type="button"
+        role="switch"
+        :class="[$style.switch, { [$style.on]: soundEffectState.correctionEnabled }]"
+        :aria-checked="soundEffectState.correctionEnabled"
+        :aria-label="$t('player__sound_effect_correction')"
+        @click="setCorrectionEnabled(!soundEffectState.correctionEnabled)"
+      />
+      <span :class="$style.preamp">{{ preampLabel }}</span>
+      <template v-if="!pickerVisible">
+        <button type="button" class="tool-btn" data-action="import-autoeq" @click="handleImport">
+          <svg-icon name="ui-import" />{{ $t('player__sound_effect_eq_import_autoeq') }}
+        </button>
+        <button type="button" class="tool-btn" data-action="reset" @click="handleReset">
+          <svg-icon name="ui-reset" />{{ $t('player__sound_effect_eq_reset') }}
+        </button>
+      </template>
+    </div>
   </div>
 </template>
 
@@ -189,85 +193,112 @@ const handleImport = async() => {
 </script>
 
 <style lang="less" module>
+@import './controls.less';
+
 .equalizer {
+  flex: 1 0 auto;
   display: flex;
   flex-flow: column nowrap;
   gap: 8px;
-  min-height: 0;
-  flex: none;
+
+  // The list of headphones scrolls itself, above the button that opened it.
+  &.picking {
+    flex: 1 1 0;
+    min-height: 0;
+
+    > .info {
+      padding-top: 12px;
+      border-top: 1px solid var(--color-line);
+    }
+  }
 }
 
 .hint {
+  display: flex;
+  align-items: center;
+  min-height: 34px; // as high as the values of a node, which take its place
   margin: 0;
-  padding: 6px 0;
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 1.4;
   color: var(--color-font-label);
+}
+
+.message {
+  .mixin-error();
+  align-items: center;
+  min-height: 34px;
+
+  > :global(.svg-icon) {
+    margin-top: 0;
+  }
 }
 
 .info {
   display: flex;
-  flex-flow: row wrap;
+  flex-flow: row nowrap;
   align-items: center;
-  gap: 6px 12px;
-  font-size: 12px;
-  color: var(--color-font-label);
+  gap: 10px;
+  margin-top: auto;
+}
+
+.info .correction {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 320px;
+}
+
+.correctionName {
+  min-width: 0;
+  .mixin-ellipsis-1();
+}
+
+// The same look as the switches of the settings (Setting/components/common/SettingSwitch.vue)
+.switch {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 40px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 11px;
+  color: var(--color-content-background);
+  background-color: color-mix(in srgb, var(--color-1000) 42%, transparent);
+  cursor: pointer;
+  transition: background-color .2s ease;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background-color: currentColor;
+    transition: transform .2s ease;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  &.on {
+    color: var(--color-on-accent);
+    background-color: var(--color-accent);
+  }
+
+  &.on::after {
+    transform: translateX(1.125rem);
+  }
 }
 
 .preamp {
   flex: none;
+  margin-right: auto;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
-}
-
-.correction {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.link {
-  min-width: 0;
-  max-width: 260px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  border: none;
-  background: transparent;
-  padding: 0;
-  font-size: 12px;
   color: var(--color-font-label);
-  cursor: pointer;
-  &:hover {
-    color: var(--color-primary-font-hover);
-  }
-}
-
-.switch {
-  flex: none;
-  border: 1px solid var(--color-primary-light-100-alpha-700);
-  border-radius: 10px;
-  background: transparent;
-  color: var(--color-font-label);
-  font-size: 11px;
-  line-height: 1.4;
-  padding: 0 8px;
-  cursor: pointer;
-  &.on {
-    background-color: var(--color-primary);
-    border-color: var(--color-primary);
-    color: var(--color-primary-light-1000);
-  }
-}
-
-.actions {
-  display: flex;
-  gap: 6px;
-  margin-left: auto;
-}
-
-.message {
-  margin: 0;
-  font-size: 12px;
-  color: var(--color-button-font-danger, #d33);
 }
 </style>

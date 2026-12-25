@@ -18,6 +18,7 @@ declare global {
             dislike: boolean
             party: boolean
             listProfile: boolean
+            listeningTime: boolean
           }
 
           onClose: (handler: (err: Error) => (void | Promise<void>)) => () => void
@@ -26,6 +27,7 @@ declare global {
           remoteQueueDislike: LX.Sync.ServerSyncDislikeActions
           remoteQueueParty: LX.Sync.ServerSyncPartyActions
           remoteQueueListProfile: LX.Sync.ServerSyncListProfileActions
+          remoteQueueListeningTime: LX.Sync.ServerSyncListeningTimeActions
         }
 
         interface UrlInfo {

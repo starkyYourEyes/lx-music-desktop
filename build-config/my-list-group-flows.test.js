@@ -144,6 +144,7 @@ const normalizeClass = value => {
 const renderVueRuntime = {
   Fragment: Symbol('Fragment'),
   Transition: Symbol('Transition'),
+  createBlock: (type, props, children) => ({ type, props, children }),
   createCommentVNode: () => null,
   createElementBlock: (type, props, children) => ({ type, props, children }),
   createElementVNode: (type, props, children) => ({ type, props, children }),
@@ -174,7 +175,9 @@ const loadMyListRender = () => {
       fetchingListStatus: {},
     },
     '@renderer/store/list/action': { getListMusics: async() => [], getListCovers: async() => ({}), removeUserList: async() => {} },
+    '@renderer/store/list/group': { userListMenuRequest: { value: null } },
     '@renderer/store/setting': { appSetting: {} },
+    '@renderer/store/player/state': { playInfo: { playerListId: null } },
     '@renderer/store/platformPlaylists/action': { getPlatformPlaylistGroups: () => ({ value: [] }), retryPlatformUserPlaylistGroup: async() => {} },
     '@common/utils/vueTools': {
       computed: () => ({ value: {} }),
@@ -186,6 +189,7 @@ const loadMyListRender = () => {
     '@common/constants': { LIST_IDS: { LOVE: 'love' } },
     '@renderer/plugins/Dialog': { dialog: { confirm: async() => false } },
     '@renderer/utils/data': { getListUpdateInfo: async() => ({}), saveListPrevSelectId: () => {} },
+    '@renderer/utils/coverThumbnail': loadTsModule(path.join(root, 'src/renderer/utils/coverThumbnail.ts')),
     '@renderer/plugins/i18n': { useI18n: () => key => key },
     './useShare': () => ({}),
     './useMenu': () => ({}),
@@ -274,6 +278,7 @@ const loadSettingBackup = ({ backupData, groups = {}, importedData, metadata = {
   }
   const component = loadVueSfc(settingBackupPath, {
     './common/SettingGroup.vue': { __esModule: true, default: {} },
+    './common/SettingRow.vue': { __esModule: true, default: {} },
     '@renderer/utils/data': { getListUpdateInfo: async() => metadata, setUserListProfile: setProfile },
     '@common/utils/listProfile': require('../src/common/utils/listProfile'),
     vue: vueRuntime,
@@ -297,6 +302,8 @@ const loadSettingBackup = ({ backupData, groups = {}, importedData, metadata = {
     '@renderer/store/list/state': { defaultList, loveList, userLists },
     '@renderer/store/setting': { appSetting: {}, updateSetting: () => {} },
     '@common/utils/migrateSetting': value => value,
+    '@common/performance/featurePolicy': loadTsModule(path.join(root, 'src/common/performance/featurePolicy.ts')),
+    '@renderer/core/soundEffect/backup': { exportSoundEffects: async() => ({}), importSoundEffects: async() => {} },
     '@common/backupFormats': {
       BACKUP_IMPORT_EXTENSIONS: ['lxmc'],
       BACKUP_NAMES: { allData: 'all.lxmc', playlist: 'playlist.lxmc', setting: 'setting.lxmc' },

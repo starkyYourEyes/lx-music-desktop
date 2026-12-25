@@ -20,3 +20,16 @@ export const isPlaybackSourceError = (value: unknown): value is LX.Playback.Sour
     ['candidate', 'source', 'session'].includes(candidate.scope ?? '') &&
     typeof candidate.kind == 'string'
 }
+
+/**
+ * The text that tells why a song does not play. The messages of the errors are meant for the log;
+ * the one of a whole resolution carries what happened at every source as its cause.
+ */
+export const getPlaybackFailureKey = (error: LX.Playback.SourceError) => {
+  if (!Array.isArray(error.cause)) return 'player__failed'
+  const kinds = (error.cause as LX.Playback.SourceError[]).map(failure => failure.kind)
+  if (!kinds.length) return 'player__failed_no_source'
+  if (kinds.every(kind => kind == 'timeout')) return 'player__failed_timeout'
+  if (kinds.every(kind => kind == 'rateLimit' || kind == 'serverBusy')) return 'player__failed_busy'
+  return 'player__failed_sources'
+}

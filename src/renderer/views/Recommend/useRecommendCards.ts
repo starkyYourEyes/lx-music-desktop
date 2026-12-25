@@ -36,10 +36,10 @@ export const useRecommendCards = (recommendPlaylists: { value: LX.Netease.Playli
       source: 'wy',
       play_count: '',
       author: song.singer,
-      name: `从《${song.name}》开始漫游`,
+      name: '私人 FM',
       time: '',
       img: song.meta.picUrl ?? '',
-      desc: song.singer || '私人 FM',
+      desc: `从《${song.name}》开始漫游`,
       total: '',
       isPrivateFm: true,
     }
@@ -62,15 +62,5 @@ export const useRecommendCards = (recommendPlaylists: { value: LX.Netease.Playli
     return result
   })
 
-  const getSpecialCardKicker = (playlist: RecommendCard) => {
-    if (playlist.isDailyRecommend) return 'Daily Mix'
-    if (playlist.isPrivateFm) return 'Private FM'
-    if (playlist.isPrivateRadar) return 'Radar'
-    return 'Playlist'
-  }
-
-  return {
-    specialCards,
-    getSpecialCardKicker,
-  }
+  return { specialCards }
 }

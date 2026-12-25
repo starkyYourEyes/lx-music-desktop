@@ -121,17 +121,18 @@ onBeforeUnmount(() => {
   // left: 8px;
   // margin-top: 12px;
   max-width: 98%;
-  border-radius: 4px;
-  background-color: var(--color-content-background);
+  border-radius: 10px;
+  background-color: var(--color-raised-background);
   opacity: 0;
   transform: scale(.8);
   transform-origin: 50% 0 0;
+  visibility: hidden; // keeps its controls out of the tab order
   transition: .16s ease;
-  transition-property: transform, opacity;
+  transition-property: transform, opacity, visibility;
   max-height: 250px;
   z-index: 10;
   pointer-events: none;
-  filter: drop-shadow(0px 0px 3px rgba(0, 0, 0, .12));
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, .22));
   display: flex;
 
   &:before {
@@ -143,23 +144,23 @@ onBeforeUnmount(() => {
     height: 0;
     border-left: 8px solid transparent;
     border-right: 8px solid transparent;
-    border-bottom: 8px solid var(--color-content-background);
+    border-bottom: 8px solid var(--color-raised-background);
   }
 
   &.active {
+    visibility: inherit;
     opacity: 1;
     transform: scale(1);
     pointer-events: initial;
   }
 
   &.top {
-    filter: drop-shadow(0px 1px 3px rgba(0, 0, 0, .12));
     transform-origin: 50% 100% 0;
 
     &:before {
       top: 100%;
       border-bottom: none;
-      border-top: 8px solid var(--color-content-background);
+      border-top: 8px solid var(--color-raised-background);
     }
   }
 }

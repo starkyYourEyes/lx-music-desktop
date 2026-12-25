@@ -5,11 +5,7 @@
       :class="$style.input" :disabled="disabled" :value="value" :name="name" @input="handleInput($event.target.checked)"
     >
     <label :for="id" :class="$style.content">
-      <div :class="$style.container" :role="need ? 'radio' : 'checkbox'" :tabindex="disabled ? -1 : 0" :aria-label="ariaLabel || label" :aria-checked="checked" :aria-disabled="disabled" @keydown.enter.space.stop.prevent="handleToggle">
-        <svg version="1.1" :class="$style.icon" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" height="100%" width="100%" viewBox="0 32 448 448" space="preserve">
-          <use xlink:href="#icon-check-true" />
-        </svg>
-      </div>
+      <div :class="[$style.box, { [$style.round]: need }]" :role="need ? 'radio' : 'checkbox'" :tabindex="disabled ? -1 : 0" :aria-label="ariaLabel || label" :aria-checked="checked" :aria-disabled="disabled" @keydown.enter.space.stop.prevent="handleToggle" />
       <slot v-if="label == null" />
       <span v-else :class="$style.label">
         {{ label }}
@@ -123,29 +119,24 @@ export default {
 
 .checkbox {
   display: inline-block;
-  // font-size: 56px;
 }
 .input {
   display: none;
-  &[disabled] {
-    + .content {
-      opacity: .5;
-      .container, .label {
-        cursor: default;
-      }
+
+  &:checked + .content .box {
+    border-color: var(--color-accent);
+    background-color: var(--color-accent);
+
+    &::after {
+      transform: rotate(45deg) scale(1);
     }
   }
-  &:checked {
-    + .content {
-      .container {
-        &:after {
-          border-color: var(--color-primary-font);
-        }
-      }
-      .icon {
-        transform: scale(1);
-        // opacity: 1;
-      }
+
+  &[disabled] + .content {
+    opacity: .5;
+
+    .box, .label {
+      cursor: default;
     }
   }
 }
@@ -153,38 +144,57 @@ export default {
   display: flex;
   align-items: center;
 }
-.container {
+
+// The mark is drawn, not an icon: a dialog of its own (plugins/Dialog) knows no global components.
+.box {
   flex: none;
   position: relative;
-  width: 1em;
-  height: 1em;
+  box-sizing: border-box;
+  width: 1.15em;
+  height: 1.15em;
+  border: 1px solid color-mix(in srgb, var(--color-1000) 42%, transparent);
+  border-radius: 4px;
   cursor: pointer;
-  display: flex;
-  color: var(--color-primary);
-  // border: 1px solid #ccc;
-  &:after {
+  transition: background-color @transition-fast;
+
+  &::after {
+    content: '';
     position: absolute;
-    content: ' ';
-    top: 0;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    border: 1px solid var(--color-font-label);
-    transition: border-color 0.2s ease;
-    border-radius: 2px;
+    left: 50%;
+    top: 50%;
+    box-sizing: border-box;
+    width: .4em;
+    height: .68em;
+    margin: -.4em 0 0 -.2em;
+    border: solid var(--color-on-accent);
+    border-width: 0 .13em .13em 0;
+    transform: rotate(45deg) scale(0);
+    transition: transform @transition-fast;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
   }
 }
-.icon {
-  transition: 0.3s ease;
-  transition-property: transform;
-  transform: scale(0);
-  border-radius: 2px;
-  // opacity: 0;
+
+// One out of several
+.round {
+  border-radius: 50%;
+
+  &::after {
+    width: .45em;
+    height: .45em;
+    margin: -.225em 0 0 -.225em;
+    border: none;
+    border-radius: 50%;
+    background-color: var(--color-on-accent);
+  }
 }
 
 .label {
   flex: auto;
-  margin-left: 5px;
+  margin-left: 7px;
   line-height: 1.5;
   cursor: pointer;
 }

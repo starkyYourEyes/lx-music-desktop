@@ -1,6 +1,6 @@
 import { setting } from '@lyric/store/state'
 import { onBeforeUnmount, onMounted } from '@common/utils/vueTools'
-import { setWindowBounds } from '@lyric/utils/ipc'
+import { updateWindowBounds } from '@lyric/utils/ipc'
 
 type Origin = 'left'
 | 'top'
@@ -26,7 +26,7 @@ export default () => {
     if (!resize.origin || setting['desktopLyric.isLock']) return
     // if (!event.target.classList.contains('resize-' + resize.origin)) return
     // console.log(event.target)
-    let bounds: LX.DesktopLyric.NewBounds = {
+    let bounds: LX.DesktopLyric.BoundsChange = {
       w: 0,
       h: 0,
       x: 0,
@@ -82,9 +82,7 @@ export default () => {
         break
     }
     // console.log(bounds)
-    bounds.w = window.innerWidth + bounds.w
-    bounds.h = window.innerHeight + bounds.h
-    setWindowBounds(bounds)
+    updateWindowBounds(bounds)
   }
 
   const handleDown = (origin: Origin, clientX: number, clientY: number) => {

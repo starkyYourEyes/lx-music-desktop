@@ -168,16 +168,15 @@ export const audioCacheGet = async(
   return runCacheRead(db => audioCacheGetSync(db, input))
 }
 
-const assertValidTrack = (input: { provider: LX.OnlineSource, sourceTrackId: string, maxQuality?: LX.Quality }): void => {
-  if (!ONLINE_SOURCES.has(input.provider) || (input.maxQuality != null && !isMusicUrlQuality(input.maxQuality)) ||
-    typeof input.sourceTrackId != 'string' || !input.sourceTrackId.trim()) {
+const assertValidTrack = (input: { provider: LX.OnlineSource, sourceTrackId: string }): void => {
+  if (!ONLINE_SOURCES.has(input.provider) || typeof input.sourceTrackId != 'string' || !input.sourceTrackId.trim()) {
     throw invalidAudioCacheInput()
   }
 }
 
 export const audioCacheFindBestCompleteSync = (
   db: Database.Database,
-  input: { provider: LX.OnlineSource, sourceTrackId: string, maxQuality?: LX.Quality, nowMs?: number },
+  input: { provider: LX.OnlineSource, sourceTrackId: string, nowMs?: number },
 ): AudioCacheEntryV1 | null => {
   assertValidTrack(input)
   const rows = db.prepare(`
@@ -185,10 +184,7 @@ export const audioCacheFindBestCompleteSync = (
     FROM audio_cache_entries
     WHERE provider = ? AND source_track_id = ? AND state = 'complete'
   `).all(input.provider, input.sourceTrackId) as AudioCacheRow[]
-  const minRank = input.maxQuality == null ? 0 : QUALITY_ORDER.indexOf(input.maxQuality)
-  const entries = rows.map(row => readRowOrDrop(db, row)).filter((entry): entry is AudioCacheEntryV1 =>
-    entry != null && QUALITY_ORDER.indexOf(entry.quality) >= minRank,
-  )
+  const entries = rows.map(row => readRowOrDrop(db, row)).filter((entry): entry is AudioCacheEntryV1 => entry != null)
   if (entries.length == 0) return null
   entries.sort((left, right) => {
     const leftRank = QUALITY_ORDER.indexOf(left.quality)
@@ -211,7 +207,7 @@ export const audioCacheFindBestCompleteSync = (
 }
 
 export const audioCacheFindBestComplete = async(
-  input: { provider: LX.OnlineSource, sourceTrackId: string, maxQuality?: LX.Quality, nowMs?: number },
+  input: { provider: LX.OnlineSource, sourceTrackId: string, nowMs?: number },
 ): Promise<CacheReadResult<AudioCacheEntryV1>> => {
   // Reject bad input before the gate: a throw inside it would close the whole cache database.
   assertValidTrack(input)

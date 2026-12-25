@@ -132,7 +132,7 @@ export default () => {
       return { filePath: found.filePath, quality: found.entry.quality, qualityConfirmed: found.entry.qualityConfirmed === true, ext: found.entry.ext }
     },
   )
-  mainHandle<{ provider: LX.OnlineSource, sourceTrackId: string, maxQuality?: LX.Quality }, { filePath: string, quality: LX.Quality, qualityConfirmed?: boolean, ext: string } | null>(
+  mainHandle<{ provider: LX.OnlineSource, sourceTrackId: string }, { filePath: string, quality: LX.Quality, qualityConfirmed?: boolean, ext: string } | null>(
     WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_find_best_complete,
     async({ params }) => {
       const server = global.lx.audioStreamCache

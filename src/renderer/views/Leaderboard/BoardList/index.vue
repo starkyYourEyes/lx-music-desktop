@@ -1,16 +1,12 @@
 <template>
-  <ul ref="dom_lists_list" class="scroll" :class="$style.listsContent">
-    <li
-      v-for="(item, index) in list"
-      :key="item.id" :class="[$style.listsItem, { [$style.active]: item.id == boardId }, { [$style.clicked]: rightClickItemIndex == index }]"
-      :aria-label="item.name" @click="handleToggleList(item.id)" @contextmenu="handleRigthClick($event, index)"
-    >
-      <span :class="$style.listsLabel">
-        <transition name="list-active">
-          <svg-icon v-if="item.id == boardId" name="angle-right-solid" :class="$style.activeIcon" />
-        </transition>
-        {{ item.name }}
-      </span>
+  <common-list-status v-if="status" :label="status" @retry="loadBoards" />
+  <ul v-else class="scroll" :class="$style.list">
+    <li v-for="(item, index) in list" :key="item.id">
+      <button
+        type="button" :class="[$style.board, { [$style.menuOpen]: rightClickItemIndex == index }]"
+        :aria-label="item.name" :aria-current="item.id == boardId ? 'page' : undefined"
+        @click="handleToggleList(item.id)" @contextmenu="handleRigthClick($event, index)"
+      ><span>{{ item.name }}</span></button>
     </li>
   </ul>
   <base-menu
@@ -28,6 +24,7 @@ import { getBoardsList, setBoard } from '@renderer/store/leaderboard/action'
 import { boards } from '@renderer/store/leaderboard/state'
 import useMenu from './useMenu'
 import { useRouter, useRoute } from '@common/utils/vueRouter'
+import { useI18n } from '@renderer/plugins/i18n'
 
 const props = defineProps({
   source: {
@@ -45,7 +42,10 @@ const emit = defineEmits(['show-menu'])
 const router = useRouter()
 const route = useRoute()
 
+const t = useI18n()
+
 const list = shallowReactive([])
+const status = ref('')
 const rightClickItemIndex = ref(-1)
 
 const handleToggleList = (id) => {
@@ -78,15 +78,28 @@ const handleMenuClick = (action) => {
 }
 
 
-watch(() => props.source, async(source) => {
-  // const source = (await getLeaderboardSetting()).source as LX.OnlineSource
+const loadBoards = async() => {
+  const source = props.source
+  if (!source) return
   let boardList = boards[source]
-  if (boardList == null) setBoard(boardList = await getBoardsList(source), source)
+  if (boardList == null) {
+    list.splice(0, list.length)
+    status.value = t('list__loading')
+    try {
+      boardList = await getBoardsList(source)
+      setBoard(boardList, source)
+    } catch (error) {
+      console.log(error)
+      if (source == props.source) status.value = t('list__load_failed')
+      return
+    }
+    if (source != props.source) return
+  }
+  status.value = ''
   list.splice(0, list.length, ...boardList.list)
   if (!props.boardId && boardList.list.length) handleToggleList(boardList.list[0].id)
-}, {
-  immediate: true,
-})
+}
+watch(() => props.source, loadBoards, { immediate: true })
 
 defineExpose({ hideMenu: handleMenuClick })
 
@@ -95,58 +108,45 @@ defineExpose({ hideMenu: handleMenuClick })
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
-.listsContent {
+.list {
   flex: auto;
-  min-width: 0;
-  overflow-y: scroll;
-  // overflow-y: scroll !important;
-  // border-right: 1px solid rgba(0, 0, 0, 0.12);
+  min-height: 0;
+  padding: 0 10px 10px 0;
+  overflow: hidden auto;
 }
-.listsItem {
-  position: relative;
-  transition: .3s ease;
-  transition-property: color, background-color;
-  background-color: transparent;
-  &:hover:not(.active) {
-    background-color: var(--color-primary-background-hover);
-    cursor: pointer;
-  }
-  &.active {
-    // background-color:
-    color: var(--color-primary);
-  }
-  &.selected {
-    background-color: var(--color-primary-font-active);
-  }
-  &.clicked {
-    background-color: var(--color-primary-background-hover);
-  }
-  &.editing {
-    padding: 0 10px;
-    background-color: var(--color-primary-background-hover);
-    .listsLabel {
-      display: none;
-    }
-    .listsInput {
-      display: block;
-    }
-  }
-}
-.activeIcon {
-  height: .9em;
-  width: .9em;
-  margin-left: -0.45em;
-  vertical-align: -0.05em;
-}
-.listsLabel {
+
+// The look of the entries in the sidebar
+.board {
   display: block;
-  height: 100%;
-  padding: 0 10px;
-  font-size: 13px;
-  line-height: 36px;
-  .mixin-ellipsis-1();
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border: none;
+  border-radius: @radius-control;
+  font-size: 14px;
+  text-align: left;
+  color: var(--color-font);
+  background-color: transparent;
+  cursor: pointer;
+
+  > span {
+    display: block;
+    .mixin-ellipsis-1();
+  }
+
+  &:hover,
+  &.menuOpen {
+    background-color: var(--color-fill);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+  }
+
+  &[aria-current="page"] {
+    font-weight: 600;
+    background-color: var(--color-fill-strong);
+  }
 }
-
-
 </style>
-

@@ -1,131 +1,67 @@
 <template>
   <div :class="$style.songList">
-    <!-- <transition enter-active-class="animated-fast fadeIn" leave-active-class="animated-fast fadeOut"> -->
-    <div :class="$style.list">
-      <online-list-header
-        v-if="!$slots.header"
-        :action-buttons-visible="actionButtonsVisible"
-        :artwork-size="artworkSize"
-      />
-      <div :class="$style.content">
-        <div v-show="!noItem || $slots.header" ref="dom_listContent" :class="$style.content">
-          <base-virtualized-list v-if="actionButtonsVisible" ref="listRef" :list="virtualList" key-name="id" :item-height="listItemHeight" container-class="scroll" content-class="list" @contextmenu.capture="handleListRightClick">
-            <template v-if="$slots.header" #header>
-              <slot name="header" />
-              <online-list-header
-                :action-buttons-visible="actionButtonsVisible"
-                :artwork-size="artworkSize"
-              />
-            </template>
-            <template #default="{ item, index }">
-              <div
-                class="list-item" :class="[{ selected: rightClickSelectedIndex == index }, { active: selectedList.includes(item) }, { [$style.locatingCurrent]: locatingCurrentIndex == index }]"
-                @click="handleListItemClick($event, index)" @contextmenu="handleListItemRightClick($event, index)"
-              >
-                <div class="list-item-cell no-select num" style="flex: 0 0 5%;" @click.stop>
-                  <transition name="play-active">
-                    <div v-if="isCurrentPlayingRow(item)" :class="$style.playIcon">
-                      <svg-icon name="headphones" :class="$style.headphoneIcon" />
-                    </div>
-                    <div v-else class="num">{{ index + 1 }}</div>
-                  </transition>
-                </div>
-                <div class="list-item-cell auto name">
-                  <material-music-title-cell :music-info="item" :title="item.name" :artist="item.singer" :artwork-size="artworkSize">
-                    <span v-if="sourceTag" class="no-select badge badge-theme-tertiary">{{ item.source }}</span>
-                    <span
-                      v-if="getMusicQualityBadge(item)"
-                      class="no-select badge"
-                      :class="`badge-theme-${getMusicQualityBadge(item).variant}`"
-                    >{{ $t(getMusicQualityBadge(item).key) }}</span>
-                  </material-music-title-cell>
-                  <slot v-if="$slots.trackAction" name="trackAction" :item="item" />
-                </div>
-                <div class="list-item-cell" style="flex: 0 0 22%;"><span class="select" :aria-label="item.meta.albumName">{{ item.meta.albumName }}</span></div>
-                <div class="list-item-cell" style="flex: 0 0 9%;"><span class="no-select">{{ item.interval || '--/--' }}</span></div>
-                <div class="list-item-cell" style="flex: 0 0 16%; padding-left: 0; padding-right: 0;">
-                  <material-list-buttons :class="$style.actionButtons" :index="index" :remove-btn="false" :download-btn="canOpenPrimaryDownload(item.source)" :play-btn="checkApiSource ? canStartPlayback(item.source) : true" @btn-click="handleListBtnClick" />
-                </div>
-              </div>
-            </template>
-            <template #footer>
-              <div v-if="$slots.header && noItem" :class="$style.scrollNoitem">
-                <p v-text="noItem" />
-              </div>
-              <div v-else :class="$style.pagination">
-                <material-pagination :count="total" :limit="limit" :page="page" @btn-click="$emit('togglePage', $event)" />
-              </div>
-            </template>
-          </base-virtualized-list>
-          <base-virtualized-list v-else ref="listRef" :list="virtualList" key-name="id" :item-height="listItemHeight" container-class="scroll" content-class="list" @contextmenu.capture="handleListRightClick">
-            <template v-if="$slots.header" #header>
-              <slot name="header" />
-              <online-list-header
-                :action-buttons-visible="actionButtonsVisible"
-                :artwork-size="artworkSize"
-              />
-            </template>
-            <template #default="{ item, index }">
-              <div
-                class="list-item" :class="[{ selected: rightClickSelectedIndex == index }, { active: selectedList.includes(item) }, { [$style.locatingCurrent]: locatingCurrentIndex == index }]"
-                @click="handleListItemClick($event, index)" @contextmenu="handleListItemRightClick($event, index)"
-              >
-                <div class="list-item-cell no-select num" style="flex: 0 0 5%;" @click.stop>
-                  <transition name="play-active">
-                    <div v-if="isCurrentPlayingRow(item)" :class="$style.playIcon">
-                      <svg-icon name="headphones" :class="$style.headphoneIcon" />
-                    </div>
-                    <div v-else class="num">{{ index + 1 }}</div>
-                  </transition>
-                </div>
-                <div class="list-item-cell auto name">
-                  <material-music-title-cell :music-info="item" :title="item.name" :artist="item.singer" :artwork-size="artworkSize">
-                    <span v-if="sourceTag" class="no-select badge badge-theme-tertiary">{{ item.source }}</span>
-                    <span
-                      v-if="getMusicQualityBadge(item)"
-                      class="no-select badge"
-                      :class="`badge-theme-${getMusicQualityBadge(item).variant}`"
-                    >{{ $t(getMusicQualityBadge(item).key) }}</span>
-                  </material-music-title-cell>
-                  <slot v-if="$slots.trackAction" name="trackAction" :item="item" />
-                </div>
-                <div class="list-item-cell" style="flex: 0 0 27%;"><span class="select" :aria-label="item.meta.albumName">{{ item.meta.albumName }}</span></div>
-                <div class="list-item-cell" style="flex: 0 0 10%;"><span class="no-select">{{ item.interval || '--/--' }}</span></div>
-              </div>
-            </template>
-            <template #footer>
-              <div v-if="$slots.header && noItem" :class="$style.scrollNoitem">
-                <p v-text="noItem" />
-              </div>
-              <div v-else :class="$style.pagination">
-                <material-pagination :count="total" :limit="limit" :page="page" @btn-click="$emit('togglePage', $event)" />
-              </div>
-            </template>
-          </base-virtualized-list>
-        </div>
-        <transition enter-active-class="animated fadeIn" leave-active-class="animated fadeOut">
-          <div v-show="noItem && !$slots.header" :class="$style.noitem">
-            <p v-text="noItem" />
-          </div>
-        </transition>
+    <!-- With a header of its own the whole page scrolls, otherwise the column heading stays in place. -->
+    <div class="song-list" :class="[$style.list, { 'with-actions': actionButtonsVisible, 'song-sheet': !$slots.header }]" :style="{ '--song-actions': rowActions.length }">
+      <material-song-list-head v-if="!$slots.header" />
+      <div v-show="!noItem || $slots.header" ref="dom_listContent" :class="$style.content">
+        <base-virtualized-list
+          ref="listRef" :list="virtualList" key-name="id" :item-height="listItemHeight"
+          container-class="scroll" :body-class="$slots.header ? 'song-sheet' : undefined" content-class="list" @contextmenu.capture="handleListRightClick"
+        >
+          <template v-if="$slots.header" #header>
+            <slot name="header" />
+          </template>
+          <template v-if="$slots.header" #columns>
+            <material-song-list-head />
+          </template>
+          <template #default="{ item, index }">
+            <material-song-row
+              :music-info="item"
+              :number="index + 1"
+              :artwork-size="artworkSize"
+              :show-source="sourceTag"
+              :playing="isCurrentPlayingRow(item)"
+              :playable="!checkApiSource || canStartPlayback(item.source)"
+              :downloadable="canOpenPrimaryDownload(item.source)"
+              :selected="selectedList.includes(item)"
+              :menu-open="rightClickSelectedIndex == index"
+              :located="locatingCurrentIndex == index"
+              :actions="rowActions"
+              :actions-visible="actionButtonsVisible"
+              @click="handleListItemClick($event, index)"
+              @contextmenu="handleListItemRightClick($event, index)"
+              @play="handlePlayMusic(index, true)"
+              @action="(action, position) => handleRowAction(action, position, index)"
+            >
+              <template v-if="$slots.trackAction" #trackAction>
+                <slot name="trackAction" :item="item" />
+              </template>
+            </material-song-row>
+          </template>
+          <template #footer>
+            <common-list-status v-if="$slots.header && noItem" :label="noItem" @retry="$emit('retry')" />
+            <div v-else :class="$style.pagination">
+              <material-pagination :count="total" :limit="limit" :page="page" @btn-click="$emit('togglePage', $event)" />
+            </div>
+          </template>
+        </base-virtualized-list>
       </div>
+      <transition enter-active-class="animated fadeIn" leave-active-class="animated fadeOut">
+        <common-list-status v-show="noItem && !$slots.header" :class="$style.noItem" :label="noItem" @retry="$emit('retry')" />
+      </transition>
     </div>
     <transition name="play-active">
       <button
         v-if="canLocateCurrent || isLocatingCurrent"
         type="button"
-        :class="$style.locateCurrentBtn"
+        class="locate-btn"
         :aria-label="$t('list__locate_current')"
-        :title="$t('list__locate_current')"
         :disabled="isLocatingCurrent"
         @click="handleLocateCurrent"
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <use xlink:href="#icon-fm-focus" />
-        </svg>
+        <svg-icon name="ui-locate" />
       </button>
     </transition>
-    <!-- </transition> -->
     <!-- <material-flow-btn :show="isShowEditBtn && assertApiSupport(source)" :remove-btn="false" @btn-click="handleFlowBtnClick" /> -->
     <!-- <common-download-modal v-model:show="isShowDownload" :music-info="selectedDownloadMusicInfo" teleport="#view" />
     <common-download-multiple-modal v-model:show="isShowDownloadMultiple" :list="selectedList" teleport="#view" @confirm="removeAllSelect" /> -->
@@ -138,7 +74,6 @@
 </template>
 
 <script>
-import { getMusicQualityBadge } from '@renderer/components/material/musicQualityBadge'
 import { clipboardWriteText } from '@common/utils/electron'
 import { canOpenPrimaryDownload, canStartPlayback } from '@renderer/store/utils'
 import { computed, ref } from '@common/utils/vueTools'
@@ -150,13 +85,9 @@ import useMusicDownload from './useMusicDownload'
 import useMusicAdd from './useMusicAdd'
 import useMusicActions from './useMusicActions'
 import { appSetting } from '@renderer/store/setting'
-import OnlineListHeader from './Header.vue'
 
 export default {
   name: 'MaterialOnlineList',
-  components: {
-    OnlineListHeader,
-  },
   props: {
     list: {
       type: Array,
@@ -213,7 +144,7 @@ export default {
       default: false,
     },
   },
-  emits: ['show-menu', 'play-list', 'togglePage', 'list-add', 'upload-webdav'],
+  emits: ['show-menu', 'play-list', 'togglePage', 'list-add', 'upload-webdav', 'retry'],
   setup(props, { emit }) {
     const actionButtonsVisible = computed(() => appSetting['list.actionButtonsVisible'])
     const rightClickSelectedIndex = ref(-1)
@@ -240,6 +171,8 @@ export default {
     const {
       handlePlayMusic,
       handlePlayMusicLater,
+      handlePlayMusicNext,
+      handleAddToPartyQueue,
       doubleClickPlay,
     } = usePlay({ selectedList, props, removeAllSelect, emit })
 
@@ -295,6 +228,8 @@ export default {
       handleShowDownloadModal,
       handlePlayMusic,
       handlePlayMusicLater,
+      handlePlayMusicNext,
+      handleAddToPartyQueue,
       handleSearch,
       handleShowMusicAddModal: handleListAdd,
       handleOpenMusicDetail,
@@ -316,7 +251,8 @@ export default {
       menuClick(action, index)
     }
     const handleListRightClick = (event) => {
-      if (!event.target.classList.contains('select')) return
+      // Copies selected text. Without a selection the row's menu opens as it does beside the text.
+      if (!event.target.classList.contains('select') || !window.getSelection().toString()) return
       event.stopImmediatePropagation()
       let classList = dom_listContent.value.classList
       classList.add('copying')
@@ -328,19 +264,26 @@ export default {
         clipboardWriteText(str)
       })
     }
-    const handleListBtnClick = ({ action, index }) => {
+    const rowActions = computed(() => [
+      'favorite',
+      'playNext',
+      'listAdd',
+      ...(appSetting['download.enable'] ? ['download'] : []),
+      'more',
+    ])
+    const handleRowAction = (action, position, index) => {
       switch (action) {
-        case 'download':
-          handleShowDownloadModal(index, true)
-          break
-        case 'play':
-          void handlePlayMusic(index, true)
-          break
-        case 'search':
-          handleSearch(index)
+        case 'playNext':
+          handlePlayMusicNext(index, true)
           break
         case 'listAdd':
           handleListAdd(index, true)
+          break
+        case 'download':
+          handleShowDownloadModal(index, true)
+          break
+        case 'more':
+          handleListItemRightClick(position, index)
           break
       }
     }
@@ -349,14 +292,15 @@ export default {
     }
 
     return {
-      getMusicQualityBadge,
       listItemHeight,
       artworkSize,
       handleListItemClick,
       selectedList,
       handleListItemRightClick,
       removeAllSelect,
-      handleListBtnClick,
+      handlePlayMusic,
+      rowActions,
+      handleRowAction,
       rightClickSelectedIndex,
       dom_listContent,
       listRef,
@@ -393,143 +337,37 @@ export default {
 
 
 <style lang="less" module>
-@import '@renderer/assets/styles/layout.less';
 .songList {
   overflow: hidden;
   height: 100%;
-  display: flex;
-  flex-flow: column nowrap;
   position: relative;
 }
 
 .list {
   position: absolute;
-  left: 0;
   top: 0;
-  width: 100%;
-  height: 100%;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: flex;
   flex-flow: column nowrap;
-  font-size: 14px;
 }
 
 .content {
   flex: auto;
   min-height: 0;
-  position: relative;
-  height: 100%;
 }
 
 .pagination {
   text-align: center;
   padding: 15px 0;
-  // left: 50%;
-  // transform: translateX(-50%);
-}
-.locatingCurrent {
-  background-color: var(--color-secondary-bg-for-transparent, var(--color-primary-background-hover)) !important;
-  animation: locate-current-pulse 1.6s ease both;
-}
-.locateCurrentBtn {
-  position: absolute;
-  right: 26px;
-  bottom: 24px;
-  z-index: 2;
-  width: 42px;
-  height: 42px;
-  border: none;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-button-font);
-  background-color: var(--color-button-background);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, .18), inset 0 0 0 1px rgba(255, 255, 255, .12);
-  cursor: pointer;
-  transition: transform .2s ease, background-color .2s ease;
-
-  svg {
-    width: 22px;
-    height: 22px;
-    opacity: .9;
-  }
-
-  &:hover {
-    transform: translateY(-1px);
-    background-color: var(--color-button-background-hover);
-  }
-  &:focus-visible {
-    outline: 2px solid var(--color-primary);
-    outline-offset: 3px;
-  }
-  &:active {
-    transform: translateY(0);
-    background-color: var(--color-button-background-active);
-  }
-  &:disabled {
-    opacity: .5;
-    cursor: default;
-  }
 }
 
-@keyframes locate-current-pulse {
-  0%, 100% {
-    box-shadow: inset 0 0 0 1px transparent;
-  }
-  28% {
-    box-shadow: inset 0 0 0 1px var(--color-primary-light-100-alpha-700), 0 0 18px var(--color-primary-alpha-600);
-  }
-}
-.noitem {
+.noItem {
   position: absolute;
   top: 0;
+  right: 0;
+  bottom: 0;
   left: 0;
-  height: 100%;
-  width: 100%;
-  display: flex;
-  flex-flow: column nowrap;
-  justify-content: center;
-  align-items: center;
-  // background-color: var(--color-000);
-
-  p {
-    font-size: 24px;
-    color: var(--color-font-label);
-  }
 }
-.scrollNoitem {
-  min-height: 160px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  p {
-    font-size: 24px;
-    color: var(--color-font-label);
-  }
-}
-.playIcon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  min-height: 1em;
-}
-.headphoneIcon {
-  width: 15px;
-  height: 15px;
-  color: var(--color-primary);
-  vertical-align: middle;
-}
-
-@media (max-width: 900px) {
-  .actionButtons {
-    :global(button) {
-      margin-right: 1px;
-      padding-left: 3px;
-      padding-right: 3px;
-    }
-  }
-}
-
 </style>

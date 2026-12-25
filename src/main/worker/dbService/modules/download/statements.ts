@@ -2,14 +2,15 @@ import { getAppDB } from '../../db'
 
 /**
  * 创建下载列表查询语句
+ * @param isIdRange 是否只查询 id 在两个值之间的任务
  * @returns 查询语句
  */
-export const createQueryStatement = (count = 0) => {
+export const createQueryStatement = (isIdRange = false) => {
   const db = getAppDB()
   return db.prepare<string[]>(`
     SELECT "id", "isComplate", "status", "statusText", "progress_downloaded", "progress_total", "url", "quality", "ext", "fileName", "filePath", "musicInfo", "position"
     FROM download_list
-    ${count ? `WHERE "id" IN (${Array(count).fill('?').join(',')})` : ''}
+    ${isIdRange ? 'WHERE "id" > ? AND "id" < ?' : ''}
     ORDER BY "position" ASC
   `)
 }

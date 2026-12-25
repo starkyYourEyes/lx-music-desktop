@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const path = require('node:path')
 const test = require('node:test')
 const loadModule = require('../scripts/test-utils/load-ts-module')
-const { loadVueSfc } = require('../scripts/test-utils/load-vue-sfc')
+const createPartyStore = require('./test-utils/party-store')
 
 const vue = {
   reactive: value => value,
@@ -18,6 +18,7 @@ test('managed track menus block writes but allow playback and copying into an or
     '@renderer/utils/musicSdk': {},
     '@renderer/plugins/i18n': { useI18n: () => value => value },
     '@renderer/core/dislikeList': { hasDislike: () => false },
+    '@renderer/store/party': createPartyStore(),
     '@common/constants': { LIST_IDS: { WEBDAV: 'webdav' } },
   }).default
   const calls = []
@@ -46,23 +47,6 @@ test('managed track menus block writes but allow playback and copying into an or
   assert.equal(menu.menus.value.find(item => item.action == 'remove').disabled, false)
   menu.menuClick({ action: 'remove' }, 0)
   assert.deepEqual(calls, ['play', 'addTo', 'remove'])
-})
-
-test('both add-to pickers exclude managed playlists while retaining ordinary imports', () => {
-  const userLists = [{ id: 'manual', name: 'Manual import', source: 'wy' }, { id: 'platform:netease:fixture:created:123', name: 'Account list' }]
-  for (const name of ['ListAddModal', 'ListAddMultipleModal']) {
-    const component = loadVueSfc(path.resolve(`src/renderer/components/common/${name}.vue`), {
-      vue: require('vue'),
-      '@common/utils/vueTools': { ...vue, onBeforeUnmount: () => {}, watch: (get, callback) => { if (typeof get == 'function') callback(get()); return () => {} } },
-      '@renderer/store/list/state': { userLists, defaultList: { id: 'default' }, loveList: { id: 'love' } },
-      '@renderer/store/list/action': { getMusicExistListIds: async() => [] },
-      '@renderer/utils/compositions/useKeyDown': () => ({ value: false }),
-      '@root/lang': { useI18n: () => key => key },
-      '@renderer/plugins/Dialog': {},
-    }).default
-    const state = component.setup({ show: true, musicInfo: { id: 'track' }, excludeListId: ['default'] })
-    assert.deepEqual(state.lists.value.map(list => list.id), ['love', 'manual'])
-  }
 })
 
 test('visible drag indices exclude managed lists and preserve their existing positions', async() => {

@@ -10,9 +10,6 @@
               role="tab" tabindex="0" :aria-selected="avtiveComponentName == item.id"
               :aria-label="item.title" ignore-tip @click="toggleTab(item.id)" @keydown.enter="toggleTab(item.id)" @keydown.space.prevent="toggleTab(item.id)"
             >
-              <transition name="list-active">
-                <svg-icon v-if="avtiveComponentName == item.id" name="angle-right-solid" :class="$style.activeIcon" />
-              </transition>
               {{ item.title }}
             </h2>
           </li>
@@ -22,18 +19,6 @@
     <div ref="dom_content_ref" class="scroll" :class="$style.setting">
       <dl>
         <component :is="avtiveComponentName" />
-        <!-- <SettingBasic />
-        <SettingPlay />
-        <SettingPlayDetail />
-        <SettingDesktopLyric />
-        <SettingList />
-        <SettingDownload />
-        <SettingSync />
-        <SettingHotKey />
-        <SettingNetwork />
-        <SettingBackup />
-        <SettingOther />
-        <SettingAbout /> -->
       </dl>
     </div>
   </div>
@@ -41,7 +26,6 @@
 
 <script>
 import { ref, computed, nextTick, watch, defineAsyncComponent, onBeforeUnmount } from '@common/utils/vueTools'
-// import { currentStting } from './setting'
 import { useI18n } from '@renderer/plugins/i18n'
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from '@common/utils/vueRouter'
 import { requestPerformanceLeave } from '@renderer/store/performance'
@@ -210,41 +194,6 @@ export default {
       toggleTab,
     }
   },
-  // mounted() {
-  //   this.initTOC()
-  // },
-  // methods: {
-  //   initTOC() {
-  //     const list = this.$refs.dom_setting_list.children
-  //     const toc = []
-  //     let prevTitle
-  //     for (const item of list) {
-  //       if (item.tagName == 'DT') {
-  //         prevTitle = {
-  //           title: item.innerText.replace(/[（(].+?[)）]/, ''),
-  //           id: item.getAttribute('id'),
-  //           dom: item,
-  //           children: [],
-  //         }
-  //         toc.push(prevTitle)
-  //         continue
-  //       }
-  //       const h3 = item.querySelector('h3')
-  //       if (h3) {
-  //         prevTitle.children.push({
-  //           title: h3.innerText.replace(/[（(].+?[)）]/, ''),
-  //           id: h3.getAttribute('id'),
-  //           dom: h3,
-  //         })
-  //       }
-  //     }
-  //     console.log(toc)
-  //     this.toc.list = toc
-  //   },
-  //   handleListScroll(event) {
-  //     // console.log(event.target.scrollTop)
-  //   },
-  // },
 }
 </script>
 
@@ -255,13 +204,14 @@ export default {
   display: flex;
   flex-flow: row nowrap;
   height: 100%;
-  border-top: var(--color-list-header-border-bottom);
 }
 
 .toc {
-  flex: 0 0 16%;
+  // Its texts start where the titles of the other pages do.
+  flex: 0 0 clamp(8.75rem, 20%, 12.5rem);
+  box-sizing: border-box;
   overflow-y: scroll;
-  padding-bottom: 10px;
+  padding: 24px 4px 16px (@page-padding - 8px);
 
   &:global(.scroll) {
     &::-webkit-scrollbar {
@@ -290,11 +240,11 @@ export default {
   }
 }
 .tocGroupPlain {
-  border-top: var(--color-list-header-border-bottom);
-  padding-top: 8px;
+  border-top: 1px solid var(--color-line);
+  padding-top: 12px;
 }
 .tocGroupTitle {
-  padding: 0 10px 4px;
+  padding: 0 8px 4px;
   font-size: 12px;
   line-height: 1.5;
   font-weight: normal;
@@ -302,56 +252,46 @@ export default {
   .mixin-ellipsis-1();
 }
 .tocH2 {
-  line-height: 1.5;
-  .mixin-ellipsis-1();
+  min-height: 32px;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border-radius: @radius-control;
   font-size: 13px;
+  line-height: 22px;
+  font-weight: 400;
   color: var(--color-font);
-  padding: 8px 10px;
-  transition: @transition-fast;
-  transition-property: background-color, color;
+  cursor: pointer;
+  .mixin-ellipsis-1();
 
-  &:not(.active) {
-    cursor: pointer;
-    &:hover {
-      background-color: var(--color-button-background-hover);
-    }
+  &:hover {
+    background-color: var(--color-fill);
   }
   &.active {
-    color: var(--color-primary);
+    font-weight: 600;
+    background-color: var(--color-fill-strong);
+    cursor: default;
+  }
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
   }
 }
-.activeIcon {
-  height: .9em;
-  width: .9em;
-  margin-left: -0.45em;
-  vertical-align: -0.05em;
-}
-// .tocH3 {
-//   font-size: 13px;
-//   opacity: .8;
-// }
-
-// .tocList {
-//   .tocList {
-//     // padding-left: 15px;
-//   }
-// }
-// .tocSubListItem {
-//   padding-top: 10px;
-// }
 
 .setting {
-  padding: 14px 20px 22px;
-  font-size: 14px;
-  box-sizing: border-box;
-  overflow-y: auto;
+  flex: auto;
+  min-width: 0;
   height: 100%;
+  box-sizing: border-box;
+  padding: 0 (@page-padding - 6px) 26px 22px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
   position: relative;
-  width: 100%;
+  font-size: 14px;
 
   :global {
+    // No wider than this, or the switch at the end of a row is too far from its text.
     dl {
-      max-width: 980px;
+      max-width: 900px;
       margin: 0;
     }
 
@@ -359,53 +299,31 @@ export default {
       display: flex;
       align-items: center;
       gap: 10px;
+      margin: 0;
+      padding: 12px 0 14px;
+      font-size: 26px;
+      font-weight: 650;
+      line-height: 42px;
+      letter-spacing: -.01em;
       color: var(--color-font);
-      font-size: 20px;
-      font-weight: 750;
-      line-height: 1.2;
-      padding: 0;
-      margin: 12px 0 12px;
 
       + dd h3 {
         margin-top: 0;
       }
 
-      &::before {
-        content: '';
-        display: block;
-        width: 5px;
-        height: 24px;
-        border-radius: 999px;
-        background: linear-gradient(180deg, var(--color-primary), var(--color-primary-light-300));
-      }
-
       &.section-title {
-        font-size: 15px;
-        font-weight: 700;
-        color: var(--color-font-label);
-        margin: 26px 0 10px;
-
-        &::before {
-          display: none;
-        }
+        padding: 18px 0 10px;
+        font-size: 18px;
+        line-height: 1.35;
+        letter-spacing: 0;
       }
     }
 
     dd {
-      margin: 0 0 14px;
-      padding: 26px 30px;
-      border: 1px solid var(--color-primary-alpha-800);
-      border-radius: 8px;
-      background: var(--color-surface-background);
-      box-shadow: var(--shadow-soft);
+      margin: 0 0 12px;
+      padding: 18px 20px;
       box-sizing: border-box;
-      transition: @transition-fast;
-      transition-property: border-color, background-color, box-shadow;
-
-      &:hover {
-        border-color: var(--color-primary-alpha-700);
-        background: var(--color-surface-background-hover);
-      }
+      .mixin-panel();
 
       &:not(.setting-group) > div {
         padding: 0;
@@ -416,7 +334,7 @@ export default {
 
         > h3 {
           margin: 0;
-          padding: 18px 24px 6px;
+          padding: 14px 20px 6px;
         }
       }
     }
@@ -431,14 +349,83 @@ export default {
       font-size: 13px;
     }
     .setting-block {
-      padding: 12px 24px;
+      padding: 12px 20px;
+    }
+    // A text to type in, at the end of its row
+    .setting-field {
+      box-sizing: border-box;
+      width: 340px;
+      max-width: 100%;
+      height: 32px;
+      padding: 0 10px;
+      font-size: 13px;
+    }
+    .setting-field[disabled] {
+      opacity: .75; // what it says still matters while it is locked
+    }
+    .setting-buttons {
+      display: flex;
+      flex-flow: row wrap;
+      gap: 10px;
+    }
+    .help-btn {
+      display: inline-grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: none;
+      border-radius: @radius-control;
+      color: var(--color-font-label);
+      background: none;
+      cursor: pointer;
+
+      .svg-icon {
+        width: 20px;
+        height: 20px;
+      }
+
+      &:hover {
+        color: var(--color-font);
+        background-color: var(--color-fill);
+      }
+      &:focus-visible {
+        outline: 2px solid var(--color-accent);
+        outline-offset: -2px;
+      }
+    }
+    // A slider with its number beside it
+    .range-control {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--color-font-label);
+
+      input[type="range"] {
+        width: 180px;
+        max-width: 36vw;
+        margin: 0;
+        accent-color: var(--color-accent-font); // with a lighter colour the browser draws the track dark
+        cursor: pointer;
+
+        &:disabled {
+          cursor: default;
+        }
+      }
+
+      input[type="number"] {
+        box-sizing: border-box;
+        width: 62px;
+        height: 32px;
+        text-align: center;
+      }
     }
     h3 {
       color: var(--color-font);
-      font-size: 16px;
-      line-height: 1.35;
-      font-weight: 720;
-      margin: 0 0 22px;
+      font-size: 15px;
+      line-height: 1.4;
+      font-weight: 650;
+      margin: 0 0 14px;
     }
     .p {
       padding: 5px 0;
@@ -449,47 +436,21 @@ export default {
         }
       }
     }
-
-    .help-btn {
-      padding: 0;
-      margin: 0 0.4em;
-      border: none;
-      background: none;
-      color: var(--color-button-font);
-      cursor: pointer;
-      transition: opacity 0.2s ease;
-      &:hover {
-        opacity: 0.7;
-      }
-    }
-    .help-icon {
-      margin: 0 0.4em;
-    }
   }
 }
 
-// .btn-content {
-//   display: inline-block;
-//   transition: @transition-theme;
-//   transition-property: opacity, transform;
-//   opacity: 1;
-//   transform: scale(1);
+@media (max-height: 640px) {
+  .toc {
+    padding: 12px 4px 12px 10px;
+  }
+  .setting {
+    padding: 0 12px 18px 14px;
 
-//   &.hide {
-//     opacity: 0;
-//     transform: scale(0);
-//   }
-// }
-
-
-// :global(dt):target, :global(h3):target {
-//   animation: highlight 1s ease;
-// }
-
-// @keyframes highlight {
-//   from { background: yellow; }
-//   to { background: transparent; }
-// }
-
+    :global(dt:not(.section-title)) {
+      padding: 2px 0 6px;
+      font-size: 20px;
+      line-height: 38px;
+    }
+  }
+}
 </style>
-

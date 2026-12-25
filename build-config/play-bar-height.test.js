@@ -18,31 +18,28 @@ const loadModernBar = appSetting => loadVueSfc(modernBarPath, {
   '@common/utils/vueRouter': { useRouter: () => ({ push: async() => {} }) },
   '@common/utils/electron': { clipboardWriteText() {} },
   './ControlBtns.vue': {},
+  './PartyBtn.vue': {},
   './PlayProgress.vue': {},
-  '../PlayQueue.vue': {},
+  './SeekLine.vue': {},
+  './TransportControls.vue': {},
+  '@renderer/utils/compositions/useLocatePlaying': { __esModule: true, default: () => ({ locatePlaying() {} }) },
   '@renderer/utils/compositions/usePlayProgress': {
     __esModule: true,
     default: () => ({
       nowPlayTimeStr: vue.ref('00:00'),
       maxPlayTimeStr: vue.ref('00:00'),
-      progress: vue.ref(0),
-      isActiveTransition: vue.ref(false),
-      handleTransitionEnd() {},
     }),
   },
   '@renderer/store/player/state': {
     statusText: vue.ref(''),
     musicInfo: vue.reactive({ pic: null, name: '', singer: '' }),
     isShowPlayerDetail: vue.ref(false),
-    isPlay: vue.ref(false),
+    isShowPlayQueue: vue.ref(false),
     playInfo: vue.reactive({ playIndex: -1 }),
     playMusicInfo: vue.reactive({ musicInfo: null, listId: null }),
   },
-  '@renderer/store/player/action': { setMusicInfo() {}, setShowPlayerDetail() {} },
-  '@renderer/core/player': { togglePlay() {}, playNext: async() => {}, playPrev() {} },
-  '@renderer/core/player/playButtonEvents': { playButtonEvents: { prev: {}, next: {} } },
-  '@common/constants': { LIST_IDS: { DOWNLOAD: 'download' } },
-  '@renderer/store/party': { party: vue.reactive({ room: null, isShowModal: false }) },
+  '@renderer/store/player/action': { setMusicInfo() {}, setShowPlayerDetail() {}, setShowPlayQueue() {} },
+  '@renderer/core/player': { playNext: async() => {} },
   '@renderer/store/privateFm/state': { isPrivateFmMode: vue.ref(false) },
   '@renderer/utils/ipc': { trashNeteasePrivateFmMusic: async() => {} },
   '@renderer/store/setting': { appSetting },
@@ -117,7 +114,7 @@ test('application settings preserve the existing 74px play bar by default', () =
 
 test('ModernBar reacts to the configured height with matching artwork metrics', () => {
   const appSetting = vue.reactive({ 'common.playBarHeight': 74 })
-  const { playBarStyle } = loadModernBar(appSetting).setup()
+  const { playBarStyle } = loadModernBar(appSetting).setup({}, { emit() {} })
 
   assert.deepEqual(playBarStyle.value, {
     '--play-bar-height': '74px',
@@ -145,7 +142,7 @@ test('ModernBar compiled styles consume the responsive layout variables', async(
 
   const player = declarationsFor('player')
   assert.equal(player.height, 'var(--play-bar-height)')
-  assert.equal(player.padding, 'var(--play-bar-padding-y) 24px')
+  assert.equal(player.padding, 'var(--play-bar-padding-y) 14px var(--play-bar-padding-y) 12px')
 
   const artwork = declarationsFor('picContent')
   assert.equal(artwork.width, 'var(--play-bar-artwork-size)')

@@ -31,7 +31,6 @@ export interface AudioCacheDatabaseBridge {
   audioCacheFindBestComplete: (input: {
     provider: LX.OnlineSource
     sourceTrackId: string
-    maxQuality?: LX.Quality
     nowMs?: number
   }) => Promise<CacheReadResultV1<AudioCacheEntryV1>>
   audioCacheUpsertPartial: (input: AudioCacheUpsertPartialInputV1) => Promise<CacheWriteResultV1>
@@ -71,7 +70,6 @@ export interface AudioStreamCacheServer {
   findBestCompleteFile: (input: {
     provider: LX.OnlineSource
     sourceTrackId: string
-    maxQuality?: LX.Quality
   }) => Promise<{ filePath: string, entry: AudioCacheEntryV1 } | null>
   getStats: () => Promise<AudioCacheStatsV1>
   pruneNow: (maxBytesOverride?: number) => Promise<void>

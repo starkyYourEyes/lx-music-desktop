@@ -1,191 +1,168 @@
 <template>
-  <div :class="$style.recommend">
-    <div :class="$style.playlistPage">
-      <login-panel
-        v-if="showNeteaseLoginPanel && !neteaseIsLoggedIn"
-        title="登录网易云音乐"
-        instruction="请使用网易云音乐 App 扫码，并在手机上确认"
-        :qr-img="neteaseQrImg"
-        :qr-status-text="neteaseQrStatusText"
-        :is-creating-qr="isCreatingNeteaseQr"
-        @close="handleCloseNeteaseLogin"
-        @refresh="handleCreateNeteaseLoginQr"
-      />
+  <recommend-layout
+    ref="page"
+    :title="isExploreMode ? '更多推荐' : $t('netease_recommend')"
+    :note="note"
+    refresh-label="刷新推荐内容"
+    :refreshing="isLoadingPlaylists"
+    :error="contentStatus == 'ready' && playlistLoadError ? '推荐内容刷新失败，下面是上次的内容' : ''"
+    :notice="notice"
+    @refresh="handleRefresh"
+    @dismiss="notice = ''"
+  >
+    <template #actions>
+      <button v-if="!neteaseIsLoggedIn && isNeteaseAccountInited" type="button" class="pill-btn primary" @click="handleShowNeteaseLogin">
+        <svg-icon name="ui-user" />
+        <span>登录网易云音乐</span>
+      </button>
+    </template>
 
-      <div v-if="isExploreMode" :class="$style.sectionHead">
-        <div :class="$style.heading">
-          <h2>{{ pageTitle }}</h2>
-          <p>{{ pageSubTitle }}</p>
-        </div>
-        <div :class="$style.actions">
-          <button v-if="!isExploreMode" :class="$style.linkBtn" type="button" @click="handleShowAll">查看全部</button>
-          <base-btn v-if="neteaseIsLoggedIn" min :disabled="isLoadingPlaylists" @click="handleRefresh">刷新</base-btn>
-        </div>
-      </div>
+    <feature-cards
+      v-if="!isExploreMode"
+      :cards="specialCards"
+      :is-card-playing="isCardPlaying"
+      :is-card-loading="isCardLoading"
+      :get-card-play-label="getCardPlayLabel"
+      @open="withoutNotice(handleOpenCard, $event)"
+      @toggle-play="withoutNotice(handleToggleCardPlay, $event)"
+    />
 
-      <transition enter-active-class="animated fadeIn" leave-active-class="animated fadeOut">
-        <div v-if="effectivePlaylistNoItemText" :class="$style.noitem">
-          <p>{{ effectivePlaylistNoItemText }}</p>
-        </div>
-      </transition>
+    <common-empty-state v-if="contentStatus == 'loading'" message="正在加载推荐内容" loading />
+    <common-empty-state v-else-if="contentStatus == 'failed'" icon="ui-warning" message="推荐内容加载失败" :detail="playlistLoadError">
+      <button type="button" class="pill-btn" @click="handleRefresh"><svg-icon name="ui-sync" /><span>{{ $t('retry') }}</span></button>
+    </common-empty-state>
+    <common-empty-state v-else-if="contentStatus == 'empty'" message="暂时没有推荐内容">
+      <button type="button" class="pill-btn" @click="handleRefresh"><svg-icon name="ui-sync" /><span>重新获取</span></button>
+    </common-empty-state>
 
-      <div v-if="!effectivePlaylistNoItemText" ref="playlistScrollRef" :class="$style.playlistScroll" class="scroll">
-        <explore-playlist-grid
-          v-if="isExploreMode"
-          :playlists="displayedPlaylists"
-          :is-card-playing="isCardPlaying"
-          :get-card-play-label="getCardPlayLabel"
-          @open="handleOpenPlaylist"
-          @toggle-card-play="handleToggleCardPlay"
+    <ul v-else-if="isExploreMode" :class="$style.playlists">
+      <li v-for="playlist in displayedPlaylists" :key="playlist.id">
+        <playlist-card :playlist="playlist" :desc="playlist.desc || playlist.author" :count="playlist.play_count" />
+      </li>
+    </ul>
+
+    <template v-else>
+      <template v-for="section in homeSectionOrder" :key="section">
+        <common-cover-shelf v-if="section == 'radarPlaylists'" title="雷达歌单" desc="从你的听歌偏好延展出的专属歌单" :count="homeRadarPlaylists.length">
+          <playlist-card v-for="playlist in homeRadarPlaylists" :key="playlist.id" :playlist="playlist" :desc="playlist.desc || playlist.author" :count="playlist.play_count" />
+        </common-cover-shelf>
+
+        <song-section
+          v-else-if="section == 'styleSongs'"
+          :title="homeStyleSongsTitle"
+          desc="从最近偏好里延展出的宝藏旋律"
+          :songs="homeStyleSongs"
+          :loading="styleSongsRefresh.isRefreshing.value"
+          :error="styleSongsRefresh.refreshError.value"
+          refresh-label="刷新风格推荐歌曲"
+          :playing="isStyleSongsPlaying()"
+          :is-song-current="isStyleSongCurrent"
+          @refresh="styleSongsRefresh.refresh"
+          @play-all="handleToggleStyleSongs"
+          @play="handlePlayStyleSongs"
         />
 
-        <div v-else :class="$style.homeFlow">
-          <SpecialCards
-            :cards="specialCards"
-            :is-card-playing="isCardPlaying"
-            :get-card-play-label="getCardPlayLabel"
-            :get-special-card-kicker="getSpecialCardKicker"
-            @open="handleOpenPlaylist"
-            @toggle-card-play="handleToggleCardPlay"
-          />
-
-          <template v-for="section in homeSectionOrder" :key="section">
-          <horizontal-playlist-section
-            v-if="section == 'radarPlaylists'"
-            title="雷达歌单"
-            desc="从你的听歌偏好延展出的专属歌单"
-            card-type="radar"
-            :playlists="filteredHomeRadarPlaylists"
-            :is-playlist-playing-list="isPlaylistPlayingList"
-            :get-playlist-play-label="getPlaylistPlayLabel"
-            @open="handleOpenPlaylist"
-            @toggle-play="handleTogglePlaylistPlay"
-          />
-
-          <similar-songs-section
-            v-else-if="section == 'styleSongs'"
-            :title="homeStyleSongsTitle"
-            desc="从最近偏好里延展出的宝藏旋律"
-            :songs="homeStyleSongs"
-            refreshable
-            :refreshing="isRefreshingStyleSongs"
-            refresh-label="刷新风格推荐歌曲"
-            :is-section-playing="isStyleSongsPlaying()"
-            :is-home-song-playing="isStyleSongPlaying"
-            :is-home-song-loved="isHomeSongLoved"
-            @refresh="handleRefreshStyleSongs"
-            @play-all="handleToggleStyleSongs"
-            @play="handlePlayStyleSongs"
-            @toggle-love="handleToggleHomeSongLove"
-          />
-
-          <horizontal-playlist-section
-            v-else-if="section == 'dailySongCategories'"
-            title="风格日推"
-            desc="按你选择的标签生成的每日歌单"
-            card-type="strip"
-            :playlists="homeDailySongCategoryPlaylists"
-            settings-label="设置风格日推标签"
-            :is-playlist-playing-list="isPlaylistPlayingList"
-            :get-playlist-play-label="getPlaylistPlayLabel"
-            @open="handleOpenPlaylist"
-            @toggle-play="handleTogglePlaylistPlay"
-            @settings="handleOpenRecommendSetting"
-          />
-
-          <similar-songs-section
-            v-else-if="section == 'similarSongs'"
-            title="红心相似歌曲"
-            desc="从你的偏好里挑出的相近旋律"
-            :songs="homeSimilarSongs"
-            refreshable
-            :refreshing="isRefreshingSimilarSongs"
-            refresh-label="刷新红心相似歌曲"
-            :is-section-playing="isHomeSongsPlaying()"
-            :is-home-song-playing="isHomeSongPlaying"
-            :is-home-song-loved="isHomeSongLoved"
-            @refresh="handleRefreshSimilarSongs"
-            @play-all="handleToggleHomeSongs"
-            @play="handlePlayHomeSongs"
-            @toggle-love="handleToggleHomeSongLove"
-          />
-
-          <horizontal-playlist-section
-            v-else-if="section == 'recommendPlaylists'"
-            :ref="setRecommendSectionRef"
-            title="推荐歌单"
-            desc="今天更适合继续听这些"
-            card-type="strip"
-            refreshable
-            :refreshing="isRefreshingRecommendPlaylists"
-            :playlists="filteredHomeRecommendPlaylists"
-            :is-playlist-playing-list="isPlaylistPlayingList"
-            :get-playlist-play-label="getPlaylistPlayLabel"
-            @open="handleOpenPlaylist"
-            @toggle-play="handleTogglePlaylistPlay"
-            @refresh="handleRefreshRecommendPlaylists"
-          />
-
-          <charts-section
-            v-else-if="section == 'charts'"
-            :charts="homeCharts"
-            @open="handleOpenChart"
-          />
+        <common-cover-shelf v-else-if="section == 'dailySongCategories'" title="风格日推" desc="按你选择的标签生成的每日歌单" :count="homeDailySongCategoryPlaylists.length">
+          <template #actions>
+            <button type="button" class="icon-btn" aria-label="设置风格日推标签" @click="handleOpenRecommendSetting"><svg-icon name="ui-settings" /></button>
           </template>
-        </div>
-      </div>
-    </div>
-  </div>
+          <playlist-card v-for="playlist in homeDailySongCategoryPlaylists" :key="playlist.id" :playlist="playlist" :desc="playlist.desc || playlist.author" :count="playlist.play_count" />
+        </common-cover-shelf>
+
+        <song-section
+          v-else-if="section == 'similarSongs'"
+          title="红心相似歌曲"
+          desc="从你的偏好里挑出的相近旋律"
+          :songs="homeSimilarSongs"
+          :loading="similarSongsRefresh.isRefreshing.value"
+          :error="similarSongsRefresh.refreshError.value"
+          refresh-label="刷新红心相似歌曲"
+          :playing="isHomeSongsPlaying()"
+          :is-song-current="isHomeSongCurrent"
+          @refresh="similarSongsRefresh.refresh"
+          @play-all="handleToggleHomeSongs"
+          @play="handlePlayHomeSongs"
+        />
+
+        <common-cover-shelf
+          v-else-if="section == 'recommendPlaylists'"
+          :ref="setRecommendShelf"
+          title="推荐歌单"
+          desc="今天更适合继续听这些"
+          :count="shownRecommendPlaylists.length"
+          :loading="recommendPlaylistsRefresh.isRefreshing.value"
+          :error="recommendPlaylistsRefresh.refreshError.value"
+          refresh-label="刷新推荐歌单"
+          @refresh="handleRefreshRecommendPlaylists"
+        >
+          <template #actions>
+            <button type="button" class="tool-btn" @click="handleShowAll"><span>查看全部</span></button>
+          </template>
+          <playlist-card v-for="playlist in shownRecommendPlaylists" :key="playlist.id" :playlist="playlist" :desc="playlist.desc || playlist.author" :count="playlist.play_count" />
+        </common-cover-shelf>
+
+        <charts-section v-else-if="section == 'charts'" :charts="homeCharts" @open="handleOpenChart" />
+      </template>
+    </template>
+
+    <common-qr-login-modal
+      :show="showNeteaseLoginPanel && !neteaseIsLoggedIn"
+      title="登录网易云音乐"
+      instruction="请使用网易云音乐 App 扫码，并在手机上确认"
+      :code="neteaseQrImg"
+      :status="neteaseQrStatusText"
+      :loading="isCreatingNeteaseQr"
+      @close="handleCloseNeteaseLogin"
+      @refresh="handleCreateNeteaseLoginQr"
+    />
+  </recommend-layout>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from '@common/utils/vueTools'
-import { onBeforeRouteLeave, useRoute, useRouter } from '@common/utils/vueRouter'
-import { initNeteaseAccount, isLoggedIn as neteaseIsLoggedIn, profile as neteaseProfile } from '@renderer/store/netease'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from '@common/utils/vueRouter'
+import { initNeteaseAccount, isLoggedIn as neteaseIsLoggedIn, isNeteaseAccountInited, profile as neteaseProfile } from '@renderer/store/netease'
 import { appSetting } from '@renderer/store/setting'
 import { normalizeRecommendHomeSectionOrder } from '@renderer/utils/recommendSectionOrder'
+import PlaylistCard from '@renderer/views/songList/PlaylistCard.vue'
 import ChartsSection from './components/ChartsSection.vue'
-import ExplorePlaylistGrid from './components/ExplorePlaylistGrid.vue'
-import HorizontalPlaylistSection from './components/HorizontalPlaylistSection.vue'
-import LoginPanel from './components/LoginPanel.vue'
-import SimilarSongsSection from './components/SimilarSongsSection.vue'
-import SpecialCards from './components/SpecialCards.vue'
+import FeatureCards from './components/FeatureCards.vue'
+import RecommendLayout from './components/RecommendLayout.vue'
+import SongSection from './components/SongSection.vue'
 import { createLatestLoadCoordinator } from './accountLoadCoordinator'
+import type { RecommendCard } from './types'
 import { useNeteaseLoginQr } from './useNeteaseLoginQr'
 import { useRecommendCards } from './useRecommendCards'
 import { useRecommendData } from './useRecommendData'
-import { useRecommendLove } from './useRecommendLove'
 import { useRecommendPlayback } from './useRecommendPlayback'
-
-interface HorizontalPlaylistSectionExpose {
-  scrollToStart: () => void
-}
 
 const route = useRoute()
 const router = useRouter()
-const playlistScrollRef = ref<HTMLElement | null>(null)
-const recommendSectionRef = ref<HorizontalPlaylistSectionExpose | null>(null)
-const setRecommendSectionRef = (instance: HorizontalPlaylistSectionExpose | null) => {
-  recommendSectionRef.value = instance
-}
+const page = ref<{ getScrollTop: () => number, scrollTo: (top: number) => void } | null>(null)
+const recommendShelf = ref<{ scrollToStart: () => void } | null>(null)
+const setRecommendShelf = (shelf: any) => { recommendShelf.value = shelf }
+/** Something the listener asked for did not work. */
+const notice = ref('')
 
-const profileNickname = computed(() => neteaseProfile.value?.nickname ? neteaseProfile.value.nickname : 'WY')
 const neteaseAccountKey = computed(() => neteaseIsLoggedIn.value ? String(neteaseProfile.value?.userId ?? '') || null : null)
 const isExploreMode = computed(() => route.query.category === 'playlists')
-const pageTitle = computed(() => isExploreMode.value ? '更多推荐' : '推荐')
-const pageSubTitle = computed(() => neteaseIsLoggedIn.value ? `${profileNickname.value} 的音乐首页` : '登录后获取每日推荐、私人漫游与雷达歌单')
+const note = computed(() => {
+  if (!neteaseIsLoggedIn.value) return isExploreMode.value || !isNeteaseAccountInited.value ? '' : '登录后获取每日推荐、私人 FM 与雷达歌单'
+  return neteaseProfile.value?.nickname ? `${neteaseProfile.value.nickname} 的音乐首页` : ''
+})
 const homeSectionOrder = computed(() => normalizeRecommendHomeSectionOrder(appSetting['recommend.homeSectionOrder']))
 
 const recommendData = useRecommendData({
   accountKey: neteaseAccountKey,
   isExploreMode,
-  playlistScrollRef,
+  playlistScrollRef: page,
   onHomeSongsUpdated: () => {},
 })
 
 const {
   isLoadingPlaylists,
   playlistLoadError,
+  contentStatus,
   recommendPlaylists,
   displayedPlaylists,
   homeRadarPlaylists,
@@ -195,41 +172,18 @@ const {
   homeSimilarSongs,
   homeRecommendPlaylists,
   homeCharts,
-  playlistNoItemText,
-  isRefreshingStyleSongs,
-  isRefreshingSimilarSongs,
-  isRefreshingRecommendPlaylists,
+  styleSongsRefresh,
+  similarSongsRefresh,
+  recommendPlaylistsRefresh,
   loadRecommendPlaylists,
-  handleRefresh,
-  handleRefreshStyleSongs,
-  handleRefreshSimilarSongs,
   saveScrollPosition,
 } = recommendData
 
-const specialSourcePlaylists = computed(() => [
-  ...recommendPlaylists.value,
-  ...homeRadarPlaylists.value,
-])
-const { specialCards, getSpecialCardKicker } = useRecommendCards(specialSourcePlaylists)
-const specialCardIds = computed(() => new Set(specialCards.value.map(playlist => playlist.id)))
-const hasSpecialHomeContent = computed(() => specialCards.value.some(playlist => !playlist.isPlaceholder))
-const effectivePlaylistNoItemText = computed(() => {
-  if (!isExploreMode.value && hasSpecialHomeContent.value) return ''
-  return playlistNoItemText.value
+const { specialCards } = useRecommendCards(computed(() => [...recommendPlaylists.value, ...homeRadarPlaylists.value]))
+const shownRecommendPlaylists = computed(() => {
+  const specialIds = new Set(specialCards.value.map(card => card.id))
+  return homeRecommendPlaylists.value.filter(playlist => !specialIds.has(playlist.id))
 })
-const filteredHomeRadarPlaylists = computed(() => homeRadarPlaylists.value)
-const filteredHomeRecommendPlaylists = computed(() => homeRecommendPlaylists.value.filter(playlist => !specialCardIds.value.has(playlist.id)))
-
-const recommendSongsForLove = computed(() => [
-  ...homeStyleSongs.value,
-  ...homeSimilarSongs.value,
-])
-const recommendLove = useRecommendLove(recommendSongsForLove)
-const {
-  updateHomeSongLoveStatuses,
-  isHomeSongLoved,
-  handleToggleHomeSongLove,
-} = recommendLove
 
 let isInitializingNeteaseAccount = false
 let forceNeteaseLoadAfterInitialization = false
@@ -265,35 +219,42 @@ const handleShowNeteaseLogin = () => {
 }
 
 const {
-  isPlaylistPlayingList,
   isStyleSongsPlaying,
   isHomeSongsPlaying,
-  isStyleSongPlaying,
-  isHomeSongPlaying,
+  isStyleSongCurrent,
+  isHomeSongCurrent,
   isCardPlaying,
+  isCardLoading,
   getCardPlayLabel,
-  getPlaylistPlayLabel,
   handleToggleCardPlay,
-  handleTogglePlaylistPlay,
   handleToggleStyleSongs,
   handleToggleHomeSongs,
   handlePlayStyleSongs,
   handlePlayHomeSongs,
-  handleOpenPlaylist,
+  handleOpenCard,
   handleOpenChart,
   handleShowAll,
 } = useRecommendPlayback({
   homeStyleSongs,
   homeSimilarSongs,
-  setError: message => {
-    playlistLoadError.value = message
-  },
+  setError: message => { notice.value = message },
 })
 
+/** A new try: what was said about the last one goes. */
+const withoutNotice = (action: (card: RecommendCard) => Promise<void>, card: RecommendCard) => {
+  notice.value = ''
+  void action(card)
+}
+
+const handleRefresh = () => {
+  notice.value = ''
+  void recommendData.handleRefresh()
+}
+
 const handleRefreshRecommendPlaylists = async() => {
-  await recommendData.handleRefreshRecommendPlaylists()
+  await recommendPlaylistsRefresh.refresh()
   await nextTick()
-  recommendSectionRef.value?.scrollToStart()
+  recommendShelf.value?.scrollToStart()
 }
 
 const handleOpenRecommendSetting = () => {
@@ -302,10 +263,6 @@ const handleOpenRecommendSetting = () => {
 
 watch(isExploreMode, () => {
   void loadRecommendPlaylists()
-})
-
-watch(recommendSongsForLove, () => {
-  void updateHomeSongLoveStatuses()
 })
 
 watch(() => route.query.login, login => {
@@ -369,117 +326,23 @@ onBeforeUnmount(() => {
   window.removeEventListener('show-netease-login', handleNeteaseLoginRequest)
 })
 
-onBeforeRouteLeave(() => {
-  saveScrollPosition()
-})
+// Home and the explore mode are the same page, each with a place of its own.
+onBeforeRouteUpdate(saveScrollPosition)
+onBeforeRouteLeave(saveScrollPosition)
 </script>
 
 <style lang="less" module>
-@import '@renderer/assets/styles/layout.less';
-
-.recommend {
-  height: 100%;
-  box-sizing: border-box;
-  overflow: hidden;
-  position: relative;
+.playlists {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.25rem, 1fr));
+  align-content: start;
+  gap: 26px 22px;
 }
 
-.playlistPage {
-  height: 100%;
-  display: flex;
-  flex-flow: column nowrap;
-  box-sizing: border-box;
-  overflow: hidden;
-}
-
-.sectionHead {
-  flex: none;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 18px 24px 10px;
-  box-sizing: border-box;
-}
-
-.heading {
-  min-width: 0;
-
-  h2 {
-    margin: 0;
-    color: var(--color-font);
-    font-size: 24px;
-    line-height: 1.25;
-    font-weight: 800;
-  }
-
-  p {
-    margin: 6px 0 0;
-    color: var(--color-font-label);
-    font-size: 13px;
-    line-height: 1.45;
-  }
-}
-
-.actions {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.linkBtn {
-  border: 0;
-  background: transparent;
-  color: var(--color-font-label);
-  font-size: 13px;
-  line-height: 1.2;
-  cursor: pointer;
-  transition: color @transition-fast;
-
-  &:hover {
-    color: var(--color-primary);
-  }
-}
-
-.playlistScroll {
-  flex: auto;
-  min-height: 0;
-  --recommend-content-left: 34px;
-  --recommend-content-right: 34px;
-  --recommend-carousel-gutter: 56px;
-  padding: 16px var(--recommend-content-right) 28px var(--recommend-content-left);
-  box-sizing: border-box;
-  overflow-y: auto;
-  overflow-x: hidden;
-}
-
-.homeFlow {
-  display: flex;
-  flex-flow: column nowrap;
-  gap: 30px;
-}
-
-.noitem {
-  flex: auto;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-font-label);
-  font-size: 14px;
-}
-
-@media (max-width: 720px) {
-  .sectionHead {
-    padding: 14px 16px 8px;
-  }
-
-  .playlistScroll {
-    --recommend-content-left: 24px;
-    --recommend-content-right: 24px;
-    --recommend-carousel-gutter: 42px;
-    padding: 14px var(--recommend-content-right) 22px var(--recommend-content-left);
+@media (max-height: 640px) {
+  .playlists {
+    grid-template-columns: repeat(auto-fill, minmax(7.75rem, 1fr));
+    gap: 20px 18px;
   }
 }
 </style>

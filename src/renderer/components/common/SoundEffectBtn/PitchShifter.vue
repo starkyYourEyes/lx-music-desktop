@@ -1,18 +1,20 @@
 <template>
-  <div :class="$style.contnet">
-    <div class="player__sound_effect_title" :class="$style.header">
-      <h3>
-        {{ $t('player__sound_effect_pitch_shifter') }}
-        <svg-icon class="help-icon" name="information-slab-circle-outline" :aria-label="$t('player__sound_effect_pitch_shifter_tip')" />
-      </h3>
-      <base-btn min @click="handleReset">{{ $t('player__sound_effect_pitch_shifter_reset_btn') }}</base-btn>
+  <div :class="$style.pitch">
+    <div :class="$style.header">
+      <h3 id="sound_effect_pitch" :class="$style.title">{{ $t('player__sound_effect_pitch_shifter') }}</h3>
+      <button type="button" class="tool-btn" @click="handleReset">
+        <svg-icon name="ui-reset" />{{ $t('player__sound_effect_pitch_shifter_reset_btn') }}
+      </button>
     </div>
-    <div :class="$style.eqList">
-      <div :class="$style.eqItem">
-        <span :class="$style.label">{{ label }}</span>
-        <base-slider-bar :class="$style.slider" :value="semitones" :min="-12" :max="12" :step="1" :origin="0" :default-value="0" :keyboard="true" @change="handleUpdatePitch" @commit="handleCommitPitch" />
-      </div>
+    <div :class="$style.row">
+      <span :class="$style.label">{{ label }}</span>
+      <base-slider-bar
+        :class="$style.slider" aria-labelledby="sound_effect_pitch" :value="semitones" :min="-12" :max="12" :step="1" :origin="0"
+        :default-value="0" :keyboard="true" @change="handleUpdatePitch" @commit="handleCommitPitch"
+      />
+      <span :class="$style.scale" aria-hidden="true"><span>−12</span><span>0</span><span>+12</span></span>
     </div>
+    <p :class="$style.note">{{ $t('player__sound_effect_pitch_shifter_tip') }}</p>
   </div>
 </template>
 
@@ -47,77 +49,74 @@ const handleCommitPitch = () => {
 </script>
 
 <style lang="less" module>
-.contnet {
+@import './controls.less';
+
+.pitch {
   display: flex;
   flex-flow: column nowrap;
-  gap: 8px;
-  min-height: 0;
-  flex: none;
-}
-.header {
-  display: flex;
-  flex-flow: row nowrap;
-  justify-content: space-between;
-  align-items: center;
-  padding-bottom: 5px;
-  // padding-top: 5px;
-}
-.eqList {
-  display: flex;
-  flex-flow: column nowrap;
-  gap: 15px;
-  width: 100%;
-}
-.eqItem {
-  display: flex;
-  flex-flow: row nowrap;
-  gap: 8px;
-}
-.label {
-  flex: none;
-  // Wide enough for "+12 semitones" so the slider does not resize under the cursor.
-  min-width: 84px;
-  font-size: 12px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.value {
-  flex: none;
-  width: 40px;
-  font-size: 12px;
-  text-align: center;
-
-  &.active {
-    color: var(--color-primary-font);
-  }
-}
-
-.footer {
-  display: flex;
-  flex-flow: row nowrap;
-  // justify-content: space-between;
-  justify-content: center;
-  align-items: center;
-  // font-size: 13px;
-  span {
-    line-height: 1.2;
-  }
-}
-
-.slider {
-  flex: auto;
-}
-
-.checkbox {
-  margin-right: 10px;
-  font-size: 13px;
-}
-
-.saveList {
-  display: flex;
-  flex-flow: row wrap;
-  margin-top: 10px;
   gap: 10px;
 }
 
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+}
+
+.label {
+  // Wide enough for "+12 semitones" so the slider does not resize under the cursor.
+  min-width: 96px;
+  font-size: 13.5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.row > .slider {
+  .mixin-slider();
+  width: 100%;
+}
+
+.scale {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-font-label);
+
+  // The outer numbers are equally wide, so that the 0 stands in the middle.
+  > span {
+    width: 28px;
+    text-align: center;
+
+    &:first-child {
+      text-align: left;
+    }
+    &:last-child {
+      text-align: right;
+    }
+  }
+}
+
+.note {
+  max-width: 560px;
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-line;
+  color: var(--color-font-label);
+}
 </style>

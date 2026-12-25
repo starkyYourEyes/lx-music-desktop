@@ -5,6 +5,7 @@ import {
   getDatabaseHealth,
   init,
 } from './db'
+import { collectOwnGarbage } from '../../utils/heap'
 import { exposeWorker } from '../utils/worker'
 import { list, lyric, musicUrlCache, otherSourceCache, audioCache, download, dislike_list, account_profile, app_state, playback, phase3, phase4, cacheLifecycle } from './modules/index'
 import type { CachePhase4Result, CachePhasePrerequisiteV1 } from '../../../common/storage/cachePhase'
@@ -34,6 +35,7 @@ const common = {
   close,
   flush,
   getDatabaseHealth,
+  collectGarbage: collectOwnGarbage,
 }
 
 exposeWorker(Object.assign(common, list, lyric, musicUrlCache, otherSourceCache, audioCache, download, dislike_list, account_profile, app_state, playback, phase3, phase4, cacheLifecycle))

@@ -620,10 +620,9 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
               : { cacheKey: { ...authorizedKey, quality: resolved.reportedQuality ?? resolved.resolvedQuality } satisfies AuthorizedMusicUrlKeyV1 }),
             deadlineAt: options.clock.now() + MEDIA_VALIDATION_TIMEOUT,
           })
-          return wrapCandidateWithStreamCache(
-            candidate,
-            options.musicInfo.source == 'local' ? musicInfo : options.musicInfo,
-          )
+          // A match from another platform is cached as itself. Under the song's own key it would
+          // replace the song for good, because a complete file is played without asking any source.
+          return wrapCandidateWithStreamCache(candidate, musicInfo)
         } catch (error) {
           const failure = normalizeFailure(error, attempt.apiId, musicInfo.source)
           if (failure.scope != 'candidate') throw failure
@@ -683,8 +682,9 @@ export const createPlaybackResolveSession: CreatePlaybackResolveSession = option
         fallback = null
       }
       if (state != 'active') throw terminalFailure ?? createSessionCancellation('stop')
-      if (fallback != null && matchesQuality(options.requestedQuality, fallback.quality, options.strictQuality) &&
-        (!options.strictQuality || fallback.qualityConfirmed)) {
+      // Nothing online is left to try, so only strict mode turns down a file for its quality.
+      if (fallback != null && (!options.strictQuality ||
+        (fallback.qualityConfirmed && matchesQuality(options.requestedQuality, fallback.quality, true)))) {
         const candidate = makeCandidate({
           origin: 'cache',
           quality: fallback.quality,

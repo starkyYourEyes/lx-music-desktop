@@ -8,6 +8,7 @@ import { appSetting } from '@renderer/store/setting'
 import { isPrivateFmMode } from '@renderer/store/privateFm/state'
 import { preparePrivateFmQueue } from '@renderer/store/privateFm/action'
 import { loadDailyRecommendSongs } from '@renderer/store/dailyRecommend/action'
+import { getErrorMessage } from '@renderer/utils/errorMessage'
 import {
   getRecommendationRevision,
   isRecommendationRequestCurrent,
@@ -52,17 +53,18 @@ export const useRecommendData = ({
 }: {
   accountKey: ComputedRef<string | null>
   isExploreMode: ComputedRef<boolean>
-  playlistScrollRef: { value: HTMLElement | null }
+  /** What scrolls, as far as this needs to know it. */
+  playlistScrollRef: { value: { getScrollTop: () => number, scrollTo: (top: number) => void } | null }
   onHomeSongsUpdated: () => void
 }) => {
   const isLoadingPlaylists = ref(false)
+  /** Whether anything was asked for yet. The page looks up the account first. */
+  const hasAsked = ref(false)
   const playlistLoadError = ref('')
   const recommendPlaylists = ref<LX.Netease.Playlist[]>([])
   const homeRecommendation = shallowRef<LX.Netease.HomeRecommendation | null>(null)
-  const isRefreshingStyleSongs = ref(false)
-  const isRefreshingSimilarSongs = ref(false)
-  const isRefreshingRecommendPlaylists = ref(false)
 
+  let shownPlaylistsKey = ''
   let activeAccountKey = accountKey.value
   let accountRevision = 0
   const loadRevisions = new Map<string, number>()
@@ -120,16 +122,16 @@ export const useRecommendData = ({
   }
 
   const saveScrollPosition = () => {
-    recommendScrollCache.set(scrollCacheKey.value, playlistScrollRef.value?.scrollTop ?? 0)
+    recommendScrollCache.set(scrollCacheKey.value, playlistScrollRef.value?.getScrollTop() ?? 0)
   }
 
   const restoreScrollPosition = async(key = scrollCacheKey.value, context?: LoadRequestContext) => {
-    const scrollTop = recommendScrollCache.get(key)
-    if (scrollTop == null) return
+    const scrollTop = recommendScrollCache.get(key) ?? 0
     await nextTick()
+    if (!playlistScrollRef.value) return
     requestAnimationFrame(() => {
       if (context && !isCurrentRequest(context)) return
-      if (playlistScrollRef.value) playlistScrollRef.value.scrollTop = scrollTop
+      playlistScrollRef.value?.scrollTo(scrollTop)
     })
   }
 
@@ -160,18 +162,11 @@ export const useRecommendData = ({
     )
   })
 
-  const playlistNoItemText = computed(() => {
-    if (isExploreMode.value) {
-      if (isLoadingPlaylists.value) return '推荐歌单加载中...'
-      if (playlistLoadError.value) return playlistLoadError.value
-      if (!recommendPlaylists.value.length) return '暂时没有拿到推荐歌单'
-      return ''
-    }
-
-    if (isLoadingPlaylists.value && !hasHomeContent.value) return '推荐内容加载中...'
-    if (playlistLoadError.value && !hasHomeContent.value) return playlistLoadError.value
-    if (!hasHomeContent.value) return '暂时没有拿到推荐内容'
-    return ''
+  /** Whether there is content to show, and if not, why. */
+  const contentStatus = computed((): 'ready' | 'loading' | 'failed' | 'empty' => {
+    if (isExploreMode.value ? recommendPlaylists.value.length : hasHomeContent.value) return 'ready'
+    if (isLoadingPlaylists.value || !hasAsked.value) return 'loading'
+    return playlistLoadError.value ? 'failed' : 'empty'
   })
 
   const clearVisibleState = () => {
@@ -179,9 +174,11 @@ export const useRecommendData = ({
     homeRecommendation.value = null
     playlistLoadError.value = ''
     isLoadingPlaylists.value = false
-    isRefreshingStyleSongs.value = false
-    isRefreshingSimilarSongs.value = false
-    isRefreshingRecommendPlaylists.value = false
+    hasAsked.value = false
+    for (const { isRefreshing, refreshError } of [styleSongsRefresh, similarSongsRefresh, recommendPlaylistsRefresh]) {
+      isRefreshing.value = false
+      refreshError.value = ''
+    }
   }
 
   const handleAccountChange = () => {
@@ -282,8 +279,12 @@ export const useRecommendData = ({
     let context = createLoadRequestContext()
     const cachedList = forceRefresh ? null : getRecommendPlaylistCache(context.recommendPlaylistCacheKey)
     const cachedHome = forceRefresh || context.isExploreMode ? null : getHomeRecommendationCache(context.homeRecommendationCacheKey)
+    // Home and the explore mode have playlists of their own.
     if (cachedList) recommendPlaylists.value = cachedList
+    else if (shownPlaylistsKey != context.recommendPlaylistCacheKey) recommendPlaylists.value = []
+    shownPlaylistsKey = context.recommendPlaylistCacheKey
     if (cachedHome) homeRecommendation.value = cachedHome
+    hasAsked.value = true
     if (!forceRefresh && (context.isExploreMode ? !!cachedList : hasCoreHomeContent(cachedHome))) {
       isLoadingPlaylists.value = isContextLoading(context)
       await restoreScrollPosition(context.scrollCacheKey, context)
@@ -293,15 +294,18 @@ export const useRecommendData = ({
     context = claimLoadRequest(context)
     isLoadingPlaylists.value = true
     playlistLoadError.value = ''
+    for (const { refreshError } of [styleSongsRefresh, similarSongsRefresh, recommendPlaylistsRefresh]) refreshError.value = ''
 
-    const errors: any[] = []
+    // Of the request that has the content of the page. The others only add to it.
+    let loadError: unknown = null
     const baseTask = fetchBaseRecommendPlaylists(context, forceRefresh)
       .then(list => {
         if (!isCurrentRequest(context)) return null
         recommendPlaylists.value = list
         return null
       }).catch(err => {
-        if (isCurrentRequestOwner(context)) errors.push(err)
+        if (context.isExploreMode) loadError = err
+        else console.warn('Load recommended playlists failed:', err)
         return null
       })
 
@@ -319,7 +323,7 @@ export const useRecommendData = ({
         if (didMerge) onHomeSongsUpdated()
         return null
       }).catch(err => {
-        if (isCurrentRequestOwner(context)) errors.push(err)
+        loadError = err
         return null
       })
       : Promise.resolve<LX.Netease.HomeRecommendation | null>(null)
@@ -356,12 +360,10 @@ export const useRecommendData = ({
       await Promise.all(blockingTasks)
       void Promise.all(backgroundTasks)
       if (!isCurrentRequest(context)) return
-      if (errors.length && (context.isExploreMode ? !recommendPlaylists.value.length : !hasHomeContent.value)) {
-        playlistLoadError.value = errors[0]?.message ?? '推荐内容加载失败'
-      }
+      if (loadError) playlistLoadError.value = getErrorMessage(loadError)
       if (forceRefresh) {
         setTimeout(() => {
-          playlistScrollRef.value?.scrollTo({ top: 0 })
+          playlistScrollRef.value?.scrollTo(0)
         })
       } else {
         await restoreScrollPosition(context.scrollCacheKey, context)
@@ -399,71 +401,40 @@ export const useRecommendData = ({
     return isVisible
   }
 
-  const handleRefreshStyleSongs = async() => {
-    if (!isEnabled()) return
-    if (isRefreshingStyleSongs.value) return
-    const context = createAccountRequestContext()
-    isRefreshingStyleSongs.value = true
-    playlistLoadError.value = ''
-    try {
-      const data = await getNeteaseHomeRecommendation({
-        forceRefresh: true,
-        playlistLimit: HOME_RECOMMEND_PLAYLIST_LIMIT,
-        songLimit: HOME_SONG_LIMIT,
-        sections: ['styleSongs'],
-      })
-      mergeHomeRecommendation({
-        styleSongsTitle: data.styleSongsTitle,
-        styleSongs: data.styleSongs,
-      }, context)
-    } catch (err: any) {
-      if (isCurrentAccountRequest(context)) playlistLoadError.value = err?.message ?? '风格推荐歌曲刷新失败'
-    } finally {
-      if (isCurrentAccountRequest(context)) isRefreshingStyleSongs.value = false
+  /** Loads one section again. What it had stays when that fails. */
+  const createSectionRefresh = (
+    section: 'styleSongs' | 'similarSongs' | 'recommendPlaylists',
+    failure: string,
+    getContent: (data: LX.Netease.HomeRecommendation) => Partial<LX.Netease.HomeRecommendation>,
+  ) => {
+    const isRefreshing = ref(false)
+    const refreshError = ref('')
+    const refresh = async() => {
+      if (!isEnabled() || isRefreshing.value) return
+      const context = createAccountRequestContext()
+      isRefreshing.value = true
+      refreshError.value = ''
+      try {
+        const data = await getNeteaseHomeRecommendation({
+          forceRefresh: true,
+          playlistLimit: HOME_RECOMMEND_PLAYLIST_LIMIT,
+          songLimit: HOME_SONG_LIMIT,
+          sections: [section],
+        })
+        if (mergeHomeRecommendation(getContent(data), context) && section == 'similarSongs') onHomeSongsUpdated()
+      } catch (err) {
+        console.warn(`Refresh ${section} failed:`, err)
+        if (isCurrentAccountRequest(context)) refreshError.value = failure
+      } finally {
+        if (isCurrentAccountRequest(context)) isRefreshing.value = false
+      }
     }
+    return { isRefreshing, refreshError, refresh }
   }
 
-  const handleRefreshSimilarSongs = async() => {
-    if (!isEnabled()) return
-    if (isRefreshingSimilarSongs.value) return
-    const context = createAccountRequestContext()
-    isRefreshingSimilarSongs.value = true
-    playlistLoadError.value = ''
-    try {
-      const data = await getNeteaseHomeRecommendation({
-        forceRefresh: true,
-        playlistLimit: HOME_RECOMMEND_PLAYLIST_LIMIT,
-        songLimit: HOME_SONG_LIMIT,
-        sections: ['similarSongs'],
-      })
-      if (mergeHomeRecommendation({ similarSongs: data.similarSongs }, context)) onHomeSongsUpdated()
-    } catch (err: any) {
-      if (isCurrentAccountRequest(context)) playlistLoadError.value = err?.message ?? '红心相似歌曲刷新失败'
-    } finally {
-      if (isCurrentAccountRequest(context)) isRefreshingSimilarSongs.value = false
-    }
-  }
-
-  const handleRefreshRecommendPlaylists = async() => {
-    if (!isEnabled()) return
-    if (isRefreshingRecommendPlaylists.value) return
-    const context = createAccountRequestContext()
-    isRefreshingRecommendPlaylists.value = true
-    playlistLoadError.value = ''
-    try {
-      const data = await getNeteaseHomeRecommendation({
-        forceRefresh: true,
-        playlistLimit: HOME_RECOMMEND_PLAYLIST_LIMIT,
-        songLimit: HOME_SONG_LIMIT,
-        sections: ['recommendPlaylists'],
-      })
-      mergeHomeRecommendation({ recommendPlaylists: data.recommendPlaylists }, context)
-    } catch (err: any) {
-      if (isCurrentAccountRequest(context)) playlistLoadError.value = err?.message ?? '推荐歌单刷新失败'
-    } finally {
-      if (isCurrentAccountRequest(context)) isRefreshingRecommendPlaylists.value = false
-    }
-  }
+  const styleSongsRefresh = createSectionRefresh('styleSongs', '风格推荐歌曲刷新失败', ({ styleSongsTitle, styleSongs }) => ({ styleSongsTitle, styleSongs }))
+  const similarSongsRefresh = createSectionRefresh('similarSongs', '红心相似歌曲刷新失败', ({ similarSongs }) => ({ similarSongs }))
+  const recommendPlaylistsRefresh = createSectionRefresh('recommendPlaylists', '推荐歌单刷新失败', ({ recommendPlaylists }) => ({ recommendPlaylists }))
 
   const isEnabled = useRecommendationPage('neteaseRecommend', () => {
     ++accountRevision
@@ -484,18 +455,13 @@ export const useRecommendData = ({
     homeSimilarSongs,
     homeRecommendPlaylists,
     homeCharts,
-    hasHomeContent,
-    playlistNoItemText,
-    isRefreshingStyleSongs,
-    isRefreshingSimilarSongs,
-    isRefreshingRecommendPlaylists,
+    contentStatus,
+    styleSongsRefresh,
+    similarSongsRefresh,
+    recommendPlaylistsRefresh,
     loadRecommendPlaylists,
     handleAccountChange,
     handleRefresh: async() => loadRecommendPlaylists(true),
-    handleRefreshStyleSongs,
-    handleRefreshSimilarSongs,
-    handleRefreshRecommendPlaylists,
     saveScrollPosition,
-    restoreScrollPosition,
   }
 }

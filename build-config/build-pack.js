@@ -46,6 +46,7 @@ const options = {
   },
   extraResources: [
     './licenses',
+    { from: './LICENSE', to: 'licenses/Apache-2.0.txt' },
   ],
   publish: [
     {
@@ -71,7 +72,9 @@ const winOptions = {
     allowToChangeInstallationDirectory: true,
     // differentialPackage: true,
     license: './licenses/license.rtf',
-    shortcutName: 'LX Music',
+    shortcutName: PROJECT_IDENTITY.displayName,
+    uninstallDisplayName: `${PROJECT_IDENTITY.displayName} \${version}`,
+    include: './build-config/installer.nsh',
   },
 }
 /**
@@ -131,7 +134,7 @@ const macOptions = {
         path: '/Applications',
       },
     ],
-    title: 'LX Music v${version}',
+    title: `${PROJECT_IDENTITY.displayName} v\${version}`,
   },
 }
 

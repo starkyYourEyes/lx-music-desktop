@@ -3,31 +3,22 @@ dt#listening_time 听歌时间
 dd
   div(:class="$style.hero")
     div(:class="$style.heroText")
-      p(:class="$style.kicker") Listening Time
-      h3(:class="$style.total") {{ totalLabel }}
-      p(:class="$style.caption") 只统计真实播放经过的时间，暂停、快进和切歌不会重复累计。
+      p(:class="$style.label") 累计听歌
+      p(:class="$style.total") {{ totalLabel }}
+      p.tip 只统计真实播放经过的时间，暂停、快进和切歌不会重复累计。
     div(:class="$style.ring" :style="ringStyle")
       span {{ todayPercent }}%
-      small 今日
-
-dd
-  h3 今日概览
-  div(:class="$style.statsGrid")
-    div(:class="$style.statItem")
-      svg-icon(name="play-outline" :class="$style.statIcon")
-      div
-        p(:class="$style.statLabel") 今日
-        strong {{ todayLabel }}
-    div(:class="$style.statItem")
-      svg-icon(name="headphones" :class="$style.statIcon")
-      div
-        p(:class="$style.statLabel") 本周
-        strong {{ weekLabel }}
-    div(:class="$style.statItem")
-      svg-icon(name="music" :class="$style.statIcon")
-      div
-        p(:class="$style.statLabel") 已记录歌曲
-        strong {{ songCount }} 首
+      small 每天 {{ dayGoalHours }} 小时
+  div(:class="$style.stats")
+    div
+      p(:class="$style.label") 今日
+      strong {{ todayLabel }}
+    div
+      p(:class="$style.label") 本周
+      strong {{ weekLabel }}
+    div
+      p(:class="$style.label") 听过的歌曲
+      strong {{ songCount }} 首
 
 dd
   h3 最近 7 天
@@ -38,17 +29,26 @@ dd
         div(:class="$style.weekFill" :style="{ width: `${item.width}%` }")
       span(:class="$style.weekDuration") {{ item.duration }}
 
+dd(v-if="devices.length")
+  h3 各设备
+  div(:class="$style.weekList")
+    div(v-for="(item, index) in devices" :key="index" :class="[$style.weekRow, $style.deviceRow]")
+      span(:class="$style.weekLabel" :title="item.name") {{ item.name }}
+      div(:class="$style.weekTrack" aria-hidden="true")
+        div(:class="$style.weekFill" :style="{ width: `${item.width}%` }")
+      span(:class="$style.weekDuration") {{ item.duration }}
+  p.tip 这一页的数字都是所有设备的合计。
+
 dd
   h3 最常听
-  div(v-if="topSongs.length" :class="$style.songList" role="list")
+  div.scroll(v-if="topSongs.length" :class="$style.songList" role="list")
     div(v-for="song in topSongs" :key="song.key" :class="$style.songItem" role="listitem")
       span(:class="$style.songRank") {{ song.rank }}
       div(:class="$style.songMeta")
         strong {{ song.name }}
         span {{ song.singer || '未知歌手' }}
       em 播放 {{ song.playCount }} 次
-  div(v-else :class="$style.empty")
-    | 暂无播放记录
+  p.tip(v-else) 听过的歌曲会按播放次数排在这里。
 </template>
 
 <script>
@@ -96,233 +96,208 @@ export default {
       '--progress': `${todayPercent.value * 3.6}deg`,
     }))
     const topSongs = computed(() => rankTracksByPlayCount(listeningTimeStats.tracks, 100))
+    // 只有这一台设备时不用列出来
+    const devices = computed(() => {
+      const others = listeningTimeStats.devices.filter(item => item.playedMs > 0)
+      if (!others.length) return []
+      const ownMs = listeningTimeStats.total.playedMs - others.reduce((sum, item) => sum + item.playedMs, 0)
+      const items = [{ name: '这台电脑', playedMs: ownMs }, ...others].sort((a, b) => b.playedMs - a.playedMs)
+      return items.map(({ name, playedMs }) => ({
+        name: name || '未命名的设备',
+        duration: formatListeningTime(playedMs / 1000),
+        width: playedMs / items[0].playedMs * 100,
+      }))
+    })
 
     return {
       totalLabel: computed(() => formatListeningTime(listeningTimeStats.total.playedMs / 1000)),
       todayLabel: computed(() => formatListeningTime(todaySeconds.value)),
       weekLabel: computed(() => formatListeningTime(weekSeconds.value)),
-      songCount: computed(() => listeningTimeStats.tracks.filter(song => song.playCount > 0).length),
+      songCount: computed(() => listeningTimeStats.tracks.filter(song => song.playCount > 0 || song.playedMs > 0).length),
       todayPercent,
+      dayGoalHours: DAY_GOAL_SECONDS / 3600,
       ringStyle,
       weekItems,
       topSongs,
+      devices,
     }
   },
 }
 </script>
 
 <style lang="less" module>
+@import '@renderer/assets/styles/layout.less';
+
 .hero {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  min-height: 138px;
 }
 .heroText {
   min-width: 0;
 }
-.kicker {
-  color: var(--color-primary);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0;
-  margin-bottom: 8px;
+.label {
+  font-size: 13px;
+  color: var(--color-font-label);
 }
 .total {
-  color: var(--color-font);
-  font-size: 30px !important;
-  line-height: 1.15;
-  margin: 0 0 10px !important;
-  font-weight: 750;
-}
-.caption {
-  color: var(--color-font-label);
-  line-height: 1.6;
+  margin: 2px 0 8px;
+  font-size: 30px;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -.01em;
 }
 .ring {
   --progress: 0deg;
-  flex: 0 0 116px;
-  width: 116px;
-  height: 116px;
-  border-radius: 50%;
+  position: relative;
+  flex: none;
+  width: 112px;
+  height: 112px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background:
-    radial-gradient(circle at center, var(--color-content-background) 0 58%, transparent 59%),
-    conic-gradient(var(--color-primary) var(--progress), var(--color-primary-alpha-900) 0);
-  box-shadow: inset 0 0 0 1px var(--color-primary-alpha-900);
+
+  // A gradient cut to a ring, so that the page shows through its middle.
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: conic-gradient(var(--color-accent) var(--progress), var(--color-fill-strong) 0);
+    -webkit-mask: radial-gradient(circle, transparent calc(70% - 8px), #000 calc(70% - 7px));
+  }
 
   span {
-    color: var(--color-font);
     font-size: 22px;
-    font-weight: 760;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
   }
   small {
+    margin-top: 2px;
+    font-size: 12px;
     color: var(--color-font-label);
-    margin-top: 4px;
   }
 }
-.statsGrid {
+.stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-.statItem {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  padding: 14px;
-  border-radius: 8px;
-  background: var(--color-primary-alpha-900);
-}
-.statIcon {
-  flex: 0 0 28px;
-  width: 28px;
-  height: 28px;
-  color: var(--color-primary);
-}
-.statLabel {
-  color: var(--color-font-label);
-  margin-bottom: 5px;
-}
-.statItem strong {
-  color: var(--color-font);
-  font-size: 18px;
-  font-weight: 740;
+  margin-top: 18px;
+  border-top: 1px solid var(--color-line);
+
+  > div {
+    padding: 14px 0 0;
+
+    + div {
+      padding-left: 20px;
+    }
+  }
+  strong {
+    display: block;
+    margin-top: 2px;
+    font-size: 18px;
+    font-weight: 600;
+  }
 }
 .weekList {
   display: grid;
-  gap: 10px;
+  gap: 4px;
 }
 .weekRow {
   display: grid;
-  grid-template-columns: 82px minmax(0, 1fr) 92px;
+  grid-template-columns: 5rem minmax(0, 1fr) 6rem;
   align-items: center;
   gap: 12px;
   min-height: 28px;
 }
+.deviceRow {
+  grid-template-columns: minmax(5rem, 25%) minmax(0, 1fr) 6rem;
+
+  .weekLabel {
+    .mixin-ellipsis-1();
+  }
+}
 .weekLabel,
 .weekDuration {
-  color: var(--color-font-label);
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
 }
+.weekLabel {
+  color: var(--color-font-label);
+}
 .weekTrack {
-  width: 100%;
-  height: 10px;
-  border-radius: 3px;
-  background: var(--color-primary-alpha-900);
+  height: 8px;
+  border-radius: 4px;
+  background: var(--color-fill);
   overflow: hidden;
 }
 .weekFill {
   height: 100%;
   border-radius: inherit;
-  background: var(--color-primary);
-  transition: width .25s ease;
+  background: var(--color-accent);
 }
 .weekDuration {
-  color: var(--color-font);
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 .songList {
   height: 420px;
   overflow-y: auto;
-  border-top: 1px solid var(--color-primary-alpha-900);
-  border-bottom: 1px solid var(--color-primary-alpha-900);
 }
 .songItem {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) minmax(88px, auto);
+  grid-template-columns: 2rem minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  min-height: 54px;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--color-primary-alpha-900);
+  min-height: 52px;
+  padding-right: 10px;
 
-  &:last-child {
-    border-bottom: 0;
+  + .songItem {
+    border-top: 1px solid var(--color-line);
+  }
+
+  em {
+    font-size: 13px;
+    font-style: normal;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-font-label);
   }
 }
 .songRank {
   color: var(--color-font-label);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  text-align: center;
 }
 .songMeta {
   min-width: 0;
   display: grid;
-  gap: 4px;
+  gap: 2px;
 
   strong,
   span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    .mixin-ellipsis-1();
   }
   strong {
-    color: var(--color-font);
-    font-weight: 650;
+    font-weight: 500;
   }
   span {
     color: var(--color-font-label);
-    font-size: 12px;
+    font-size: 12.5px;
   }
-}
-.songItem em {
-  min-width: 0;
-  max-width: min(180px, 40vw);
-  color: var(--color-primary);
-  font-size: 12px;
-  font-style: normal;
-  font-weight: 650;
-  overflow-wrap: anywhere;
-  text-align: right;
-}
-.empty {
-  padding: 22px;
-  border-radius: 8px;
-  color: var(--color-font-label);
-  background: var(--color-primary-alpha-900);
 }
 
 @media (max-width: 860px) {
-  .hero {
-    align-items: flex-start;
-  }
-  .statsGrid {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 520px) {
-  .hero {
-    gap: 12px;
+  .total {
+    font-size: 24px;
   }
   .ring {
-    flex-basis: 88px;
     width: 88px;
     height: 88px;
-  }
-  .total {
-    font-size: 24px !important;
-  }
-  .weekRow {
-    grid-template-columns: 68px minmax(0, 1fr) 78px;
-    gap: 8px;
-  }
-  .songList {
-    height: 360px;
-  }
-  .songItem {
-    grid-template-columns: 30px minmax(0, 1fr) minmax(76px, auto);
-    gap: 8px;
-    padding-inline: 4px;
+
+    span {
+      font-size: 18px;
+    }
   }
 }
 </style>

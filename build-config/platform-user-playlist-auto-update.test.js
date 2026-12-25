@@ -16,6 +16,7 @@ test('ordinary update settings exclude cached platform playlists while preservin
   const component = loadVueSfc(path.join(root, 'src/renderer/views/List/MyList/components/ListUpdateModal.vue'), {
     vue,
     '@common/utils/vueTools': vue,
+    '@root/lang': { useI18n: () => key => key },
     '@renderer/store/list/state': { userLists, fetchingListStatus: {}, listUpdateTimes: {} },
     '@renderer/store/list/syncSourceList': async list => { refreshes.push(list.id) },
     '@renderer/utils/musicSdk': { wy: { songList: {} }, tx: { songList: {} }, kg: { songList: {} } },
@@ -24,7 +25,7 @@ test('ordinary update settings exclude cached platform playlists while preservin
       setListAutoUpdate: async(id, enabled) => { autoUpdates.push([id, enabled]) },
     },
   }).default
-  const state = component.setup()
+  const state = component.setup({ visible: true })
   assert.deepEqual(state.lists.value.map(list => list.id), ['imported'])
   state.handleUpdate(state.lists.value[0])
   state.handleChangeAutoUpdate(state.lists.value[0], true)

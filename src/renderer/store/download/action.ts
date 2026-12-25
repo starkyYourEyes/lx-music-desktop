@@ -84,9 +84,9 @@ const releaseTask = (run: TaskRun) => {
   }
 }
 
+// Read once. Later changes go to the database and to this list, which may also become empty again.
 let loadingList: Promise<LX.Download.ListItem[]> | undefined
 export const getDownloadList = async(): Promise<LX.Download.ListItem[]> => {
-  if (downloadList.length) return downloadList
   return loadingList ??= downloadTasksGet().then(list => {
     for (const downloadInfo of list) {
       markRaw(downloadInfo.metadata)
@@ -97,7 +97,10 @@ export const getDownloadList = async(): Promise<LX.Download.ListItem[]> => {
     }
     arrPush(downloadList, list)
     return downloadList
-  }).finally(() => { loadingList = undefined })
+  }).catch(error => {
+    loadingList = undefined
+    throw error
+  })
 }
 
 const addTasks = async(list: LX.Download.ListItem[]) => {
@@ -274,7 +277,7 @@ const getDownloadExt = (url: string, quality: LX.Quality): LX.Download.FileExt =
   try {
     const ext = new URL(url).pathname.split('.').at(-1)?.toLowerCase()
     if (ext == 'flac' || ext == 'mp3' || ext == 'wav' || ext == 'ape' || ext == 'm4a' || ext == 'ogg') return ext
-    if (ext == 'mp4') return 'm4a'
+    if (ext == 'mp4' || ext == 'm4s') return 'm4a'
   } catch {}
   return qualityExtension(quality)
 }
@@ -340,6 +343,8 @@ export const postProcessArchivedDownload = async(downloadInfo: LX.Download.ListI
 }
 
 export const upsertCompletedDownloadTask = async(downloadInfo: LX.Download.ListItem): Promise<void> => {
+  // Playback archives songs before anything else has needed the list.
+  await getDownloadList()
   const existing = downloadList.find(item => item.id == downloadInfo.id)
   if (existing != null) {
     existing.metadata.reportedQuality = downloadInfo.metadata.reportedQuality
@@ -369,7 +374,8 @@ const finishTask = async(run: TaskRun, message?: string): Promise<void> => {
     let resultMessage = message
     await run.start.catch(() => {})
     await Promise.allSettled(run.refreshing)
-    if (!resultMessage) {
+    // Some errors have an empty text, so only a missing message means success.
+    if (resultMessage == null) {
       // A downloaded file remains owned until both independent write paths settle.
       downloadInfo.progress = 100
       downloadInfo.isComplate = true
@@ -381,7 +387,7 @@ const finishTask = async(run: TaskRun, message?: string): Promise<void> => {
       }
     }
     if (run.started) await window.lx.worker.download.removeTask(downloadInfo.id)
-    setStatus(downloadInfo, resultMessage ? DOWNLOAD_STATUS.ERROR : DOWNLOAD_STATUS.COMPLETED, resultMessage)
+    setStatus(downloadInfo, resultMessage == null ? DOWNLOAD_STATUS.COMPLETED : DOWNLOAD_STATUS.ERROR, resultMessage === '' ? undefined : resultMessage)
     releaseTask(run)
     void checkStartTask()
     if (writeError) throw writeError

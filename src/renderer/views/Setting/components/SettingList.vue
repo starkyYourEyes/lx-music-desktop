@@ -1,7 +1,7 @@
 <template lang="pug">
 dt#list {{ $t('setting__list_and_search') }}
 SettingGroup
-  SettingRow(:label="$t('setting__list_action_btn')" label-for="setting_list_actionButtonsVisible_enable")
+  SettingRow(:label="$t('setting__list_action_btn')" :description="$t('setting__list_action_btn_tip')" label-for="setting_list_actionButtonsVisible_enable")
     template(#control)
       SettingSwitch(id="setting_list_actionButtonsVisible_enable" :model-value="appSetting['list.actionButtonsVisible']" @update:model-value="updateSetting({'list.actionButtonsVisible': $event})")
   SettingRow(:label="$t('setting__list_source')" label-for="setting_list_showSource_enable")

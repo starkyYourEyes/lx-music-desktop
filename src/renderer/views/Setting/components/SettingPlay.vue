@@ -37,20 +37,22 @@ SettingGroup(:title="$t('setting__play_transitions')" title-id="play_transitions
       SettingSwitch(id="setting_player_fadeEnabled" :model-value="appSetting['player.fadeEnabled']" @update:model-value="updateSetting({'player.fadeEnabled': $event})")
   SettingRow(indent :disabled="!appSetting['player.fadeEnabled']" :label="$t('setting__play_fadeDuration')" label-for="setting_player_fadeDuration")
     template(#control)
-      input#setting_player_fadeDuration(
-        type="range" min="50" max="1000" step="10" :disabled="!appSetting['player.fadeEnabled']"
-        :value="fadeDuration" @input="fadeDuration = $event.target.valueAsNumber" @change="updateSetting({'player.fadeDuration': $event.target.valueAsNumber})")
-      output(for="setting_player_fadeDuration") {{ fadeDuration }} ms
+      .range-control
+        input#setting_player_fadeDuration(
+          type="range" min="50" max="1000" step="10" :disabled="!appSetting['player.fadeEnabled']"
+          :value="fadeDuration" @input="fadeDuration = $event.target.valueAsNumber" @change="updateSetting({'player.fadeDuration': $event.target.valueAsNumber})")
+        output(for="setting_player_fadeDuration" :class="$style.duration") {{ fadeDuration }} ms
       base-btn(min :disabled="!appSetting['player.fadeEnabled']" @click="updateSetting({'player.fadeDuration': 300})") {{ $t('player__playback_rate_reset_btn') }}
   SettingRow(:disabled="!appSetting['player.preloadNext']" :label="$t('setting__play_crossfade')" :description="$t('setting__play_crossfade_tip')" label-for="setting_player_crossfade")
     template(#control)
       SettingSwitch(id="setting_player_crossfade" :disabled="!appSetting['player.preloadNext']" :model-value="appSetting['player.crossfadeEnabled']" @update:model-value="updateSetting({'player.crossfadeEnabled': $event})")
   SettingRow(indent :disabled="!canMix" :label="$t('setting__play_crossfadeDuration')" label-for="setting_player_crossfadeDuration")
     template(#control)
-      input#setting_player_crossfadeDuration(
-        type="range" min="1" max="10" step="1" :disabled="!canMix"
-        :value="crossfadeDuration" @input="crossfadeDuration = $event.target.valueAsNumber" @change="updateSetting({'player.crossfadeDuration': $event.target.valueAsNumber})")
-      output(for="setting_player_crossfadeDuration") {{ crossfadeDuration }} s
+      .range-control
+        input#setting_player_crossfadeDuration(
+          type="range" min="1" max="10" step="1" :disabled="!canMix"
+          :value="crossfadeDuration" @input="crossfadeDuration = $event.target.valueAsNumber" @change="updateSetting({'player.crossfadeDuration': $event.target.valueAsNumber})")
+        output(for="setting_player_crossfadeDuration" :class="$style.duration") {{ crossfadeDuration }} s
       base-btn(min :disabled="!canMix" @click="updateSetting({'player.crossfadeDuration': 3})") {{ $t('player__playback_rate_reset_btn') }}
   SettingRow(:label="$t('setting__play_skipSilentTail')" :description="$t('setting__play_skipSilentTail_tip')" label-for="setting_player_skipSilentTail")
     template(#control)
@@ -238,3 +240,12 @@ export default {
   },
 }
 </script>
+
+<style lang="less" module>
+// As wide as its longest text, so that the slider stays in place while it moves.
+.duration {
+  min-width: 62px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+</style>

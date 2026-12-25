@@ -1,41 +1,21 @@
 <template>
   <div :class="$style.localMusic">
-    <div :class="$style.header">
-      <div :class="$style.heading">
-        <h2>{{ $t('local_music') }}</h2>
-        <p>{{ $t('local_music__count', { count: localMusicList.length }) }}</p>
-      </div>
-      <div :class="$style.actions">
-        <button
-          type="button"
-          :class="$style.iconBtn"
-          :aria-label="$t('local_music__settings')"
-          @click="handleOpenSetting"
-        >
-          <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 493.23 436.47" space="preserve">
-            <use xlink:href="#icon-setting" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          :class="$style.iconBtn"
-          :disabled="isScanningLocalMusic"
-          :aria-label="$t('local_music__refresh')"
-          @click="handleRefresh"
-        >
-          <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24" space="preserve">
-            <use xlink:href="#icon-refresh" />
-          </svg>
-        </button>
-      </div>
-    </div>
-    <div :class="$style.list">
+    <common-page-header :title="$t('local_music')" :note="localMusicList.length ? $t('local_music__count', { count: localMusicList.length }) : ''">
+      <common-play-all-button v-if="localMusicList.length" :state="playState" @click="handlePlayAll" />
+      <button v-if="localMusicDirs.length" type="button" class="icon-btn" :disabled="isScanningLocalMusic" :aria-label="$t('local_music__refresh')" @click="handleRefresh">
+        <svg-icon name="ui-sync" :class="{ turning: isScanningLocalMusic }" />
+      </button>
+      <button type="button" class="icon-btn" :aria-label="$t('local_music__settings')" @click="handleOpenSetting">
+        <svg-icon name="ui-settings" />
+      </button>
+    </common-page-header>
+    <div v-if="localMusicList.length" :class="$style.list">
       <material-online-list
         :list="localMusicList"
         :page="1"
-        :limit="listLimit"
+        :limit="localMusicList.length"
         :total="localMusicList.length"
-        :no-item="noItem"
+        no-item=""
         source-tag
         direct-list-play
         local-music-upload
@@ -44,6 +24,19 @@
         @upload-webdav="handleUploadWebDAV"
       />
     </div>
+    <common-empty-state v-else-if="isScanningLocalMusic" :class="$style.empty" loading :message="$t('local_music__scanning')" />
+    <common-empty-state v-else-if="localMusicScanError" :class="$style.empty" icon="ui-warning" :message="$t('local_music__scan_error')" :detail="localMusicScanError">
+      <button type="button" class="pill-btn" @click="handleRefresh"><svg-icon name="ui-sync" /><span>{{ $t('retry') }}</span></button>
+    </common-empty-state>
+    <common-empty-state
+      v-else :class="$style.empty" icon="ui-music-folder"
+      :message="$t(localMusicDirs.length ? 'local_music__empty' : 'local_music__no_folders')"
+      :detail="$t(localMusicDirs.length ? 'local_music__empty_detail' : 'local_music__no_folders_detail')"
+    >
+      <button type="button" class="pill-btn" @click="handleOpenSetting">
+        <svg-icon name="ui-settings" /><span>{{ $t(localMusicDirs.length ? 'local_music__settings' : 'local_music__add_folder') }}</span>
+      </button>
+    </common-empty-state>
   </div>
 </template>
 
@@ -54,8 +47,9 @@ import { LIST_IDS } from '@common/constants'
 import { normalizeLocalMusicDirs } from '@common/utils/localMusicSettings'
 import { useI18n } from '@root/lang'
 import { dialog } from '@renderer/plugins/Dialog'
-import { playList } from '@renderer/core/player'
+import { playList, togglePlay } from '@renderer/core/player'
 import { setTempList } from '@renderer/store/list/action'
+import { getTempListPlayState } from '@renderer/store/player/listState'
 import { appSetting } from '@renderer/store/setting'
 import {
   loadLocalMusicList,
@@ -71,27 +65,26 @@ import {
 const router = useRouter()
 const t = useI18n()
 
-const listLimit = computed(() => Math.max(localMusicList.length, 1))
 const localMusicDirs = computed(() => normalizeLocalMusicDirs(appSetting['localMusic.dirs']))
-
-const noItem = computed(() => {
-  if (isScanningLocalMusic.value) return t('local_music__scanning')
-  if (localMusicScanError.value) return t('local_music__scan_failed', { message: localMusicScanError.value })
-  if (!localMusicDirs.value.length) return t('local_music__add_folder_first')
-  return localMusicList.length ? '' : t('local_music__empty')
-})
 
 const handleRefresh = async() => {
   try {
     await loadLocalMusicList(true)
   } catch (err) {
-    void dialog(t('local_music__scan_failed', { message: err.message ?? err }))
+    // Without songs the page itself says it.
+    if (localMusicList.length) void dialog(t('local_music__scan_failed', { message: err.message ?? err }))
   }
 }
 
 const handlePlayList = async(index) => {
   await setTempList(LOCAL_MUSIC_LIST_ID, [...localMusicList])
   playList(LIST_IDS.TEMP, index)
+}
+
+const playState = computed(() => getTempListPlayState(LOCAL_MUSIC_LIST_ID))
+const handlePlayAll = () => {
+  if (playState.value == 'none') void handlePlayList(0)
+  else togglePlay()
 }
 
 const handleUploadWebDAV = async(index) => {
@@ -113,13 +106,12 @@ const handleOpenSetting = () => {
 }
 
 onMounted(() => {
-  void loadLocalMusicList()
+  // The page shows what went wrong.
+  void loadLocalMusicList().catch(() => {})
 })
 </script>
 
 <style lang="less" module>
-@import '@renderer/assets/styles/layout.less';
-
 .localMusic {
   position: relative;
   height: 100%;
@@ -128,82 +120,13 @@ onMounted(() => {
   flex-flow: column nowrap;
 }
 
-.header {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 22px 24px 8px;
-}
-
-.heading {
-  min-width: 0;
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-
-  h2 {
-    margin: 0;
-    font-size: 30px;
-    line-height: 1.2;
-    color: var(--color-font);
-    font-weight: 800;
-  }
-
-  p {
-    margin: 0 0 4px;
-    font-size: 13px;
-    color: var(--color-font-label);
-  }
-}
-
-.actions {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.iconBtn {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  padding: 7px;
-  border: 0;
-  border-radius: 10px;
-  color: var(--color-button-font);
-  background-color: transparent;
-  outline: none;
-  cursor: pointer;
-  transition: @transition-fast;
-  transition-property: background-color, opacity, transform;
-
-  svg {
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
-
-  &:hover {
-    background-color: var(--color-button-background-hover);
-  }
-
-  &:active {
-    transform: scale(.96);
-    background-color: var(--color-button-background-active);
-  }
-
-  &:disabled {
-    opacity: .5;
-    cursor: default;
-    transform: none;
-  }
-}
-
 .list {
   flex: auto;
   min-height: 0;
   position: relative;
+}
+
+.empty {
+  flex: auto;
 }
 </style>

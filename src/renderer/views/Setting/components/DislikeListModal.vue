@@ -1,12 +1,21 @@
-<template lang="pug">
-material-modal(:show="modelValue" teleport="#view" height="80%" width="80%" @close="$emit('update:modelValue', false)")
-  main(:class="$style.main")
-    h2 {{ $t('setting__dislike_list_title') }}
-    div(:class="$style.content")
-      textarea.scroll(v-model="rules" :class="$style.textarea" :placeholder="$t('setting__dislike_list_input_tip')")
-  div(:class="$style.footer")
-    div(:class="$style.tips") {{ $t('setting__dislike_list_tips') }}
-    base-btn(:class="$style.btn" @click="handleSave") {{ $t('setting__dislike_list_save_btn') }}
+<template>
+  <material-modal :show="modelValue" :title="$t('setting__dislike_list_title')" width="42rem" height="max(80%, min(94%, 25rem))" max-height="94%" teleport="#view" @close="handleClose">
+    <main class="modal-body scroll" :class="$style.main">
+      <p>{{ $t('setting__dislike_list_intro') }}</p>
+      <dl :class="$style.rules">
+        <template v-for="rule in ['both', 'song', 'singer']" :key="rule">
+          <dt>{{ $t(`setting__dislike_list_example_${rule}`) }}</dt>
+          <dd>{{ $t(`setting__dislike_list_rule_${rule}`) }}</dd>
+        </template>
+      </dl>
+      <textarea v-model="rules" class="scroll" :class="$style.textarea" spellcheck="false" :aria-label="$t('setting__dislike_list_title')" ignore-tip />
+      <p class="tip">{{ $t('setting__dislike_list_at') }}</p>
+    </main>
+    <template #footer>
+      <button type="button" class="pill-btn" @click="handleClose">{{ $t('btn_cancel') }}</button>
+      <button type="button" class="pill-btn primary" @click="handleSave">{{ $t('btn_save') }}</button>
+    </template>
+  </material-modal>
 </template>
 
 <script>
@@ -25,11 +34,14 @@ export default {
   setup(props, { emit }) {
     const rules = ref('')
 
+    const handleClose = () => {
+      emit('update:modelValue', false)
+    }
     const handleSave = async() => {
       if (rules.value.trim() != dislikeInfo.rules.trim()) {
         await overwirteDislikeInfo(rules.value)
       }
-      emit('update:modelValue', false)
+      handleClose()
     }
 
     watch(() => props.modelValue, (visible) => {
@@ -39,6 +51,7 @@ export default {
 
     return {
       rules,
+      handleClose,
       handleSave,
     }
   },
@@ -49,66 +62,57 @@ export default {
 @import '@renderer/assets/styles/layout.less';
 
 .main {
-  // padding: 15px;
-  // max-width: 400px;
-  // min-width: 460px;
-  // min-height: 200px;
-  // width: ;
-  flex: auto;
   display: flex;
   flex-flow: column nowrap;
-  justify-content: center;
-  // min-height: 0;
-  // max-height: 100%;
-  // overflow: hidden;
-  h2 {
-    margin: 20px;
-    font-size: 16px;
-    color: var(--color-font);
-    line-height: 1.3;
-    text-align: center;
+  gap: 12px;
+  font-size: 14px;
+
+  > * {
+    flex: none;
+  }
+
+  > :global(.tip) {
+    font-size: 13px;
   }
 }
 
-.content {
-  flex: auto;
-  // min-height: 100px;
-  max-height: 100%;
-  display: flex;
-  padding: 0 15px;
-}
-.textarea {
-  width: 100%;
-  height: 100%;
-  border: none;
-  outline: none;
-  border-radius: 4px;
-  padding: 5px;
-  background-color: var(--color-primary-light-200-alpha-900);
-  box-sizing: border-box;
-  font-family: inherit;
-  resize: none;
-}
-
-.footer {
-  box-sizing: border-box;
-  flex: none;
-  // width: @width;
-  padding: 15px 15px;
-  // padding: 2px 0;
-  display: flex;
-  justify-content: space-between;
+.rules {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 14px;
   align-items: center;
-}
-.tips {
-  // padding: 10px 15px;
-  font-size: 12px;
-  line-height: 1.25;
-  color: var(--color-550);
-  white-space: pre-wrap;
-}
-.btn {
-  min-width: 80px;
+  font-size: 13.5px;
+
+  dt {
+    justify-self: start;
+    padding: 1px 8px;
+    border-radius: 6px;
+    background-color: var(--color-fill);
+  }
+  dd {
+    color: var(--color-font-label);
+  }
 }
 
+.main > .textarea {
+  flex: 1 0 76px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: none;
+  border-radius: @radius-control;
+  outline: none;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.7;
+  resize: none;
+  background-color: var(--color-fill);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+
+  &:hover {
+    box-shadow: inset 0 0 0 1px var(--color-line-strong);
+  }
+  &:focus {
+    box-shadow: inset 0 0 0 1px var(--color-accent);
+  }
+}
 </style>

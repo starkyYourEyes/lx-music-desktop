@@ -1,12 +1,11 @@
 import { LIST_IDS } from '@common/constants'
-import { useRoute, useRouter } from '@common/utils/vueRouter'
+import { reactive } from '@common/utils/vueTools'
 import { useI18n } from '@root/lang'
 import { pause, play, playList } from '@renderer/core/player'
 import { setTempList } from '@renderer/store/list/action'
 import { tempListMeta } from '@renderer/store/list/state'
 import { isPlay, playInfo, playMusicInfo } from '@renderer/store/player/state'
 import { toCloneable } from '@renderer/views/Recommend/utils'
-import { playSongListDetail } from '@renderer/views/songList/Detail/action'
 import { isRecommendationEnabled } from '@renderer/core/features/recommendationAccess'
 
 type SectionName = 'public' | 'daily' | 'style' | 'fm'
@@ -25,7 +24,8 @@ const sectionNameKeys = {
   fm: 'kugou_recommend_fm_title',
 } as const
 
-const getPlaylistTempListId = (playlist: LX.KuGouMusic.RecommendPlaylist) => `kg__${playlist.id}`
+/** Which songs of a section the player got. Outlives the page, like what plays. */
+const installedSignatures = reactive(new Map<SectionName, string>())
 
 export const useKugouRecommendPlayback = ({
   publicSongs,
@@ -40,10 +40,7 @@ export const useKugouRecommendPlayback = ({
   fmSongs: { value: LX.Music.MusicInfo_kg[] }
   setError: (message: string) => void
 }) => {
-  const route = useRoute()
-  const router = useRouter()
   const t = useI18n()
-  const installedSignatures = new Map<SectionName, string>()
   const getSectionName = (name: SectionName) => t(sectionNameKeys[name])
 
   const getSongs = (name: SectionName) => {
@@ -105,40 +102,14 @@ export const useKugouRecommendPlayback = ({
   }
 
   const isSectionPlaying = (name: SectionName) => isVisibleSectionActive(name) && isPlay.value
-  const isSongPlaying = (song: LX.Music.MusicInfo_kg) => {
-    return isPlay.value && playMusicInfo.musicInfo?.id == song.id &&
-      (Object.keys(sectionTempListIds) as SectionName[]).some(name => isVisibleSectionActive(name))
+  const createIsSongCurrent = (name: SectionName) => (song: LX.Music.MusicInfo_kg) => {
+    return isVisibleSectionActive(name) && playMusicInfo.musicInfo?.id == song.id
   }
-  const isPlaylistPlaying = (playlist: LX.KuGouMusic.RecommendPlaylist) => {
-    return playInfo.playerListId == LIST_IDS.TEMP && tempListMeta.id == getPlaylistTempListId(playlist) && isPlay.value
-  }
-
-  const openPlaylist = async(playlist: LX.KuGouMusic.RecommendPlaylist) => {
-    try {
-      await router.push({
-        path: '/songList/detail',
-        query: {
-          source: 'kg',
-          id: playlist.id,
-          picUrl: playlist.img,
-          fromName: String(route.name || 'KugouRecommend'),
-        },
-      })
-    } catch {
-      setError(t('kugou_recommend_open_playlist_error'))
-    }
-  }
-
-  const togglePlaylist = async(playlist: LX.KuGouMusic.RecommendPlaylist) => {
-    try {
-      if (playInfo.playerListId == LIST_IDS.TEMP && tempListMeta.id == getPlaylistTempListId(playlist)) {
-        toggleCurrentPlayback()
-        return
-      }
-      await playSongListDetail(playlist.id, 'kg')
-    } catch {
-      setError(t('kugou_recommend_playback_playlist_error'))
-    }
+  /** Whether the player is on a song of a section. The same song can be in several of them. */
+  const isSongCurrent = {
+    public: createIsSongCurrent('public'),
+    daily: createIsSongCurrent('daily'),
+    style: createIsSongCurrent('style'),
   }
 
   const getSectionPlayLabel = (name: SectionName) => {
@@ -146,21 +117,12 @@ export const useKugouRecommendPlayback = ({
       ? t('kugou_recommend_pause_section', { name: getSectionName(name) })
       : t('kugou_recommend_play_section', { name: getSectionName(name) })
   }
-  const getPlaylistPlayLabel = (playlist: LX.KuGouMusic.RecommendPlaylist) => {
-    return isPlaylistPlaying(playlist)
-      ? t('kugou_recommend_pause_playlist', { name: playlist.name })
-      : t('kugou_recommend_play_playlist', { name: playlist.name })
-  }
 
   return {
     playSection,
     playSong,
     isSectionPlaying,
-    isSongPlaying,
-    isPlaylistPlaying,
-    openPlaylist,
-    togglePlaylist,
+    isSongCurrent,
     getSectionPlayLabel,
-    getPlaylistPlayLabel,
   }
 }

@@ -1,41 +1,45 @@
 <template>
   <div :class="$style.wrapper">
-    <div ref="barEl" :class="['scroll', $style.bar]" role="group" :aria-label="$t('player__sound_effect_scene_list')">
-      <button
-        v-for="scene in soundEffectState.scenes"
-        :key="scene.id"
-        type="button"
-        :class="[$style.chip, { [$style.active]: scene.id == soundEffectState.activeSceneId }]"
-        :aria-pressed="scene.id == soundEffectState.activeSceneId"
-        :data-scene="scene.id"
-        @click="handleSelect(scene.id)"
-        v-on="scene.builtIn ? {} : { contextmenu: event => handleSceneMenu(event, scene) }"
+    <div :class="$style.line">
+      <div
+        ref="barEl" :class="[$style.bar, { [$style.hidden]: editing }]" role="group"
+        :aria-label="$t('player__sound_effect_scene_list')" ignore-tip @wheel="handleWheel"
       >
-        {{ sceneLabel(scene) }}
-      </button>
-      <button type="button" :class="[$style.chip, $style.add]" aria-haspopup="menu" :aria-label="$t('player__sound_effect_scene_add')" @click="handleAddMenu">
-        +
+        <button
+          v-for="scene in soundEffectState.scenes"
+          :key="scene.id"
+          type="button"
+          :class="[$style.chip, { [$style.active]: scene.id == soundEffectState.activeSceneId }]"
+          :aria-pressed="scene.id == soundEffectState.activeSceneId"
+          :data-scene="scene.id"
+          @click="handleSelect(scene.id)"
+          v-on="scene.builtIn ? {} : { contextmenu: event => handleSceneMenu(event, scene) }"
+        >
+          {{ sceneLabel(scene) }}
+        </button>
+      </div>
+      <input
+        v-if="editing"
+        ref="nameInput"
+        v-model="editing.value"
+        :class="$style.nameInput"
+        type="text"
+        maxlength="20"
+        :placeholder="$t('player__sound_effect_scene_name_placeholder')"
+        @keydown="handleNameKey"
+        @blur="editing = null"
+      >
+      <button type="button" class="icon-btn" aria-haspopup="menu" :aria-label="$t('player__sound_effect_scene_add')" @click="handleAddMenu">
+        <svg-icon name="ui-plus" />
       </button>
     </div>
-    <input
-      v-if="editing"
-      ref="nameInput"
-      v-model="editing.value"
-      :class="$style.nameInput"
-      type="text"
-      maxlength="20"
-      :placeholder="$t('player__sound_effect_scene_name_placeholder')"
-      @keyup.enter="commitName"
-      @keyup.esc="editing = null"
-      @blur="editing = null"
-    >
-    <p v-if="errorMessage" :class="$style.error" role="alert">{{ errorMessage }}</p>
+    <p v-if="errorMessage" :class="$style.error" role="alert"><svg-icon name="ui-warning" />{{ errorMessage }}</p>
     <Menu v-model="menuVisible" :menus="menus" :xy="menuXy" @menu-click="handleMenuClick" />
   </div>
 </template>
 
 <script setup>
-import { computed, nextTick, ref } from '@common/utils/vueTools'
+import { computed, nextTick, onMounted, ref } from '@common/utils/vueTools'
 import Menu from '@renderer/components/base/Menu.vue'
 import {
   soundEffectState,
@@ -102,6 +106,12 @@ const menus = computed(() => menuTarget.value
 const handleSelect = id => {
   errorMessage.value = ''
   selectScene(id)
+  void revealScene(id)
+}
+
+// The scenes lie side by side, and most mouse wheels only turn up and down.
+const handleWheel = event => {
+  if (!event.deltaX) event.currentTarget.scrollLeft += event.deltaY
 }
 
 const openMenu = (x, y, target) => {
@@ -144,6 +154,16 @@ const commitName = () => {
   }
 }
 
+// Escape ends the naming, not the whole panel. An input method uses both keys as well.
+const handleNameKey = event => {
+  if (event.isComposing) return
+  if (event.key == 'Enter') commitName()
+  else if (event.key == 'Escape') {
+    event.lx_handled = true
+    editing.value = null
+  }
+}
+
 const handleExport = async scene => {
   try {
     const result = await openSaveDir({
@@ -163,6 +183,8 @@ const revealScene = async id => {
   const chips = barEl.value?.querySelectorAll?.('[data-scene]') ?? []
   Array.from(chips).find(chip => chip.dataset?.scene == id)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
 }
+
+onMounted(() => { void revealScene(soundEffectState.activeSceneId) })
 
 const handleImport = async() => {
   const result = await showSelectDialog({
@@ -211,64 +233,59 @@ const handleMenuClick = item => {
 </script>
 
 <style lang="less" module>
+@import './controls.less';
+
 .wrapper {
-  position: relative;
   flex: auto;
   min-width: 0;
+  padding-left: 10px;
+  border-left: 1px solid var(--color-line);
 }
 
-.bar {
+.line {
   display: flex;
   flex-flow: row nowrap;
-  gap: 6px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding: 4px 2px;
+  align-items: center;
+  gap: 2px;
+}
+
+// The scenes fade out at both ends, where there may be more of them.
+.bar {
+  flex: auto;
+  min-width: 0;
+  display: flex;
+  flex-flow: row nowrap;
+  gap: 2px;
+  margin-left: -8px;
+  padding: 0 24px 0 8px;
+  overflow: auto hidden;
+  scroll-padding: 0 48px;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, transparent, #000 8px, #000 calc(100% - 24px), transparent);
+
+  &.hidden {
+    display: none;
+  }
 }
 
 .chip {
-  flex: none;
-  border: 1px solid var(--color-primary-light-100-alpha-700);
-  background: transparent;
-  color: var(--color-font);
-  border-radius: 12px;
-  padding: 2px 10px;
-  font-size: 12px;
-  line-height: 1.5;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color .2s ease, color .2s ease;
+  .mixin-tag();
 
-  &:hover {
-    background-color: var(--color-primary-light-200-alpha-900);
-  }
   &.active {
-    background-color: var(--color-primary);
-    border-color: var(--color-primary);
-    color: var(--color-primary-light-1000);
-  }
-  &.add {
-    padding: 2px 9px;
-    border-style: dashed;
+    font-weight: 550;
+    color: var(--color-on-accent);
+    background-color: var(--color-accent);
   }
 }
 
 .nameInput {
-  margin-top: 6px;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 3px 8px;
-  font-size: 12px;
-  border: 1px solid var(--color-primary-light-100-alpha-700);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--color-font);
-  outline: none;
+  .mixin-field();
+  flex: auto;
+  min-width: 0;
 }
 
 .error {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--color-button-font-danger, #d33);
+  .mixin-error();
+  padding-top: 6px;
 }
 </style>

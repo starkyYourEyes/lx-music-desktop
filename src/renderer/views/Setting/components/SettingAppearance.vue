@@ -2,43 +2,41 @@
 dt#appearance {{ $t('setting__appearance') }}
 SettingGroup(:title="$t('setting__basic_theme')" title-id="basic_theme")
   .setting-block
-      ul(:class="$style.theme")
-        li(v-for="theme in themeList" :key="theme.id" :aria-label="theme.name" :style="theme.styles" :class="[$style.themeItem, {[$style.active]: themeId == theme.id}]" @click="toggleTheme(theme)" @contextmenu="handleEditTheme(theme)")
-          div(:class="$style.bg")
-          span(:class="$style.label") {{ theme.name }}
-        li(v-if="showAllTheme || themeId == 'auto'" :aria-label="$t('theme_auto_tip')" :style="autoTheme" :class="[$style.themeItem, $style.auto, {[$style.active]: themeId == 'auto'}]" @click="handleSetThemeAuto" @contextmenu="isShowThemeSelectorModal = true")
-          div(:class="$style.bg")
-            div(:class="$style.bgContent")
-              div(:class="$style.light")
-              div(:class="$style.dark")
-          span(:class="$style.label") {{ $t('theme_auto') }}
-        li(v-if="showAllTheme" :aria-label="$t('theme_add')" :class="[$style.themeItem, $style.add]" @click="handleEditTheme()")
-          div(:class="$style.bg")
-            div(:class="$style.bgContent")
-              svg-icon(:class="$style.icon" name="plus")
-          span(:class="$style.label") {{ $t('theme_add') }}
-        li(v-if="!showAllTheme" :aria-label="$t('theme_more_btn_show')" :class="[$style.themeItem, $style.moreThme]" @click="showAllTheme = true")
-          span(:class="$style.label") {{ $t('theme_more_btn_show') }}
-          svg-icon(name="angle-right-solid" :class="$style.activeIcon")
+    ul(:class="$style.themes")
+      ThemeOption(
+        v-for="theme in themeList" :key="theme.id" :style="theme.styles"
+        :name="theme.name" :active="themeId == theme.id" :edit-label="theme.isDefault ? '' : $t('theme_edit_modal__title_edit')"
+        @select="toggleTheme(theme)" @edit="handleEditTheme(theme)" @contextmenu="handleEditTheme(theme)")
+      ThemeOption(
+        v-if="showAllTheme || themeId == 'auto'" :style="autoTheme"
+        :name="$t('theme_auto')" :active="themeId == 'auto'" :edit-label="$t('theme_auto_tip')"
+        @select="handleSetThemeAuto" @edit="isShowThemeSelectorModal = true" @contextmenu="isShowThemeSelectorModal = true")
+        span(:class="$style.light")
+        span(:class="$style.dark")
+      ThemeOption(v-if="showAllTheme" :class="$style.add" :name="$t('theme_add')" @select="handleEditTheme()")
+        svg-icon(name="ui-add")
+      li(v-else :class="$style.more")
+        button.tool-btn(type="button" @click="showAllTheme = true")
+          | {{ $t('theme_more_btn_show') }}
+          svg-icon(name="ui-chevron-right")
 
 SettingGroup
   SettingRow(:label="$t('setting__basic_background_transparency')" label-id="basic_background_transparency")
     template(#control)
-      div(:class="$style.backgroundTransparencyControl")
+      .range-control
         input(
-          :class="$style.backgroundTransparencyRange" type="range" :min="BACKGROUND_TRANSPARENCY_MIN" :max="BACKGROUND_TRANSPARENCY_MAX" step="1"
+          type="range" :min="BACKGROUND_TRANSPARENCY_MIN" :max="BACKGROUND_TRANSPARENCY_MAX" step="1"
           aria-labelledby="basic_background_transparency"
           :aria-valuetext="`${backgroundTransparencyInput}%`"
           :value="backgroundTransparencyInput"
           @input="handleBackgroundTransparencyChange")
         base-input(
-          :class="$style.backgroundTransparencyInput" type="number" :min="BACKGROUND_TRANSPARENCY_MIN" :max="BACKGROUND_TRANSPARENCY_MAX" step="1"
+          type="number" :min="BACKGROUND_TRANSPARENCY_MIN" :max="BACKGROUND_TRANSPARENCY_MAX" step="1"
           aria-labelledby="basic_background_transparency"
           :model-value="backgroundTransparencyInput"
           @change="handleBackgroundTransparencyChange")
-        span(:class="$style.backgroundTransparencyUnit") %
-    div(:class="$style.backgroundTransparencyActions")
-      base-btn.btn(
+        span %
+      base-btn(
         min
         :disabled="!hasPendingBackgroundTransparency"
         @click="handleApplyBackgroundTransparency"
@@ -99,52 +97,51 @@ SettingGroup(:title="$t('setting__basic_sidebar')" title-id="basic_sidebar")
         name="setting_basic_sidebar_setting_location" aria-labelledby="basic_sidebar_setting_location" :options="sidebarSettingLocationOptions"
         :model-value="appSetting['common.sidebarSettingLocation']"
         @update:model-value="updateSetting({ 'common.sidebarSettingLocation': $event })")
-  .setting-block
-    SidebarFontSettings
+  SidebarFontSettings
 
 SettingGroup
   SettingRow(:label="$t('setting__list_my_list_sidebar_scale')" label-id="list_my_list_sidebar_scale")
     template(#control)
-      div(:class="$style.scaleControl")
+      .range-control
         input(
-          :class="$style.scaleRange" type="range" min="70" max="130" step="5"
+          type="range" min="70" max="130" step="5"
           :value="appSetting['list.myListSidebarScale']"
           @input="handleSidebarScaleChange")
         base-input(
-          :class="$style.scaleInput" type="number"
+          type="number"
           :model-value="appSetting['list.myListSidebarScale']"
           @change="handleSidebarScaleChange")
-        span(:class="$style.scaleUnit") %
+        span %
 
 SettingGroup
   SettingRow(:label="$t('setting__list_playlist_profile_scale')" label-id="list_playlist_profile_scale")
     template(#control)
-      div(:class="$style.scaleControl")
+      .range-control
         input(
-          :class="$style.scaleRange" type="range" min="60" max="140" step="5"
+          type="range" min="60" max="140" step="5"
           :value="appSetting['list.playlistProfileScale']"
           @input="handlePlaylistProfileScaleChange")
         base-input(
-          :class="$style.scaleInput" type="number"
+          type="number"
           :model-value="appSetting['list.playlistProfileScale']"
           @change="handlePlaylistProfileScaleChange")
-        span(:class="$style.scaleUnit") %
+        span %
 
 SettingGroup
   SettingRow(:label="$t('setting__basic_playbar_height')" label-id="basic_playbar_height")
     template(#control)
-      div(:class="$style.playBarHeightControl")
+      .range-control
         input(
-          :class="$style.playBarHeightRange" type="range" :min="PLAY_BAR_HEIGHT_MIN" :max="PLAY_BAR_HEIGHT_MAX" step="1"
+          type="range" :min="PLAY_BAR_HEIGHT_MIN" :max="PLAY_BAR_HEIGHT_MAX" step="1"
           aria-labelledby="basic_playbar_height"
           :value="appSetting['common.playBarHeight']"
           @input="handlePlayBarHeightChange")
         base-input(
-          :class="$style.playBarHeightInput" type="number" :min="PLAY_BAR_HEIGHT_MIN" :max="PLAY_BAR_HEIGHT_MAX" step="1"
+          type="number" :min="PLAY_BAR_HEIGHT_MIN" :max="PLAY_BAR_HEIGHT_MAX" step="1"
           aria-labelledby="basic_playbar_height"
           :model-value="playBarHeightInput"
           @change="handlePlayBarHeightChange")
-        span(:class="$style.playBarHeightUnit") px
+        span px
 
 SettingGroup
   SettingRow(:label="$t('setting__basic_playbar_progress_style')" label-id="basic_playbar_progress_style")
@@ -167,6 +164,7 @@ import { dialog } from '@renderer/plugins/Dialog'
 import ThemeSelectorModal from './ThemeSelectorModal.vue'
 import ThemeEditModal from './ThemeEditModal/index.vue'
 import SidebarFontSettings from './SidebarFontSettings.vue'
+import ThemeOption from './ThemeOption.vue'
 import SettingGroup from './common/SettingGroup.vue'
 import SettingRow from './common/SettingRow.vue'
 import SettingSwitch from './common/SettingSwitch.vue'
@@ -200,6 +198,7 @@ export default {
     ThemeSelectorModal,
     ThemeEditModal,
     SidebarFontSettings,
+    ThemeOption,
     SettingGroup,
     SettingRow,
     SettingSwitch,
@@ -249,7 +248,6 @@ export default {
     let dataPath = ''
     const init = () => {
       getThemes((info) => {
-        // console.log(info)
         dataPath = info.dataPath
         defaultThemesRaw.splice(0, defaultThemesRaw.length, ...info.themes.map(t => {
           return {
@@ -277,7 +275,6 @@ export default {
     }
     const editThemeId = ref('')
     const handleEditTheme = (theme) => {
-      // console.log(theme)
       if (theme?.isDefault) return
       if (!theme && userThemes.length >= 10) {
         void dialog({
@@ -428,9 +425,6 @@ export default {
       themeList,
       fonts,
       updateFonts,
-      // currentStting,
-      // themes,
-      // themeClassName,
       isShowThemeSelectorModal,
       isShowThemeEditModal,
       handleSetThemeAuto,
@@ -466,210 +460,39 @@ export default {
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
-.theme {
+.themes {
   display: flex;
   flex-flow: row wrap;
-  // padding: 0 15px;
-  margin-bottom: -20px;
-
-  .themeItem {
-    display: flex;
-    flex-flow: column nowrap;
-    align-items: center;
-    cursor: pointer;
-    // color: var(--color-primary);
-    margin-right: 8px;
-    transition: .3s ease;
-    transition-property: color, opacity;
-    margin-bottom: 18px;
-    width: 86px;
-
-    &:hover {
-      opacity: .7;
-    }
-
-    &:last-child {
-      margin-right: 0;
-    }
-
-    &.active {
-      color: var(--color-primary-font-active);
-      .bg {
-        border-color: var(--color-primary-font-active);
-      }
-
-      &:hover {
-        opacity: 1;
-      }
-    }
-
-    .bg {
-      display: block;
-      width: 36px;
-      height: 36px;
-      margin-bottom: 5px;
-      border: 2Px solid transparent;
-      padding: 2Px;
-      transition: border-color .3s ease;
-      border-radius: 5px;
-      &:after {
-        display: block;
-        content: ' ';
-        width: 100%;
-        height: 100%;
-        border-radius: @radius-border;
-        background-position: center;
-        background-size: cover;
-        background-repeat: no-repeat;
-        background-color: var(--color-primary-theme);
-        background-image: var(--background-image-theme);
-      }
-    }
-
-    .label {
-      width: 100%;
-      text-align: center;
-      height: 1.2em;
-    }
-
-    &.auto {
-
-      &.active {
-        color: var(--color-primary-font-active);
-        .bg {
-          border-color: var(--color-primary-font-active);
-        }
-      }
-
-      >.bg {
-        &:after {
-          content: none;
-        }
-      }
-      .bgContent {
-        position: relative;
-        height: 100%;
-        overflow: hidden;
-        border-radius: 5px;
-      }
-      .light, .dark {
-        position: absolute;
-        left: 0;
-        top: 0;
-        width: 100%;
-        height: 100%;
-        &:after {
-          display: block;
-          content: ' ';
-          width: 100%;
-          height: 100%;
-          background-position: center;
-          background-size: cover;
-          background-repeat: no-repeat;
-        }
-      }
-      .light {
-        &:after {
-          clip-path: polygon(0 0, 100% 0, 0 100%);
-        }
-        svg {
-          fill: var(--color-primary-theme-light);
-        }
-        &:after {
-          background-color: var(--color-primary-theme-light);
-          background-image: var(--background-image-theme-light);
-        }
-      }
-      .dark {
-        &:after {
-          clip-path: polygon(0 100%, 100% 0, 100% 100%);
-        }
-        svg {
-          fill: var(--color-primary-theme-dark);
-        }
-        &:after {
-          background-color: var(--color-primary-theme-dark);
-          background-image: var(--background-image-theme-dark);
-        }
-      }
-    }
-
-    &.add {
-      >.bg {
-        &:after {
-          content: none;
-        }
-        .bgContent {
-          transition: .3s ease;
-          transition-property: border, color;
-          box-sizing: border-box;
-          border: 1Px dashed var(--color-primary-light-100-alpha-300);
-          color: var(--color-primary-light-100-alpha-300);
-          position: relative;
-          height: 100%;
-          overflow: hidden;
-          border-radius: 5px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
-        .icon {
-          // position: absolute;
-          // font-size: 16px;
-          width: 66%;
-          height: auto;
-        }
-      }
-      .label {
-        color: var(--color-primary-dark-100-alpha-300);
-      }
-    }
-
-    &.moreThme {
-      flex-direction: row;
-      width: auto;
-      gap: 5px;
-      color: var(--color-primary-font-active);
-      .label {
-        height: auto;
-      }
-    }
-  }
+  gap: 16px 14px;
+  padding: 2px 2px 4px; // room for the ring around the chosen one
 }
 
-.playBarHeightControl,
-.backgroundTransparencyControl,
-.scaleControl {
+.more {
   display: flex;
   align-items: center;
-  gap: 8px;
+  height: 52px; // beside the picture, not beside its name
 }
 
-.playBarHeightRange,
-.backgroundTransparencyRange,
-.scaleRange {
-  width: 180px;
-  max-width: 36vw;
-  accent-color: var(--color-primary);
-  cursor: pointer;
+// Both halves of the theme that follows the system
+.light, .dark {
+  position: absolute;
+  inset: 0;
+  background: center / cover no-repeat;
+}
+.light {
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+  background-color: var(--color-primary-theme-light);
+  background-image: var(--background-image-theme-light);
+}
+.dark {
+  clip-path: polygon(0 100%, 100% 0, 100% 100%);
+  background-color: var(--color-primary-theme-dark);
+  background-image: var(--background-image-theme-dark);
 }
 
-.playBarHeightInput,
-.backgroundTransparencyInput,
-.scaleInput {
-  width: 62px;
-  text-align: center;
+.add :global(.svg-icon) {
+  width: 20px;
+  height: 20px;
+  color: var(--color-font-label);
 }
-
-.playBarHeightUnit,
-.backgroundTransparencyUnit,
-.scaleUnit {
-  color: var(--color-label);
-}
-
-.backgroundTransparencyActions {
-  display: flex;
-  align-items: center;
-}
-
 </style>

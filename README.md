@@ -1,13 +1,17 @@
-# LX Music Desktop
+# Nyatune Desktop
 
-LX Music 可以播放电脑和 WebDAV 云盘里的音乐，也能把在线歌曲和本地文件放进同一张歌单。这个桌面版由 [starkyYourEyes](https://github.com/starkyYourEyes/lx-music-desktop) 独立维护，支持 LX 和 MusicFree 两种音源框架。
+Nyatune 可以播放电脑和 WebDAV 云盘里的音乐，也能把在线歌曲和本地文件放进同一张歌单。它基于 LX Music 修改，由 [starkyYourEyes](https://github.com/starkyYourEyes/lx-music-desktop) 独立维护，支持 LX 和 MusicFree 两种音源框架。
+
+> 原名 LX Music，v3.0.0 及更早的安装包仍是旧名称和旧图标。安装包和程序的文件名没有变，仍以 `starky-lx-music-desktop` 开头。
 
 ## 下载 Windows x64 版
 
 | v3.0.0 | 大小 | 怎么用 |
 | --- | ---: | --- |
 | **[下载安装版](https://github.com/starkyYourEyes/lx-music-desktop/releases/download/v3.0.0-windows-x64/starky-lx-music-desktop-v3.0.0-x64-Setup.exe)** | 96.7 MiB | 日常使用选这个。运行安装向导，选择安装目录。 |
-| **[下载便携版](https://github.com/starkyYourEyes/lx-music-desktop/releases/download/v3.0.0-windows-x64/starky-lx-music-desktop-v3.0.0-x64-portable.exe)** | 87.4 MiB | 放在可写的文件夹中直接运行。换电脑时，把旁边的 `portable` 文件夹一起带走。 |
+| **[下载便携版](https://github.com/starkyYourEyes/lx-music-desktop/releases/download/v3.0.0-windows-x64/starky-lx-music-desktop-v3.0.0-x64-portable.exe)** | 87.4 MiB | 放在可写的文件夹中直接运行。数据保存在旁边的 `portable` 文件夹，换电脑时一起带走。 |
+
+**从旧版更新**　先退出正在运行的旧版。原来用安装版的，直接运行新的安装包；原来用便携版的，把新的 exe 放进旧 exe 所在的文件夹再打开。歌单和设置都会保留。安装版和便携版的数据不互通。安装新版时会清空安装目录，自己放在里面的文件要先移走。
 
 两个版本均未签名。可在下载目录打开 PowerShell，运行 `Get-FileHash .\starky-lx-music-desktop-*.exe -Algorithm SHA256`，将结果与 [SHA256SUMS.txt](https://github.com/starkyYourEyes/lx-music-desktop/releases/download/v3.0.0-windows-x64/SHA256SUMS.txt) 中对应文件的值核对。
 
@@ -28,14 +32,14 @@ LX Music 可以播放电脑和 WebDAV 云盘里的音乐，也能把在线歌曲
 ### 云盘和歌单
 
 - **听云盘里的歌**　打开「设置 → 本地音乐/WebDAV」，填入服务器地址、用户名和应用密码。点「测试连接」，成功后点「保存」，再从侧栏「我的云盘」浏览和播放。也可以在「本地音乐」里右键上传歌曲。
-- **找回平台歌单**　从侧栏登录网易云音乐、QQ 音乐或酷狗音乐，查看个人推荐和创建、收藏的歌单。拿到分享链接后，在歌单页点「打开歌单」，选择对应平台，粘贴完整链接或歌单 ID。
-- **整理自己的歌单**　点「我的列表」旁的加号创建歌单。点击歌单名旁的铅笔可以换封面、写简介。右键歌单可排序、查找重复歌曲或导出列表。
+- **找回平台歌单**　从侧栏登录网易云音乐、QQ 音乐或酷狗音乐，查看个人推荐和创建、收藏的歌单。拿到分享链接后，点侧栏的「打开歌单」，粘贴完整链接，平台会自动选好。粘贴歌单 ID 时，需要自己选择平台。
+- **整理自己的歌单**　点侧栏「歌单」旁的加号创建歌单。点击歌单名旁的铅笔可以换封面、写简介。右键歌单可排序、查找重复歌曲或导出歌单。
 
 ## 播放和歌词
 
 点击播放栏左边的封面，打开黑胶唱片和滚动歌词。想反复听某一句，在「设置 → 播放」中开启「点击歌词跳转」，再点带时间标记的歌词。
 
-![播放详情页，黑胶唱片外圈显示进度，右侧高亮当前歌词](./doc/images/now_playing.png)
+![播放详情页，左侧是转动的黑胶唱片，右侧高亮当前歌词，底部的进度条贯穿整个窗口](./doc/images/now_playing.png)
 
 在「设置 → 播放」中，先开启「提前缓冲下一首歌曲」，再开启「交叉淡化」，自动切歌时两首歌会短暂重叠。还可以设置淡入淡出、跳过片尾静音和优先音质。详见[播放音质与过渡设置](./doc/audio-playback.md)。
 
@@ -83,7 +87,8 @@ LX Music 可以播放电脑和 WebDAV 云盘里的音乐，也能把在线歌曲
 
 - **换电脑前**　先在「设置 → 备份与恢复」导出 `.slxmc` 备份。可以一起备份歌单和设置，也可以单独导出。恢复时也能读取旧版 `.lxmc` 和 JSON 备份。本地音频文件需要另行复制。
 - **同步歌单**　请在可信局域网中打开「设置 → 数据同步」。一台设备选择服务端模式，另一台选择客户端模式，用服务地址和连接码配对。可以同步个人歌单和「不喜欢的歌曲」。平台账号自动载入的歌单留在本机，自定义音源和插件需在各台设备分别配置。
-- **和朋友一起听**　连接支持房间功能的同步服务后，打开播放详情页，点「一起听」创建或加入房间，共享播放状态和待播队列。
+- **合计听歌时间**　需要自行部署[独立的同步服务](https://github.com/starkyYourEyes/lx-music-sync-server)，各台设备都用客户端模式连接。「设置 → 听歌时间」会把各台设备的时长加在一起。连接后，本机的听歌记录会上传到这个服务。应用自带的服务端模式没有这项功能。
+- **和朋友一起听**　同样需要独立的同步服务，并且要用最新的代码。旧版服务会提示「同步服务的版本太旧」。连接后点播放栏右侧的「一起听」创建或加入房间，共享播放状态和待播队列。
 
 ## 开放 API 与开发
 

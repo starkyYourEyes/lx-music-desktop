@@ -201,8 +201,9 @@ test('segmented space key selects the focused option unless checked, repeated or
 test('switch off state is a strong neutral and row disabling dims only the text', () => {
   const styleOf = name => parse(fs.readFileSync(path.join(commonDir, `${name}.vue`), 'utf8')).descriptor.styles[0].content
   const switchCss = styleOf('SettingSwitch')
-  assert.match(switchCss, /border:\s*1px solid var\(--color-font-label\)/)
-  assert.match(switchCss, /background:\s*var\(--color-font-label\)/)
+  // 42% ink on any paper: visible in every theme, and clearly not the accent of the "on" state.
+  assert.match(switchCss, /\.switch\s*\{[^&]*background:\s*color-mix\(in srgb, var\(--color-1000\) 42%, transparent\)/)
+  assert.match(switchCss, /&:checked\s*\{[^&]*background:\s*var\(--color-accent\)/)
   const rowCss = styleOf('SettingRow')
   assert(!/\.disabled\s*\{/.test(rowCss), 'disabled row must not dim the whole row (control slot included)')
   assert.match(rowCss, /\.disabled\s+\.text\s*\{\s*opacity:/)

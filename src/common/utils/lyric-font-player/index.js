@@ -44,6 +44,8 @@ export default class Lyric {
     this.isVertical = isVertical
     this.playingLineNum = -1
     this.isLineMode = false
+    this._lineFonts = []
+    this._getStage = line => ({ element: line, top: -Infinity, bottom: Infinity })
 
     this.initInfo = {
       lines: [],
@@ -116,60 +118,35 @@ export default class Lyric {
     // this._lines = lyricsLines
     this.isLineMode = lyricLines.length && !/^<\d+,\d+>/.test(lyricLines[0].text)
 
+    // Copies of the line that is sung are not a part of it, so they would stay.
+    for (const font of this._lineFonts) font.pause()
     this._lineFonts = []
-    if (this.isLineMode) {
-      this._lines = lyricLines.map(line => {
-        const fontPlayer = new FontPlayer({
-          time: line.time,
-          rate: this.rate,
-          lyric: line.text,
-          extendedLyrics: line.extendedLyrics,
-          lineContentClassName: this.lineContentClassName,
-          lineClassName: this.lineClassName,
-          shadowClassName: this.shadowClassName,
-          fontModeClassName: this.fontModeClassName,
-          lineModeClassName: this.lineModeClassName,
-          fontLrcClassName: this.fontLrcClassName,
-          extendedLrcClassName: this.extendedLrcClassName,
-          shadowContent: this.shadowContent,
-          isVertical: this.isVertical,
-        })
-
-        this._lineFonts.push(fontPlayer)
-        return {
-          text: line.text,
-          time: line.time,
-          extendedLyrics: line.extendedLyrics,
-          dom_line: fontPlayer.lineContent,
-        }
+    this._lines = lyricLines.map(line => {
+      const fontPlayer = new FontPlayer({
+        time: line.time,
+        rate: this.rate,
+        lyric: line.text,
+        extendedLyrics: line.extendedLyrics,
+        lineContentClassName: this.lineContentClassName,
+        lineClassName: this.lineClassName,
+        shadowClassName: this.shadowClassName,
+        fontModeClassName: this.fontModeClassName,
+        lineModeClassName: this.lineModeClassName,
+        fontLrcClassName: this.fontLrcClassName,
+        extendedLrcClassName: this.extendedLrcClassName,
+        shadowContent: this.shadowContent,
+        isVertical: this.isVertical,
+        getStage: dom => this._getStage(dom),
       })
-    } else {
-      this._lines = lyricLines.map(line => {
-        const fontPlayer = new FontPlayer({
-          time: line.time,
-          rate: this.rate,
-          lyric: line.text,
-          extendedLyrics: line.extendedLyrics,
-          lineContentClassName: this.lineContentClassName,
-          lineClassName: this.lineClassName,
-          shadowClassName: this.shadowClassName,
-          fontModeClassName: this.fontModeClassName,
-          lineModeClassName: this.lineModeClassName,
-          fontLrcClassName: this.fontLrcClassName,
-          extendedLrcClassName: this.extendedLrcClassName,
-          shadowContent: this.shadowContent,
-          isVertical: this.isVertical,
-        })
 
-        this._lineFonts.push(fontPlayer)
-        return {
-          text: line.text.replace(fontTimeExp, ''),
-          time: line.time,
-          extendedLyrics: line.extendedLyrics,
-          dom_line: fontPlayer.lineContent,
-        }
-      })
-    }
+      this._lineFonts.push(fontPlayer)
+      return {
+        text: this.isLineMode ? line.text : line.text.replace(fontTimeExp, ''),
+        time: line.time,
+        extendedLyrics: line.extendedLyrics,
+        dom_line: fontPlayer.lineContent,
+      }
+    })
 
     // 如果是逐行歌词，则添加 60ms 的偏移
     let newOffset = this.isLineMode ? this.offset + 60 : this.offset
@@ -195,6 +172,20 @@ export default class Lyric {
     if (!this.linePlayer) return
     this.linePlayer.pause()
     if (this.playingLineNum > -1) this._lineFonts[this.playingLineNum]?.pause()
+  }
+
+  /** For a page that has just got the lines, or whose stage is another one now. */
+  refresh() {
+    this._lineFonts[this.playingLineNum]?.refresh()
+  }
+
+  /**
+   * Sets where the copies of a line go while it is sung (see sweep.js), if not into the line itself.
+   * @param getStage gives the element for them and between which heights of the window a line shows as it is,
+   *   { element, top, bottom }, or null while there is no place for copies
+   */
+  setStage(getStage) {
+    this._getStage = getStage
   }
 
   setOffset(offset) {

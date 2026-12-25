@@ -33,9 +33,13 @@ export const getMusicType = (
     return getQualityOrder(type, strict).find(q => available.includes(q)) ?? null
   }
   const supported = qualityList[musicInfo.source]
-  return getQualityOrder(type, strict).find(quality => (
-    supported?.includes(quality) && hasQuality(musicInfo.meta._qualitys, quality)
-  )) ?? null
+  const order = getQualityOrder(type, strict)
+  const listed = order.find(quality => supported?.includes(quality) && hasQuality(musicInfo.meta._qualitys, quality))
+  if (listed || strict) return listed ?? null
+  // Stored quality info can be missing or stale, so request the song once anyway, as playback does.
+  // Another source may still serve a platform that the primary source does not offer.
+  if (!supported) return '128k'
+  return order.reverse().find(quality => supported.includes(quality)) ?? null
 }
 
 export const createDownloadInfo = (

@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { app, shell, screen, nativeTheme } from 'electron'
+import { app, shell, screen, nativeTheme, session } from 'electron'
 import { URL_SCHEME_RXP } from '@common/constants'
 import { getProxy, getTheme, initHotKey, initSetting, parseEnvParams } from './utils'
 import { navigationUrlWhiteList } from '@common/config'
@@ -122,18 +122,8 @@ export const initSingleInstanceHandle = () => {
   })
 }
 
+/** What Chromium reads at the very beginning is set in startup/startArguments.ts: here it would be too late. */
 export const applyElectronEnvParams = () => {
-  // Is disable hardware acceleration
-  if (global.envParams.cmdParams.dha) app.disableHardwareAcceleration()
-  if (global.envParams.cmdParams.dhmkh) app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling')
-
-  // Legacy workaround for black transparent windows on Linux
-  // (https://github.com/electron/electron/issues/25153#issuecomment-843688494).
-  // On current Electron the desktop GL backend fails to initialise, so the GPU
-  // process exits and every animation is rasterised/composited on the CPU.
-  // Transparency works with the default backend now, so this is opt-in only.
-  if (process.platform == 'linux' && global.envParams.cmdParams.ugd) app.commandLine.appendSwitch('use-gl', 'desktop')
-
   // https://github.com/electron/electron/issues/22691
   app.commandLine.appendSwitch('wm-window-animations-disabled')
 
@@ -249,10 +239,12 @@ export const listenerAppEvent = (startApp: () => void) => {
     global.lx?.event_app.system_theme_change(shouldUseDarkColors)
   })
 
+  // The default session goes by the command line, so Chromium itself tells what the list there means
+  const isBypassed = async(origin: string) => await session.defaultSession.resolveProxy(origin) == 'DIRECT'
   const setProxy = () => {
     const proxy = getProxy()
     if (proxy) {
-      setProxyByHost(proxy.host, proxy.port ? String(proxy.port) : undefined)
+      setProxyByHost(proxy.host, proxy.port ? String(proxy.port) : undefined, proxy.bypassRules == null ? undefined : isBypassed)
     } else setProxyByHost()
   }
   global.lx.event_app.on('updated_config', (keys, setting) => {

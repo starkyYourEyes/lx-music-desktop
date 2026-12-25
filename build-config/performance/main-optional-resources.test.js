@@ -23,7 +23,7 @@ test('configured backup expires after idle timeout while primary remains and cre
   await h.pool.disposeAll()
 })
 
-test('backup lease cancels timeout; release starts a full new idle interval; never disables timeout', async() => {
+test('backup whose timeout passes during a lease gets a full new idle interval at its release; never disables timeout', async() => {
   const clock = createFakeClock()
   const h = createPoolHarness({ clock, autoInit: true })
   await h.pool.configureIdlePolicy({ primaryApiId: 'a', idleMinutes: 1 })
@@ -219,5 +219,58 @@ test('only the two most recently idle backup runtimes wait for the idle timer', 
   assert.equal(h.pool.getStatus('d').status, true)
   assert.equal(h.pool.getStatus('b').status, true)
   assert.deepEqual(h.clearedSessionIds, [])
+  await h.pool.disposeAll()
+})
+
+/** What a song does: its session holds every source it might need and asks them one after another. */
+const playSong = async(h, clock, leaseId, askedIds) => {
+  const params = { apiIds: ['b', 'c', 'd'], leaseId }
+  h.pool.acquireLease(params, 9)
+  for (const apiId of askedIds) {
+    const answer = h.pool.request({ apiId, requestId: leaseId, action: 'musicUrl', data: {} }, 9)
+    await h.waitForPending(apiId, leaseId)
+    h.respond(apiId, leaseId, 'https://example.invalid/song')
+    assert.equal((await answer).ok, true)
+  }
+  await h.pool.releaseLease(params, 9)
+  await clock.flush()
+}
+
+test('backups that every song needs are not started again for each song', async() => {
+  const clock = createFakeClock()
+  const h = createPoolHarness({ clock, autoInit: true, initialConfiguredIds: ['a', 'b', 'c', 'd'] })
+  await h.pool.configureIdlePolicy({ primaryApiId: 'a', idleMinutes: 5 })
+  // Both were needed once.
+  for (const [index, apiId] of ['d', 'c'].entries()) await (await h.bind(apiId, 110 + index * 10, 1)).ensuring
+
+  for (const song of ['first', 'second', 'third']) {
+    clock.advance(60_000)
+    await playSong(h, clock, song, ['b', 'c'])
+  }
+  assert.deepEqual(h.createdGenerations('b'), [1])
+  assert.deepEqual(h.createdGenerations('c'), [1])
+  assert.equal(h.pool.getStatus('d').status, false, 'the one that was not needed made room')
+  await h.pool.disposeAll()
+})
+
+test('a backup that no song needs any more is released although every song holds it', async() => {
+  const clock = createFakeClock()
+  const h = createPoolHarness({ clock, autoInit: true, initialConfiguredIds: ['a', 'b', 'c', 'd'] })
+  await h.pool.configureIdlePolicy({ primaryApiId: 'a', idleMinutes: 5 })
+  await (await h.bind('c', 110, 1)).ensuring
+
+  for (const song of ['first', 'second']) {
+    clock.advance(2 * 60_000)
+    // The song after it is being prepared at the same time.
+    const preload = { apiIds: ['b', 'c', 'd'], leaseId: `after ${song}` }
+    h.pool.acquireLease(preload, 9)
+    await playSong(h, clock, song, ['b'])
+    await h.pool.releaseLease(preload, 9)
+  }
+  assert.equal(h.pool.getStatus('c').status, true)
+  clock.advance(60_000)
+  await clock.flush()
+  assert.equal(h.pool.getStatus('c').status, false)
+  assert.equal(h.pool.getStatus('b').status, true)
   await h.pool.disposeAll()
 })

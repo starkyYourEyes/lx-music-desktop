@@ -7,7 +7,7 @@ import { setShowPlayerDetail, addTempPlayList } from '@renderer/store/player/act
 
 import { dataVerify, qualityFilter, sources } from './utils'
 import { focusWindow } from '@renderer/utils/ipc'
-import { playNext } from '@renderer/core/player/action'
+import { playTempPlayListItem } from '@renderer/core/player/action'
 import { toNewMusicInfo } from '@common/utils/tools'
 import { LIST_IDS } from '@common/constants'
 import { getOtherSource } from '@renderer/core/music/utils'
@@ -156,7 +156,7 @@ const usePlayMusic = () => {
     markRaw(musicInfo)
     const isPlaying = !!playMusicInfo.musicInfo
     addTempPlayList([{ listId: LIST_IDS.PLAY_LATER, musicInfo, isTop: true }])
-    if (isPlaying) playNext()
+    if (isPlaying) playTempPlayListItem(0)
   }
 }
 
@@ -208,7 +208,7 @@ const useSearchPlayMusic = () => {
         addTempPlayList([{ listId: LIST_IDS.PLAY_LATER, musicInfo }])
       } else {
         addTempPlayList([{ listId: LIST_IDS.PLAY_LATER, musicInfo, isTop: true }])
-        if (isPlaying) playNext()
+        if (isPlaying) playTempPlayListItem(0)
       }
     } else {
       console.log('msuic not found:', info)

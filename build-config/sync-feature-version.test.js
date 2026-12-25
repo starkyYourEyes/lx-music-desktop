@@ -10,6 +10,7 @@ for (const role of ['client', 'server']) {
       './listProfile': {},
       './dislike': { sync: {} },
       './party': {},
+      './listeningTime': {},
       './userApi': { sync: {} },
     })
     assert.equal(Object.hasOwn(featureVersion, 'userApi'), false)

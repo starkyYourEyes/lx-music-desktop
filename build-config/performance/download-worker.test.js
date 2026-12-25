@@ -156,3 +156,80 @@ test('MF audio headers are replaced on refresh and never forwarded through redir
   assert.equal(fs.readFileSync(path.join(root, 'one.mp3'), 'utf8'), 'audiodata')
   assert.equal(dl.progress.total, 9)
 })
+
+test('a resume whose saved tail no longer matches restarts once instead of reporting its own abort as an error', async t => {
+  const fs = require('node:fs')
+  const http = require('node:http')
+  const path = require('node:path')
+  const { once } = require('node:events')
+  const fixture = require('../storage/helpers/test-storage-root').createTestStorageRoot('resume-mismatch')
+  const file = path.join(fixture.path, 'one.mp3')
+  const song = Buffer.from(Array.from({ length: 64 * 1024 }, (_, i) => i % 251))
+  // A power loss can leave the end of the partial file zero-filled.
+  fs.writeFileSync(file, Buffer.concat([song.subarray(0, 1000), Buffer.alloc(10)]))
+  const ranges = []
+  const server = http.createServer((req, res) => {
+    ranges.push(req.headers.range)
+    const start = Number(/^bytes=(\d+)-$/.exec(req.headers.range)[1])
+    res.writeHead(206, { 'Content-Length': song.length - start })
+    // Leave the first answer unfinished, so the downloader has to cut it off itself.
+    if (ranges.length == 1) res.write(song.subarray(start, start + 4096))
+    else res.end(song.subarray(start))
+  })
+  t.after(() => { server.closeAllConnections(); server.close(); fixture.cleanup() })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const { default: Downloader } = loadTs('src/common/utils/download/Downloader.ts', {
+    './util': loadTs('src/common/utils/download/util.ts'),
+    './request': loadTs('src/common/utils/download/request.ts'),
+  }, { Buffer, URL })
+  const dl = new Downloader('http://127.0.0.1:' + server.address().port, fixture.path, 'one.mp3')
+  const errors = []
+  dl.on('error', error => { errors.push(error.message) })
+  const done = new Promise((resolve, reject) => {
+    dl.once('completed', resolve)
+    setTimeout(() => { reject(new Error('download did not complete')) }, 3000).unref()
+  })
+  await dl.start()
+  await done
+  assert.deepEqual(errors, [])
+  assert.deepEqual(ranges, ['bytes=1000-', 'bytes=0-'])
+  assert.deepEqual(fs.readFileSync(file), song)
+})
+
+test('pausing settles after a cut connection closed the file behind a write that was still in flight', async t => {
+  const fs = require('node:fs')
+  const http = require('node:http')
+  const path = require('node:path')
+  const { once } = require('node:events')
+  const { setTimeout: delay } = require('node:timers/promises')
+  const fixture = require('../storage/helpers/test-storage-root').createTestStorageRoot('cut-connection')
+  const file = path.join(fixture.path, 'one.mp3')
+  const writing = deferred()
+  const disk = deferred()
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Length': 100_000 })
+    res.write(Buffer.alloc(4096, 1))
+    writing.promise.then(() => { res.destroy() })
+  })
+  t.after(() => { server.closeAllConnections(); server.close(); fixture.cleanup() })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  // The disk is still busy with the last bytes when the connection breaks.
+  const slowDisk = { ...fs, write: (...args) => { writing.resolve(); disk.promise.then(() => { fs.write(...args) }) } }
+  const { default: Downloader } = loadTs('src/common/utils/download/Downloader.ts', {
+    fs: { ...fs, createWriteStream: (target, options) => fs.createWriteStream(target, { ...options, fs: slowDisk }) },
+    './util': loadTs('src/common/utils/download/util.ts'),
+    './request': loadTs('src/common/utils/download/request.ts'),
+  }, { Buffer, URL })
+  const dl = new Downloader('http://127.0.0.1:' + server.address().port, fixture.path, 'one.mp3')
+  const cut = once(dl, 'error', { signal: AbortSignal.timeout(3000) })
+  await dl.start()
+  await cut
+  assert.equal(fs.statSync(file).size, 0, 'the write has to be in flight for this test to mean anything')
+  disk.resolve()
+  await once(dl.ws, 'close', { signal: AbortSignal.timeout(3000) })
+  assert.equal(fs.statSync(file).size, 4096)
+
+  assert.equal(await Promise.race([dl.stop().then(() => 'settled'), delay(1000, 'still waiting')]), 'settled')
+})

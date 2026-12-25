@@ -268,12 +268,7 @@
   --color-app-background: rgba(242, 247, 245, 0.9);
   --color-main-background: rgba(255, 255, 255, 0.82);
   --layout-background-opacity: 0.6;
-  --color-surface-background: rgba(255, 255, 255, 0.72);
-  --color-surface-background-hover: rgba(255, 255, 255, 0.9);
-  --color-glass-border: rgba(255, 255, 255, 0.72);
-  --shadow-surface: 0 12px 34px rgba(31, 38, 35, 0.12);
-  --shadow-soft: 0 8px 22px rgba(31, 38, 35, 0.08);
-  --color-nav-font: var(--color-primary);
+  --color-nav-font: var(--color-900);
   // --color-app-background: rgba(0, 0, 0, .5);
   // --color-main-background: rgba(0, 0, 0, 0.26);
   --color-btn-hide: #3bc2b2;
@@ -285,27 +280,68 @@
   --color-badge-secondary: #4baed5;
   --color-badge-tertiary: #e7aa36;
 
-  --color-font: var(--color-850);
-  --color-font-label: var(--color-450);
-  --color-primary-font: var(--color-primary);
-  --color-primary-font-hover: var(--color-primary-alpha-300);
-  --color-primary-font-active: var(--color-primary-dark-100-alpha-200);
-  --color-primary-background: var(--color-primary-light-400-alpha-700);
-  --color-primary-background-hover: var(--color-primary-light-300-alpha-800);
-  --color-primary-background-active: var(--color-primary-light-100-alpha-800);
-  --color-button-font: var(--color-primary-alpha-100);
-  --color-button-font-selected: var(--color-primary-dark-100-alpha-100);
-  --color-button-background: var(--color-primary-light-400-alpha-700);
-  --color-button-background-selected: var(--color-primary-alpha-600);
-  --color-button-background-hover: var(--color-primary-light-300-alpha-600);
-  --color-button-background-active: var(--color-primary-light-100-alpha-600);
-  --color-list-header-border-bottom: 1px solid var(--color-primary-alpha-900);
+  // Everything below is derived from the theme's own scales, so custom themes get it for free.
+  // The grey scale runs from paper (000) to ink (1000) in light and dark themes alike.
+  // Text
+  --color-font: var(--color-900);
+  --color-font-label: var(--color-800);
+  // Lines and fills: a little ink on whatever is behind them
+  --color-line: color-mix(in srgb, var(--color-1000) 10%, transparent);
+  --color-line-strong: color-mix(in srgb, var(--color-1000) 20%, transparent);
+  --color-fill: color-mix(in srgb, var(--color-1000) 5%, transparent);
+  --color-fill-strong: color-mix(in srgb, var(--color-1000) 9%, transparent);
+  // Surfaces, from the page upwards. Dark themes replace the raised ones below.
   --color-content-background: var(--color-primary-light-1000);
+  --color-sheet-background: color-mix(in srgb, var(--color-content-background) 40%, transparent);
+  --color-raised-background: var(--color-content-background);
+  --color-surface-background: color-mix(in srgb, var(--color-content-background) 72%, transparent);
+  --color-surface-background-hover: color-mix(in srgb, var(--color-content-background) 90%, transparent);
+  --color-glass-border: var(--color-line);
+  --shadow-surface: 0 12px 34px rgba(31, 38, 35, 0.12);
+  --shadow-soft: 0 8px 22px rgba(31, 38, 35, 0.08);
+  --shadow-pop: 0 1px 2px rgba(0, 0, 0, 0.08), 0 12px 32px rgba(0, 0, 0, 0.16);
+  // Accent: the theme colour as a fill, as text (never too light to be read), and the label that goes
+  // on the fill (near-black on light accents, white on dark ones).
+  --color-accent: var(--color-primary);
+  --color-accent-font: oklch(from var(--color-primary-dark-400) ~"min(l, .52)" c h);
+  --color-on-accent: oklch(from var(--color-accent) clamp(0.2, (0.62 - l) * 1000, 1) 0 0);
+
+  --color-primary-font: var(--color-accent-font);
+  --color-primary-font-hover: var(--color-accent-font);
+  --color-primary-font-active: var(--color-accent-font);
+  --color-primary-background: var(--color-fill);
+  --color-primary-background-hover: var(--color-fill);
+  --color-primary-background-active: var(--color-fill-strong);
+  --color-button-font: var(--color-font);
+  --color-button-font-selected: var(--color-on-accent);
+  --color-button-background: color-mix(in srgb, var(--color-1000) 8%, transparent);
+  --color-button-background-selected: var(--color-accent);
+  --color-button-background-hover: color-mix(in srgb, var(--color-1000) 12%, transparent);
+  --color-button-background-active: color-mix(in srgb, var(--color-1000) 17%, transparent);
+  --color-list-header-border-bottom: 1px solid var(--color-line);
 
 
   --background-image: none;
   --background-image-position: center;
   --background-image-size: cover;
+}
+
+html.theme-dark {
+  // On a dark page, what lies higher is lighter, and only a deep shadow shows at all.
+  --color-raised-background: color-mix(in srgb, var(--color-content-background) 97%, #fff);
+  --color-surface-background: color-mix(in srgb, var(--color-raised-background) 92%, transparent);
+  --color-surface-background-hover: color-mix(in srgb, var(--color-content-background) 91%, #fff);
+  --shadow-surface: 0 12px 34px rgba(0, 0, 0, 0.34);
+  --shadow-soft: 0 8px 22px rgba(0, 0, 0, 0.26);
+  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 14px 36px rgba(0, 0, 0, 0.5);
+  --color-accent: var(--color-primary-dark-300);
+  --color-accent-font: var(--color-primary-dark-500);
+
+  // Native controls and their popups. Not on <html>: that would also colour the page canvas behind
+  // the transparent window.
+  #root {
+    color-scheme: dark;
+  }
 }
 
 html {
@@ -314,10 +350,6 @@ html {
 
 body, button, input, textarea {
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-}
-
-.nobreak {
-  white-space: nowrap;
 }
 
 .auto-hidden {
@@ -388,6 +420,227 @@ body, button, input, textarea {
   }
 }
 
+// A square button that shows one icon.
+.icon-btn {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  border-radius: @radius-control;
+  color: var(--color-font);
+  background-color: transparent;
+  cursor: pointer;
+
+  .svg-icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  &:hover,
+  &[aria-expanded="true"] {
+    background-color: var(--color-fill);
+  }
+
+  &:active {
+    background-color: var(--color-fill-strong);
+  }
+
+  // A switch that is on
+  &[aria-pressed="true"] {
+    color: var(--color-accent-font);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+  }
+
+  &:disabled {
+    background-color: transparent;
+    opacity: .35;
+    cursor: default;
+  }
+}
+
+// The buttons at the head of a page. The one that people come for is filled with the accent.
+.pill-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 19px;
+  font-size: 14px;
+  font-weight: 550;
+  white-space: nowrap;
+  text-decoration: none; // some are links
+  color: var(--color-font);
+  background-color: var(--color-surface-background);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+  cursor: pointer;
+  transition: background-color @transition-fast;
+
+  .svg-icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin-left: -2px;
+  }
+
+  &:hover {
+    background-color: var(--color-surface-background-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    opacity: .45;
+    cursor: default;
+  }
+
+  &.primary {
+    min-width: 116px; // as wide as its longest text, so that the buttons beside it stay in place
+    color: var(--color-on-accent);
+    background-color: var(--color-accent);
+    box-shadow: none;
+
+    &:not(:disabled):hover {
+      background-color: color-mix(in srgb, var(--color-accent) 88%, var(--color-1000));
+    }
+  }
+}
+
+// The buttons and the select boxes in the toolbar of a page
+.tool-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: none;
+  border-radius: @radius-control;
+  font-size: 13.5px;
+  white-space: nowrap;
+  color: var(--color-font);
+  background-color: var(--color-surface-background);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+  cursor: pointer;
+
+  .svg-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--color-font-label);
+  }
+
+  &:hover,
+  &[aria-expanded="true"] {
+    background-color: var(--color-surface-background-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+
+  &:disabled {
+    opacity: .45;
+    cursor: default;
+  }
+}
+
+// A native select in the look of the other controls. Two gradients draw its arrow, so it takes the text's colour.
+.select-box {
+  appearance: none;
+  box-sizing: border-box;
+  min-width: 140px;
+  height: 32px;
+  padding: 0 32px 0 12px;
+  border: none;
+  border-radius: @radius-control;
+  font-family: inherit;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  color: var(--color-font);
+  background-color: var(--color-surface-background);
+  background-image:
+    linear-gradient(45deg, transparent calc(50% - 1px), currentColor calc(50% - .5px) calc(50% + .5px), transparent calc(50% + 1px)),
+    linear-gradient(-45deg, transparent calc(50% - 1px), currentColor calc(50% - .5px) calc(50% + .5px), transparent calc(50% + 1px));
+  background-position: right 16px center, right 11px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 0 0 1px var(--color-line-strong);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background-color: var(--color-surface-background-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+
+  &:disabled {
+    opacity: .5;
+    cursor: default;
+  }
+
+  // The list that opens is not see-through.
+  option {
+    color: var(--color-font);
+    background-color: var(--color-raised-background);
+  }
+}
+
+// Floats over a list and scrolls to the song that is playing.
+.locate-btn {
+  position: absolute;
+  right: 26px;
+  bottom: 20px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  color: var(--color-font);
+  background-color: var(--color-raised-background);
+  box-shadow: var(--shadow-pop);
+  cursor: pointer;
+
+  .svg-icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  &:hover {
+    color: var(--color-accent-font);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    opacity: .5;
+    cursor: default;
+  }
+}
+
 small {
   font-size: .8em;
 }
@@ -395,7 +648,19 @@ small {
   font-size: .9em;
 }
 .tip {
-  color: var(--color-label);
+  color: var(--color-font-label);
+}
+
+// What a dialog says between its title and its buttons
+.modal-body {
+  flex: auto;
+  min-height: 0;
+  padding: 2px @modal-padding 0;
+  line-height: 1.6;
+
+  &:last-child {
+    padding-bottom: 24px;
+  }
 }
 strong {
   font-weight: bold;
@@ -462,122 +727,116 @@ input, textarea {
 }
 
 
-.thead {
-  border-bottom: 1px solid rgba(128, 128, 128, 0.12);
-  padding-right: 6px;
-  flex: none;
-
-  .num {
-    .nobreak();
-    .center();
-    color: var(--color-font-label);
-  }
-  // box-shadow: 0 0 2px var(--color-primary-dark-500-alpha-800);
-  // position: relative;
-  // z-index: 2;
-}
-table {
-  width: 100%;
-  border-spacing: 0;
-  border-collapse: collapse;
-  overflow: hidden;
-  color: var(--color-font);
-  th {
-    font-size: 12px;
-    text-align: left;
-    line-height: 38px;
-    padding: 0 6px;
-  }
-}
-
-
 .list {
   width: 100%;
   overflow: hidden;
   color: var(--color-font);
   flex: auto;
+}
 
+// Song rows (SongRow.vue) and their heading (SongListHead.vue) stand in the same columns.
+// `song-list` wraps a list, whose own width decides: the docked queue can make it narrow in a large window.
+// It says in --song-actions how many buttons a row has. Rem, so that the columns follow the font size.
+.song-list {
+  container: song-list / inline-size;
+}
 
-  .list-item {
-    height: 100%;
-    display: flex;
-    flex-flow: row nowrap;
-    align-items: center;
-    // border-top: 1px solid rgba(0, 0, 0, 0.12);
-    transition: 0.2s ease;
-    transition-property: background-color, color;
-    // border-bottom: 1px solid @color-theme_2-line;
-    box-sizing: border-box;
-    font-size: 12px;
+// The paper behind the heading and the rows.
+.song-sheet {
+  margin: 0 12px;
+  padding: 0 6px;
+  border-radius: @radius-panel @radius-panel 0 0;
+  background-color: var(--color-sheet-background);
+}
 
-    &:hover {
-      background-color: var(--color-secondary-bg-for-transparent, var(--color-primary-background-hover));
+// Lists scroll either inside the paper, where the scrollbar lies in its padding and leaves the rows as wide
+// as the heading, or together with it, where the scrollbar takes a part of its margin.
+.song-list .scroll {
+  scrollbar-gutter: stable;
+}
+.song-sheet .scroll {
+  margin-right: -6px;
+}
+.scroll > .song-sheet {
+  margin-right: 6px;
+}
 
-      // .list-item-cell-action {
-      //   display: block;
-      // }
-    }
-    &.active {
-      background-color: var(--color-primary-bg-for-transparent, var(--color-primary-background-active));
-    }
-    &.selected {
-      background-color: var(--color-secondary-bg-for-transparent, var(--color-primary-background-hover));
-    }
-    &.disabled {
-      opacity: .5;
-    }
-    .list-item-cell {
-      flex: none;
-      padding: 0 6px;
-      position: relative;
-      // transition:  0.3s cubic-bezier(0.4, 0, 0.2, 1);
-      line-height: 16px;
-      vertical-align: middle;
-      box-sizing: border-box;
-      .mixin-ellipsis-1();
+.song-columns {
+  display: grid;
+  grid-template: 'index song album actions time' 100% / 2.875rem minmax(0, 1.32fr) minmax(0, 1fr) calc(var(--song-actions, 4) * 2rem) 4rem;
+  align-items: center;
+  padding-right: 14px;
+  box-sizing: border-box;
+}
+.song-list.with-source .song-columns {
+  grid-template: 'index song album source actions time' 100% / 2.875rem minmax(0, 1.32fr) minmax(0, 1fr) 6rem calc(var(--song-actions, 4) * 2rem) 4rem;
+}
+.song-col-index {
+  grid-area: index;
+  text-align: center;
+}
+.song-col-song {
+  grid-area: song;
+}
+.song-col-album {
+  grid-area: album;
+}
+.song-col-source {
+  grid-area: source;
+}
+.song-list:not(.with-source) .song-col-source {
+  display: none;
+}
+.song-col-actions {
+  grid-area: actions;
+}
+.song-col-time {
+  grid-area: time;
+  text-align: right;
+}
 
-      &.auto {
-        flex: auto;
-      }
+// Too narrow for a column of buttons: they take the place of the album while the pointer is on the row.
+@container song-list (max-width: 46rem) {
+  .song-columns,
+  .song-list.with-source .song-columns {
+    grid-template: 'index song album time' 100% / 2.5rem minmax(0, 1.5fr) minmax(0, .8fr) 3.25rem;
+    padding-right: 10px;
+  }
+  .song-list.with-source .song-col-source {
+    display: none;
+  }
+  .song-col-actions {
+    grid-area: album;
+  }
+  .song-columns:has(> .song-col-actions) > .song-col-album,
+  .song-list.with-actions .song-col-album {
+    visibility: hidden;
+  }
+}
+// Narrower still: no album, and the title gives way to the buttons.
+@container song-list (max-width: 32rem) {
+  .song-columns,
+  .song-list.with-source .song-columns {
+    grid-template: 'index song time' 100% / 2.5rem minmax(0, 1fr) 3.25rem;
+  }
+  .song-col-album {
+    display: none;
+  }
+  .song-col-actions {
+    grid-area: song;
+  }
+  .song-columns:has(> .song-col-actions) > .song-col-song {
+    padding-right: calc(var(--song-actions, 4) * 2rem);
+  }
+}
 
-      &.num, .num {
-        .nobreak();
-        .center();
-        padding-left: 3px;
-        padding-right: 3px;
-        font-size: 11px;
-        color: var(--color-font-label);
-      }
-
-      &.name {
-        display: flex;
-        flex-flow: row nowrap;
-        overflow: hidden;
-        white-space: initial;
-        text-overflow: initial;
-        align-items: center;
-
-        >.name {
-          .mixin-ellipsis-1();
-        }
-      }
-      .badge {
-        margin-left: 0;
-        opacity: .85;
-      }
-    }
-
-    // .list-item-cell-action {
-    //   white-space: nowrap;
-    //   display: none;
-    //   flex: auto;
-    //   text-align: right;
-    //   // position: absolute;
-    //   // right: 5px;
-    //   // top: -2px;
-    //   // opacity: 0;
-    //   // transition: opacity .1s ease;
-    // }
+// An icon that turns at the speed of a record: something is on its way.
+.turning {
+  animation: record-turn 1.8s linear infinite;
+}
+@keyframes record-turn {
+  to {
+    transform: rotate(360deg);
   }
 }
 
@@ -587,11 +846,6 @@ table {
   }
 }
 
-.gap-left {
-  + .gap-left {
-    margin-left: 20px;
-  }
-}
 .gap-top {
   &.top {
     margin-top: 25px;
@@ -602,20 +856,37 @@ table {
   }
 }
 
-.color-picker {
-  border-radius: @radius-border !important;
-}
+// The library of the colour picker adds it to the body and brings a white look of its own.
+.color-picker.color-picker {
+  border-radius: @radius-panel;
+  background-color: var(--color-raised-background);
+  box-shadow: var(--shadow-pop);
 
-.list-active-enter-active,
-.list-active-leave-active {
-  transition: .13s ease;
-  transition-property: width, opacity;
-}
+  .pcr-interaction input {
+    height: 30px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    letter-spacing: 0;
+    color: var(--color-font);
+    background-color: var(--color-fill);
 
-.list-active-enter-from,
-.list-active-leave-to {
-  width: 0.25em !important;
-  opacity: 0;
+    &:focus {
+      box-shadow: 0 0 0 2px var(--color-accent);
+    }
+  }
+  .pcr-interaction .pcr-result {
+    font-size: 13px;
+    color: var(--color-font);
+    background-color: var(--color-fill);
+  }
+  .pcr-interaction .pcr-type.active {
+    color: var(--color-on-accent);
+    background-color: var(--color-accent);
+  }
+  .pcr-interaction .pcr-cancel {
+    color: var(--color-font);
+    background-color: var(--color-fill-strong);
+  }
 }
 
 .play-active-enter-active,

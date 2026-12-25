@@ -62,10 +62,10 @@ export default {
   width: 40px;
   height: 22px;
   margin: 0;
-  border: 1px solid var(--color-font-label);
+  border: 1px solid transparent;
   border-radius: 999px;
   box-sizing: border-box;
-  background: var(--color-font-label);
+  background: color-mix(in srgb, var(--color-1000) 42%, transparent);
   cursor: pointer;
   transition: background-color 0.2s;
 
@@ -77,21 +77,22 @@ export default {
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    background: var(--color-100);
+    background: var(--color-content-background);
     transition: transform 0.2s;
   }
 
   &:checked {
-    border-color: var(--color-primary);
-    background: var(--color-primary);
+    border-color: var(--color-accent);
+    background: var(--color-accent);
 
     &::after {
+      background: var(--color-on-accent);
       transform: translateX(18px);
     }
   }
 
   &:focus-visible {
-    outline: 2px solid var(--color-primary);
+    outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
 

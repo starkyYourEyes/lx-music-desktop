@@ -164,6 +164,9 @@ export const createRuntimeWindow = async({
     await registration.ready
     const html = await deps.readRuntimeHtml()
     const window = deps.createWindow({
+      // Never shown, but the graphics driver keeps a picture as large as the window: 8 MiB at 800x600.
+      width: 100,
+      height: 100,
       resizable: false,
       minimizable: false,
       maximizable: false,

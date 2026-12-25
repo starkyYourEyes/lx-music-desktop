@@ -28,6 +28,7 @@ test('lyric frequency IPC cannot initialize the analyser while off and releases 
     },
     '@renderer/store/player/lyric': {},
     '@renderer/store/player/state': { isPlay, musicInfo: {} },
+    '@renderer/store/player/playbackRate': {},
     '@renderer/store/player/action': {},
     '@common/utils/vueTools': { ...vue, markRawList: value => value },
     '@renderer/store/setting': { appSetting },

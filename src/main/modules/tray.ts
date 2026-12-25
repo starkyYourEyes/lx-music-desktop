@@ -220,7 +220,7 @@ export const createTray = () => {
   // 托盘
   tray = new Tray(nativeImage.createFromPath(getIconPath(global.lx.appSetting['tray.themeId'])))
 
-  // tray.setToolTip('LX Music')
+  // tray.setToolTip('Nyatune')
   // createMenu()
   tray.setIgnoreDoubleClickEvents(true)
   if (isWin) {
@@ -282,7 +282,7 @@ const escapeHtml = (value: string) => {
 
 const getTrayMenuTitle = () => {
   const name = global.lx.player_status.name?.trim()
-  if (!name) return 'LX Music'
+  if (!name) return 'Nyatune'
   return name.length > 18 ? `${name.substring(0, 18)} ...` : name
 }
 
@@ -633,6 +633,8 @@ const createPlayerMenu = () => {
   })
   menu.push({
     label: i18n.getMessage('next'),
+    // Also for an empty player: songs can still wait to be played later
+    enabled: true,
     click() {
       sendTaskbarButtonClick('next')
     },
@@ -658,7 +660,7 @@ export const createMenu = () => {
     return
   }
   let menu: Electron.MenuItemConstructorOptions[] = createPlayerMenu()
-  if (playerState.empty) for (const m of menu) m.enabled = false
+  if (playerState.empty) for (const m of menu) m.enabled ??= false
   menu.push({ type: 'separator' })
   if (isFeatureEnabled(global.lx.appSetting, 'desktopLyric')) {
     menu.push(global.lx.appSetting['desktopLyric.enable']
@@ -759,7 +761,7 @@ const setLyric = (lyricLineText?: string) => {
   }
 }
 
-const defaultTip = 'LX Music'
+const defaultTip = 'Nyatune'
 const setTip = () => {
   if (!tray) return
 

@@ -5,6 +5,7 @@
     :viewBox="`0 0 ${WIDTH} ${HEIGHT}`"
     role="group"
     :aria-label="$t('player__sound_effect_eq_curve_label')"
+    ignore-tip
     @pointermove="handlePointerMove"
     @pointerup="handlePointerUp"
     @pointercancel="handlePointerUp"
@@ -65,7 +66,8 @@ const emit = defineEmits(['select', 'change', 'commit', 'add', 'remove'])
 const t = useI18n()
 
 const WIDTH = 600
-const HEIGHT = 150
+/** In a taller window the panel has room for a taller curve. */
+const HEIGHT = globalThis.innerHeight > 700 ? 270 : 180
 /** The curve is drawn for display only, so a fixed rate is fine. */
 const SAMPLE_RATE = 48000
 const GAIN_STEP = 0.5
@@ -234,26 +236,29 @@ const handleContextmenu = (event, index) => {
 </script>
 
 <style lang="less" module>
+@import '@renderer/assets/styles/layout.less';
+
 .curve {
+  flex: none;
   display: block;
   width: 100%;
   height: auto;
   user-select: none;
   touch-action: none;
-  border-radius: 6px;
+  border-radius: @radius-control;
   overflow: hidden;
 }
 
 .background {
-  fill: var(--color-primary-light-100-alpha-900);
+  fill: var(--color-fill);
 }
 
 .grid {
   pointer-events: none;
-  stroke: var(--color-primary-light-100-alpha-800);
+  stroke: var(--color-line);
   stroke-width: 1;
   .zero {
-    stroke: var(--color-primary-light-100-alpha-600);
+    stroke: var(--color-line-strong);
   }
 }
 
@@ -261,27 +266,25 @@ const handleContextmenu = (event, index) => {
   pointer-events: none;
   fill: var(--color-font-label);
   font-size: 10px;
-  opacity: .8;
 }
 
 .fill {
   pointer-events: none;
-  fill: var(--color-primary-alpha-900);
+  fill: color-mix(in srgb, var(--color-accent) 14%, transparent);
 }
 
 .total {
   pointer-events: none;
   fill: none;
-  stroke: var(--color-primary);
+  stroke: color-mix(in srgb, var(--color-accent-font) 60%, transparent);
   stroke-width: 1.5;
   stroke-dasharray: 5 4;
-  opacity: .45;
 }
 
 .scene {
   pointer-events: none;
   fill: none;
-  stroke: var(--color-primary);
+  stroke: var(--color-accent-font);
   stroke-width: 2;
   stroke-linejoin: round;
 }
@@ -296,20 +299,20 @@ const handleContextmenu = (event, index) => {
     fill: transparent;
   }
   .dot {
-    fill: var(--color-content-background, #fff);
-    stroke: var(--color-primary);
+    fill: var(--color-raised-background);
+    stroke: var(--color-accent-font);
     stroke-width: 2;
-    transition: r .15s ease;
   }
-  &:hover .dot {
-    r: 6;
+  &:hover .hit,
+  &.selected .hit {
+    fill: color-mix(in srgb, var(--color-accent) 22%, transparent);
   }
-  &:focus-visible .dot {
-    stroke-width: 3;
+  &:focus-visible .hit {
+    stroke: var(--color-accent-font);
+    stroke-width: 1.5;
   }
   &.selected .dot {
-    r: 7;
-    fill: var(--color-primary);
+    fill: var(--color-accent-font);
   }
 }
 </style>

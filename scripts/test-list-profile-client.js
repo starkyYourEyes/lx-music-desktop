@@ -54,7 +54,7 @@ const createProfileHarness = () => {
 
 test('capability negotiation enables listProfile only beside compatible list:1', async() => {
   const handler = load(path.join(root, 'src/main/modules/sync/client/sync/handler.ts'), {
-    '../modules': { featureVersion: { list: 1, dislike: 1, party: 1, listProfile: 1 } },
+    '../modules': { featureVersion: { list: 1, dislike: 1, party: 1, listProfile: 1, listeningTime: 1 } },
   }).default
   const socket = {}
   assert.deepEqual(await handler.getEnabledFeatures(socket, 'server', { list: 1, listProfile: 1 }), {

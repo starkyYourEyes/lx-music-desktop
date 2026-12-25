@@ -1,9 +1,7 @@
 <template>
   <div :class="$style.content" @click="handleShowPopup" @mouseenter="handlMsEnter" @mouseleave="handlMsLeave">
     <div ref="dom_btn" :class="$style.timeContent">
-      <span>{{ nowPlayTimeStr }}</span>
-      <span style="margin: 0 1px;">/</span>
-      <span>{{ maxPlayTimeStr }}</span>
+      <common-play-time with-total />
       <div :class="$style.progress">
         <div :class="[$style.progressBar, {[$style.barTransition]: isActiveTransition}]" :style="{ transform: `scaleX(${progress || 0})` }" @transitionend="handleTransitionEnd" />
       </div>
@@ -34,8 +32,6 @@ export default {
       } else handlMsEnter()
     }
     const {
-      nowPlayTimeStr,
-      maxPlayTimeStr,
       progress,
       isActiveTransition,
       handleTransitionEnd,
@@ -69,20 +65,11 @@ export default {
       visibleProgress.value = false
     }
 
-    // onMounted(() => {
-    //   visible.value = true
-    //   requestAnimationFrame(() => {
-    //     visible.value = false
-    //   })
-    // })
-
     return {
       visible,
       visibleProgress,
       dom_btn,
       handleShowPopup,
-      nowPlayTimeStr,
-      maxPlayTimeStr,
       progress,
       isActiveTransition,
       handleTransitionEnd,
@@ -96,80 +83,45 @@ export default {
 
 </script>
 
-
 <style lang="less" module>
-@import '@renderer/assets/styles/layout.less';
-// .content {
-//   flex: none;
-//   position: relative;
-//   // display: inline-block;
-//   padding: 5px 0;
-//   color: var(--color-300);
-//   font-size: 13px;
-//   cursor: pointer;
-//   transition: opacity @transition-fast;
-
-//   &:hover {
-//     opacity: .7;
-//   }
-// }
 .content {
   flex: none;
   position: relative;
+  margin-left: 6px;
   padding: 15px 0;
-  &:hover {
-    .progress {
-      opacity: 1;
-    }
-  }
-}
-.timeContent {
-  // width: 30%;
-  position: relative;
-  // flex: none;
-  color: var(--color-550);
-  font-size: 13px;
-  // padding-left: 10px;
-  // display: flex;
-  // flex-flow: column nowrap;
-  // align-items: center;
-  padding-bottom: 3px;
 }
 
+.timeContent {
+  position: relative;
+  color: var(--color-font-label);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+// The line under the time shows the progress; the pointer opens one to seek with.
 .progress {
   position: absolute;
-  top: 100%;
+  top: calc(100% + 4px);
   left: 0;
   width: 100%;
-  flex: auto;
-  margin-top: 2px;
-  // width: 160px;
-  // position: relative;
-  // padding-bottom: 6px;
-  // margin: 0 8px;
-  height: 2px;
-  opacity: .24;
+  height: 3px;
+  border-radius: 2px;
   overflow: hidden;
-  transition: @transition-normal;
-  transition-property: background-color, opacity;
-  background-color: var(--color-primary-light-100-alpha-800);
-
-  .progressBar {
-    height: 100%;
-    width: 100%;
-    // position: absolute;
-    background-color: var(--color-primary-light-100-alpha-400);
-    // left: 0;
-    // top: 0;
-    transform-origin: 0;
-    will-change: transform;
-  }
-
-  .barTransition {
-    transition-property: transform;
-    transition-timing-function: ease-out;
-    transition-duration: 0.2s;
-  }
+  background-color: var(--color-fill-strong);
+}
+.progressBar {
+  // A layer of its own (as in SeekLine.vue) is at whole pixels, and could leave one of the line empty.
+  position: relative;
+  top: -1px;
+  width: 100%;
+  height: calc(100% + 2px);
+  background-color: var(--color-accent);
+  transform-origin: 0;
+  will-change: transform;
+}
+.barTransition {
+  transition: transform .2s ease-out;
 }
 
 .popupProgress {
@@ -180,6 +132,4 @@ export default {
   padding: 5px 0;
   margin: 0 5px;
 }
-
-
 </style>

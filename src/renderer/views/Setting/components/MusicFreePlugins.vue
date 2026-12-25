@@ -2,11 +2,11 @@
   <div :class="$style.plugins">
     <p>{{ $t('mf__trust') }}</p>
     <div :class="$style.row">
-      <input v-model="alias" maxlength="80" :placeholder="$t('mf__alias')" :aria-label="$t('mf__alias')">
+      <base-input v-model="alias" maxlength="80" :placeholder="$t('mf__alias')" :aria-label="$t('mf__alias')" />
       <base-btn min :disabled="busy" @click="install(false)">{{ $t('user_api__btn_import') }}</base-btn>
     </div>
     <form :class="$style.row" @submit.prevent="install(true)">
-      <input v-model="url" type="url" placeholder="https://…/plugin.js" :aria-label="$t('mf__url')" required>
+      <base-input v-model="url" type="url" placeholder="https://…/plugin.js" :aria-label="$t('mf__url')" required />
       <base-btn min type="submit" :disabled="busy || !url.trim()">{{ $t('user_api__btn_import_online') }}</base-btn>
     </form>
     <p v-if="busy || error" role="status">{{ error || $t('loading') }}</p>
@@ -71,9 +71,10 @@ void refresh(async() => musicFree('list', undefined))
 .plugins {
   max-width: 680px;
   line-height: 1.5;
+
   p {
-    font-size: 12px;
-    color: var(--color-500);
+    font-size: 12.5px;
+    color: var(--color-font-label);
     overflow-wrap: anywhere;
   }
 }
@@ -81,26 +82,26 @@ void refresh(async() => musicFree('list', undefined))
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin: 10px 0;
-  input {
+
+  > input {
     flex: 1 1 180px;
     min-width: 0;
-    height: 28px;
-    border: 1px solid var(--color-300);
-    border-radius: 4px;
-    background: transparent;
-    padding: 0 8px;
-    color: var(--color-font);
-    font: inherit;
+    box-sizing: border-box;
+    height: 32px;
   }
 }
 .plugin {
-  border-top: 1px solid var(--color-200);
+  border-top: 1px solid var(--color-line);
   padding-top: 10px;
 }
 .name {
   flex: 1 1 120px;
   overflow-wrap: anywhere;
+
+  strong {
+    font-weight: 600;
+  }
 }
 </style>

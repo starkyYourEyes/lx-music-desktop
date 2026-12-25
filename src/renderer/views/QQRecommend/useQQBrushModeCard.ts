@@ -44,8 +44,5 @@ export const useQQBrushModeCard = ({
     }
   })
 
-  return {
-    card,
-    getKicker: () => '沉浸推荐',
-  }
+  return { card }
 }

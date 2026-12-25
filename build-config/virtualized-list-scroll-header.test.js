@@ -60,6 +60,7 @@ const createHarness = (headerHeight, options = {}) => {
   if (bindings.dom_header) {
     bindings.dom_header.value = headerHeight == null ? null : { offsetHeight: headerHeight }
   }
+  if (options.columnsHeight) bindings.dom_columns.value = { offsetHeight: options.columnsHeight }
   if (bindings.dom_stickyHeader) {
     bindings.dom_stickyHeader.value = options.stickyHeaderHeight == null ? null : { offsetHeight: options.stickyHeaderHeight }
   }
@@ -93,6 +94,20 @@ test('measured header offsets visible rows and index scrolling', () => {
     harness.bindings.scrollTo(0)
     assert.deepEqual(harness.scrollTarget(), { top: 0, behavior: 'instant' })
     assert.equal(harness.bindings.contentStyle.value.position, 'relative')
+  } finally {
+    harness.cleanup()
+  }
+})
+
+test('column headings that scroll with the rows count as part of the header', () => {
+  const harness = createHarness(120, { columnsHeight: 40 })
+  try {
+    harness.scroll(210)
+    assert.equal(harness.bindings.views.value[0].index, 1)
+
+    // Unlike a sticky header they leave the view, so the row lands at its top.
+    harness.bindings.scrollToIndex(2)
+    assert.deepEqual(harness.scrollTarget(), { top: 260, behavior: 'instant' })
   } finally {
     harness.cleanup()
   }

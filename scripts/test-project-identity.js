@@ -45,37 +45,10 @@ const getRuntimeEntries = () => {
   const syncConstants = loadTsModule(path.join(root, 'src/common/constants_sync.ts'), {
     './projectIdentity': { PROJECT_IDENTITY },
   })
-  const parseEnvParams = loadTsModule(path.join(root, 'src/main/utils/index.ts'), {
-    electron: {
-      nativeTheme: { shouldUseDarkColors: false },
-      powerSaveBlocker: {
-        isStarted: () => false,
-        start: () => 1,
-        stop() {},
-      },
-    },
-    '@common/utils/webdavUrl': require('../src/common/utils/webdavUrl'),
-    '@common/utils/playbackSourceSetting': loadTsModule(path.join(root, 'src/common/utils/playbackSourceSetting.ts')),
-    '@main/storage/settings/document': {},
+  const { parseEnvParams } = loadTsModule(path.join(root, 'src/main/utils/commandLine.ts'), {
+    electron: {},
     '@common/constants': constants,
-    '@common/defaultHotKey': { global: {}, local: {} },
-    '@common/defaultSetting': { version: 1 },
-    '@common/theme/index.json': [],
-    '@common/utils': {
-      encodePath: value => value,
-      isUrl: () => false,
-      throttle: callback => callback,
-    },
-    '@common/utils/migrateSetting': value => value,
-    '@common/utils/nodejs': { joinPath: path.join },
-    '@main/utils/store': () => ({}),
-    './migrate': {
-      migrateDataJson: async() => {},
-      migrateHotKey: async() => null,
-      migrateUserApi: async() => {},
-      parseDataFile: async() => null,
-    },
-  }).parseEnvParams
+  })
   const syncTools = loadTsModule(path.join(root, 'src/main/modules/sync/server/utils/tools.ts'))
   const syncUtils = loadTsModule(path.join(root, 'src/main/modules/sync/server/utils/index.ts'))
   const userData = loadTsModule(path.join(root, 'src/main/modules/sync/server/user/data.ts'), {
@@ -243,7 +216,7 @@ const performCachedAuth = async(protocol, keyInfo, remoteAddress) => {
 test('project identity contains the approved values', () => {
   assert.deepEqual(PROJECT_IDENTITY, {
     packageName: 'starky-lx-music-desktop',
-    displayName: 'LX Music',
+    displayName: 'Nyatune',
     appId: 'com.starkyyoureyes.lxmusic.desktop',
     productName: 'starky-lx-music-desktop',
     userDataDirName: 'starky-lx-music-desktop',
@@ -319,6 +292,12 @@ test('electron builder consumes the shared identity', () => {
   assert.match(source, /^[ \t]*Name: PROJECT_IDENTITY\.displayName,$/m)
   assert.match(source, /^[ \t]*'Name\[zh_CN\]': PROJECT_IDENTITY\.displayName,$/m)
   assert.match(source, /^[ \t]*'Name\[zh_TW\]': PROJECT_IDENTITY\.displayName,$/m)
+  assert.match(source, /^[ \t]*shortcutName: PROJECT_IDENTITY\.displayName,$/m)
+  assert.match(source, /^[ \t]*uninstallDisplayName: `\$\{PROJECT_IDENTITY\.displayName\} \\\$\{version\}`,$/m)
+  assert.match(source, /^[ \t]*title: `\$\{PROJECT_IDENTITY\.displayName\} v\\\$\{version\}`,$/m)
+  for (const names of Object.values(pkg.macLanguagesInfoPlistStrings)) {
+    assert.deepEqual(names, { CFBundleDisplayName: PROJECT_IDENTITY.displayName, CFBundleName: PROJECT_IDENTITY.displayName })
+  }
   assert.match(source, /^[ \t]*MimeType: `x-scheme-handler\/\$\{PROJECT_IDENTITY\.protocolScheme\}`,$/m)
   for (const oldValue of [
     'cn.toside.music.desktop',

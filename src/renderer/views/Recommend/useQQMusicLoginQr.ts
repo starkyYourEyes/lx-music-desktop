@@ -10,16 +10,16 @@ import {
 } from '@renderer/store/qqMusic'
 
 const statusText = {
-  waiting: '请使用手机 QQ 扫码登录',
+  waiting: '等待扫码',
   scanned: '已扫码，请在手机上确认登录',
   expired: '二维码已过期，请重新获取',
   success: '登录成功',
 } as const
 
 const creatingText = '正在生成二维码...'
-const createFailedText = '二维码生成失败，请重试'
-const createTimeoutText = '二维码生成超时，请重试'
-const checkFailedText = '检查登录状态失败，稍后重试'
+const createFailedText = '二维码生成失败，请重新获取'
+const createTimeoutText = '二维码生成超时，请重新获取'
+const checkFailedText = '检查登录状态失败，正在重试'
 
 interface QrVisibilityAttempt {
   requestId: string

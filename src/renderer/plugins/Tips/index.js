@@ -1,27 +1,26 @@
 import tips from './Tips'
-import { debounce } from '@common/utils'
 
 let instance
+let showTimer = null
 let prevTips
 let prevX = 0
 let prevY = 0
 let isDraging = false
 
-const getTipText = el => {
-  return el.getAttribute('aria-label') && el.getAttribute('ignore-tip') == null ? el.getAttribute('aria-label') : null
+// A label that can be read in full on the element itself, such as the name of a playlist in the sidebar.
+const isLabelReadable = (el, label) => {
+  if (el.innerText?.trim() != label.trim()) return false
+  return ![el, ...el.querySelectorAll('*')].some(node => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1)
 }
 
-const getTips = el =>
-  el
-    ? getTipText(el)
-      ? getTipText(el)
-      : el.parentNode === document.documentElement
-        ? null
-        : getTips(el.parentNode)
-    : null
+const getTips = el => {
+  if (!el || el === document.documentElement) return null
+  const label = el.getAttribute('ignore-tip') == null && el.getAttribute('aria-label')
+  if (!label) return getTips(el.parentElement)
+  return isLabelReadable(el, label) ? null : label
+}
 
-const showTips = debounce(event => {
-  if (isDraging) return
+const showTips = event => {
   let msg = getTips(event.target)?.trim()
   if (!msg) return
   prevTips = msg
@@ -39,9 +38,14 @@ const showTips = debounce(event => {
       instance = null
     },
   })
-}, 400)
+}
+const delayShowTips = event => {
+  clearTimeout(showTimer)
+  showTimer = setTimeout(showTips, 400, event)
+}
 
 const hideTips = () => {
+  clearTimeout(showTimer)
   if (!instance) return
   instance.cancel()
 }
@@ -51,12 +55,13 @@ const setTips = tips => {
   instance.setTips(tips)
 }
 
+// After a click the tip follows a label that has changed. Otherwise it has been read, and would only
+// cover what the click has opened.
 const updateTips = event => {
-  if (isDraging) return
-  if (!instance) return showTips(event)
+  if (!instance) return hideTips()
   setTimeout(() => {
     let msg = getTips(event.target)
-    if (!msg || prevTips === msg) return
+    if (!msg || prevTips === msg) return hideTips()
     setTips(msg)
     prevTips = msg
   })
@@ -68,12 +73,12 @@ setTimeout(() => {
     prevX = event.x
     prevY = event.y
     hideTips()
-    showTips(event)
+    delayShowTips(event)
   })
 
-  document.body.addEventListener('click', updateTips)
-
-  document.body.addEventListener('contextmenu', updateTips)
+  // On the way down, because some components keep a click for themselves.
+  document.body.addEventListener('click', updateTips, true)
+  document.body.addEventListener('contextmenu', updateTips, true)
 
   window.app_event.on('focus', () => {
     hideTips()

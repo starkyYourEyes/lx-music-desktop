@@ -1,53 +1,82 @@
 <template>
-  <div :class="[$style.tagList, {[$style.active]: popupVisible}]">
-    <div ref="dom_btn" :class="$style.label" @click.stop="handleShow">
-      <span>{{ tagName }}</span>
-      <div :class="$style.icon">
-        <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" height="100%" viewBox="0 0 451.847 451.847" space="preserve">
-          <use xlink:href="#icon-down" />
-        </svg>
-      </div>
-    </div>
-    <div :class="$style.popup" :style="popupStyle" :aria-hidden="!popupVisible" @click.stop>
-      <div :class="$style.list" class="scroll">
-        <div :class="$style.tag" @click="handleToggleTag('')">{{ $t('default') }}</div>
-        <dl v-for="tagInfo in list" :key="tagInfo.name">
-          <dt :class="$style.type">{{ tagInfo.name }}</dt>
-          <dd v-for="tag in tagInfo.list" :key="tag.id" :class="$style.tag" @click="handleToggleTag(tag.id)">{{ tag.name }}</dd>
-        </dl>
-      </div>
-    </div>
+  <button type="button" class="tool-btn" popovertarget="songlist-tags" aria-haspopup="dialog" :aria-expanded="isOpen">
+    <span :class="$style.label">{{ tagName }}</span>
+    <svg-icon name="ui-chevron-down" />
+  </button>
+  <!-- At most as wide as the toolbar it hangs from. The browser puts it above everything else and closes it. -->
+  <div id="songlist-tags" ref="dom_panel" popover="auto" class="scroll" :class="$style.panel" @toggle="isOpen = $event.newState == 'open'">
+    <template v-if="isOpen">
+      <common-list-status v-if="status" :label="status" @retry="loadTags" />
+      <template v-else>
+        <div v-for="group in groups" :key="group.name" :class="$style.group">
+          <h3 :class="$style.name">{{ group.name }}</h3>
+          <div :class="$style.tags">
+            <button
+              v-for="tag in group.list" :key="tag.id" type="button" :class="$style.tag"
+              :aria-pressed="tag.id == tagId" @click="handleToggleTag(tag.id)"
+            >{{ tag.name }}</button>
+          </div>
+        </div>
+      </template>
+    </template>
   </div>
 </template>
 
-<script setup>
-import { watch, shallowReactive, ref, onMounted, onBeforeUnmount, computed, reactive } from '@common/utils/vueTools'
+<script setup lang="ts">
+import { watch, shallowRef, ref, computed } from '@common/utils/vueTools'
 import { setTags, getTags } from '@renderer/store/songList/action'
 import { tags } from '@renderer/store/songList/state'
 import { useRouter, useRoute } from '@common/utils/vueRouter'
 import { useI18n } from '@renderer/plugins/i18n'
 
-const props = defineProps({
-  source: {
-    type: String,
-    required: true,
-  },
-  tagId: {
-    type: String,
-    required: true,
-  },
-  sortId: {
-    type: [String, undefined],
-    default: undefined,
-  },
-})
+const props = defineProps<{
+  source: LX.OnlineSource
+  tagId: string
+  sortId?: string
+}>()
 
 const router = useRouter()
 const route = useRoute()
 const t = useI18n()
 
-const list = shallowReactive([])
-const handleToggleTag = (id) => {
+const dom_panel = ref<HTMLElement | null>(null)
+const isOpen = ref(false)
+
+const groups = shallowRef<Array<{ name: string, list: Array<{ id: string, name: string }> }>>([])
+const status = ref('')
+
+const loadTags = async() => {
+  const source: LX.OnlineSource = props.source
+  if (!source) return
+  groups.value = []
+  status.value = t('list__loading')
+  try {
+    let info = tags[source]
+    if (!info) setTags(info = await getTags(source), source)
+    if (source != props.source) return
+    groups.value = [
+      { name: t('songlist__tag_info_hot_tag'), list: [{ id: '', name: t('songlist__tag_all') }, ...info.hotTag] },
+      ...info.tags,
+    ]
+    status.value = ''
+  } catch (error) {
+    console.log(error)
+    if (source == props.source) status.value = t('list__load_failed')
+  }
+}
+watch(() => props.source, loadTags, { immediate: true })
+
+const tagName = computed(() => {
+  if (!props.tagId) return t('songlist__tag_all')
+  for (const { list } of groups.value) {
+    const tag = list.find(tag => tag.id == props.tagId)
+    if (tag) return tag.name
+  }
+  return t('songlist__tag')
+})
+
+const handleToggleTag = (id: string) => {
+  dom_panel.value?.hidePopover()
   void router.replace({
     path: route.path,
     query: {
@@ -56,182 +85,85 @@ const handleToggleTag = (id) => {
       sortId: props.sortId,
     },
   })
-  handleHide()
 }
-watch(() => props.source, async(source) => {
-  if (!source) return
-  // const source = (await getLeaderboardSetting()).source as LX.OnlineSource
-  let tagInfo = tags[source]
-  // console.log(await getTags(source))
-  if (tagInfo == null) setTags(tagInfo = await getTags(source), source)
-
-  list.splice(0, list.length, ...[{ name: window.i18n.t('songlist__tag_info_hot_tag'), list: [...tagInfo.hotTag] }, ...tagInfo.tags])
-}, {
-  immediate: true,
-})
-const tagName = computed(() => {
-  if (!props.tagId) return t('default')
-  for (const tags of list) {
-    const tag = tags.list.find(t => t.id == props.tagId)
-    if (tag) return tag.name
-  }
-  return props.tagId
-})
-
-const popupStyle = reactive({
-  width: '645px',
-  maxHeight: '250px',
-})
-
-const setTagPopupWidth = () => {
-  window.setTimeout(() => {
-    const dom_view = document.getElementById('view')
-    popupStyle.width = dom_view.clientWidth * 0.96 + 'px'
-    popupStyle.maxHeight = dom_view.clientHeight * 0.65 + 'px'
-  }, 50)
-}
-
-const dom_btn = ref<HTMLElement | null>(null)
-const popupVisible = ref(false)
-const handleShow = () => popupVisible.value = !popupVisible.value
-const handleHide = (evt) => {
-  // if (e && e.target.parentNode != this.$refs.dom_popup && this.show) return this.show = false
-  // console.log(this.$refs)
-  if (evt && (evt.target == dom_btn.value || dom_btn.value?.contains(evt.target))) return
-  popupVisible.value = false
-}
-
-
-onMounted(() => {
-  setTagPopupWidth()
-  document.addEventListener('click', handleHide)
-  window.addEventListener('resize', setTagPopupWidth)
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('click', handleHide)
-  window.removeEventListener('resize', setTagPopupWidth)
-})
-
 </script>
-
 
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
-.tagList {
-  font-size: 12px;
-  position: relative;
-
-  &.active {
-    .label {
-      .icon {
-        svg{
-          transform: rotate(180deg);
-        }
-      }
-    }
-    .popup {
-      opacity: 1;
-      transform: scale(1);
-      pointer-events: initial;
-    }
-  }
-}
-
 .label {
-  padding: 8px 15px;
-  // background-color: var(--color-button-background);
-  transition: color @transition-normal;
-  // border-top: 2px solid @color-tab-border-bottom;
-  // border-left: 2px solid @color-tab-border-bottom;
-  box-sizing: border-box;
-  text-align: center;
-  // border-top-left-radius: 3px;
+  max-width: 160px;
+  .mixin-ellipsis-1();
+}
+
+.panel {
+  position: fixed;
+  position-anchor: --songlist-toolbar;
+  top: anchor(bottom);
+  left: calc(anchor(left) + 18px);
+  right: calc(anchor(right) + 18px);
+  min-width: 340px;
+  max-height: min(62vh, calc(100vh - 220px));
+  margin: 0;
+  padding: 10px 18px 14px;
+  border: none;
+  border-radius: @radius-panel;
   color: var(--color-font);
-  cursor: pointer;
+  background-color: var(--color-raised-background);
+  box-shadow: var(--shadow-pop);
+}
 
+.group {
   display: flex;
+  gap: 14px;
+  padding: 7px 0;
 
-  span {
-    flex: auto;
-  }
-  .icon {
-    flex: none;
-    margin-left: 7px;
-    line-height: 0;
-    svg {
-      width: .8em;
-      transition: transform .2s ease;
-      transform: rotate(0);
-    }
-  }
-
-  &:hover {
-    color: var(--color-primary-font-hover);
-  }
-  &:active {
-    color: var(--color-primary-font-active);
+  + .group {
+    border-top: 1px solid var(--color-line);
   }
 }
 
-.popup {
-  position: absolute;
-  top: 100%;
-  width: 645px;
-  left: 8px;
-  margin-top: 12px;
-  border-radius: 4px;
-  background-color: var(--color-content-background);
-  opacity: 0;
-  transform: scale(.95, .8);
-  transform-origin: 0 0 0;
-  transition: .25s ease;
-  transition-property: transform, opacity;
-  max-height: 250px;
-  z-index: 10;
-  pointer-events: none;
-  filter: drop-shadow(0px 0px 4px rgba(0, 0, 0, .15));
-  display: flex;
-
-  &:before {
-    content: " ";
-    position: absolute;
-    top: -6px;
-    left: 20px;
-    width: 0;
-    height: 0;
-    border-left: 8px solid transparent;
-    border-right: 8px solid transparent;
-    border-bottom: 8px solid var(--color-content-background);
-  }
-}
-.list {
-  padding: 10px;
-  box-sizing: border-box;
-  // box-shadow: 0 0 4px rgba(0, 0, 0, .2);
-}
-
-.type {
-  padding-top: 10px;
-  padding-bottom: 3px;
+.name {
+  flex: none;
+  width: 70px;
+  font-size: 13px;
+  line-height: 30px;
+  font-weight: normal;
   color: var(--color-font-label);
+  .mixin-ellipsis-1();
+}
+
+.tags {
+  flex: auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
 }
 
 .tag {
-  display: inline-block;
-  margin: 5px;
-  background-color: var(--color-button-background);
-  padding: 8px 10px;
-  border-radius: @radius-progress-border;
-  transition: background-color @transition-normal;
+  height: 30px;
+  padding: 0 10px;
+  border: none;
+  border-radius: @radius-control;
+  font-size: 13.5px;
+  color: var(--color-font);
+  background-color: transparent;
   cursor: pointer;
+
   &:hover {
-    background-color: var(--color-button-background-hover);
+    background-color: var(--color-fill);
   }
-  &:active {
-    background-color: var(--color-button-background-active);
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+  }
+
+  &[aria-pressed="true"] {
+    font-weight: 550;
+    color: var(--color-on-accent);
+    background-color: var(--color-accent);
   }
 }
-
 </style>

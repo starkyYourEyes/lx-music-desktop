@@ -4,12 +4,12 @@
     :class="$style.input"
     :type="type"
     :placeholder="placeholder"
-    :value="modelValue"
+    :value="getText()"
     :disabled="disabled"
     tabindex="0"
     @input="handleInput"
-    @change="$emit('change', $event.target.value.trim())"
-    @keyup.enter="$emit('submit', $event.target.value.trim())"
+    @change="handleChange"
+    @keydown.enter="handleEnter"
     @contextmenu="handleContextMenu"
   >
 </template>
@@ -53,14 +53,26 @@ export default {
     // },
   },
   emits: ['update:modelValue', 'submit', 'change'],
+  created() {
+    this.typed = '' // only read when the value changes, so it does not have to be reactive
+  },
   methods: {
-    handleInput(event) {
-      let value = event.target.value
-      if (this.trim) {
-        value = value.trim()
-        event.target.value = value
-      }
-      this.$emit('update:modelValue', value)
+    // A space at the end does not belong to the value, but it stays in the field: the next word may follow.
+    getText() {
+      return this.trim && this.typed.trim() === String(this.modelValue) ? this.typed : this.modelValue
+    },
+    handleInput({ target: { value } }) {
+      this.typed = value
+      this.$emit('update:modelValue', this.trim ? value.trim() : value)
+    },
+    handleChange({ target }) {
+      if (this.trim) this.typed = target.value = target.value.trim()
+      this.$emit('change', target.value.trim())
+    },
+    handleEnter(event) {
+      // An input method uses this key as well, to take over what has been typed.
+      if (event.isComposing || event.repeat) return
+      this.$emit('submit', event.target.value.trim())
     },
     focus() {
       this.$refs.dom_input.focus()
@@ -98,8 +110,9 @@ export default {
   padding: 7px 8px;
   color: var(--color-button-font);
   outline: none;
-  transition: background-color 0.2s ease;
+  transition: box-shadow 0.2s ease;
   background-color: var(--color-primary-background);
+  box-shadow: inset 0 0 0 1px var(--color-line);
   font-size: 13.3px;
 
   &::-webkit-outer-spin-button,
@@ -112,11 +125,11 @@ export default {
     opacity: .4;
   }
 
-  &:hover, &:focus {
-    background-color: var(--color-primary-background-hover);
+  &:hover {
+    box-shadow: inset 0 0 0 1px var(--color-line-strong);
   }
-  &:active {
-    background-color: var(--color-primary-background-active);
+  &:focus {
+    box-shadow: inset 0 0 0 1px var(--color-accent);
   }
 }
 

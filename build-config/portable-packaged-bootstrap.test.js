@@ -528,8 +528,15 @@ const cleanupFixture = async(fixture, launcherOrLaunchers, copiedArtifact, depen
     while (now() < deadline) {
       inventory = await enumerateProcesses(fixture.path, Math.max(1, deadline - now()))
       if (inventory.length == 0 && launchers.every(launcher => !launcherIsAlive(launcher))) {
-        fixture.cleanup()
-        return
+        try {
+          fixture.cleanup()
+          return
+        } catch (error) {
+          // Windows does not rename a folder while another program reads a file in it, and the build machines of
+          // GitHub look for some seconds at every program that was started.
+          if (!['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error
+          cleanupError = error
+        }
       }
 
       if (inventory.length > 0) {
@@ -629,6 +636,50 @@ test('retains the fixture when either of two live launchers lacks CIM identity',
 
   assert.equal(cleanupCalled, false, 'an incompletely proven two-launcher fixture must not be deleted')
   assert.match(cleanupError?.message ?? '', /retained fixture: .*launcher identity could not be proven for PID 5678/)
+})
+
+const heldFixture = failures => {
+  let nowMs = 0
+  let attempts = 0
+  return {
+    attempts: () => attempts,
+    elapsedMs: () => nowMs,
+    cleanup: () => cleanupFixture({
+      path: path.join(__dirname, 'held-fixture'),
+      cleanup: () => {
+        const code = failures(attempts++)
+        if (code != null) throw Object.assign(new Error(`${code}: fixture could not be renamed`), { code })
+      },
+    }, { pid: 1234, exitCode: 1, signalCode: null }, path.join(__dirname, 'held-fixture', 'artifact.exe'), {
+      enumerateProcesses: async() => [],
+      now: () => nowMs,
+      wait: async ms => { nowMs += ms },
+    }),
+  }
+}
+
+test('waits until Windows has released the fixture of ended processes', async() => {
+  const fixture = heldFixture(attempt => ['EPERM', 'EBUSY', 'EACCES'][attempt])
+
+  await fixture.cleanup()
+
+  assert.equal(fixture.attempts(), 4)
+})
+
+test('retains a fixture that is not released in time and says why', async() => {
+  const fixture = heldFixture(() => 'EPERM')
+
+  await assert.rejects(fixture.cleanup(), /retained fixture: .*cleanup error: EPERM: fixture could not be renamed/)
+
+  assert.equal(fixture.elapsedMs(), cleanupTimeoutMs)
+})
+
+test('does not try again when the fixture is no longer the one that was created', async() => {
+  const fixture = heldFixture(() => 'ENOENT')
+
+  await assert.rejects(fixture.cleanup(), /cleanup error: ENOENT: fixture could not be renamed/)
+
+  assert.equal(fixture.attempts(), 1)
 })
 
 test('forbidden path check rejects a dangling junction', {

@@ -29,7 +29,7 @@ import {
   removePlayedList,
 } from '@renderer/store/player/action'
 import { appSetting } from '@renderer/store/setting'
-import { party } from '@renderer/store/party'
+import { partyPlayer } from '@renderer/store/party'
 import { getPicPath, getLyricInfo } from '../music/index'
 import { filterList } from './utils'
 import { preloadFailureState } from './preloadState'
@@ -37,7 +37,7 @@ import { getRandom } from '@renderer/utils/index'
 import { addListMusics, removeListMusics } from '@renderer/store/list/action'
 import { loveList } from '@renderer/store/list/state'
 import { addDislikeInfo } from '@renderer/core/dislikeList'
-import { createPlaybackSourceError, isPlaybackSourceError } from '@common/utils/playbackSourceError'
+import { createPlaybackSourceError, getPlaybackFailureKey, isPlaybackSourceError } from '@common/utils/playbackSourceError'
 import {
   getPlaybackSongIdentity,
   playbackResolutionCoordinator,
@@ -138,36 +138,6 @@ const createDelayNextTimeout = (delay: number, options: PlaybackAdvanceOptions) 
 const { addDelayNextTimeout, clearDelayNextTimeout } = createDelayNextTimeout(5000, { automatic: true, reason: 'error', startReason: 'auto' })
 const { clearDelayNextTimeout: clearLoadTimeout } = createDelayNextTimeout(100000, { automatic: true, reason: 'load_timeout', startReason: 'auto' })
 
-const getPartyQueueCurrentIndex = () => {
-  const room = party.room
-  if (!room?.playback.queue.length) return -1
-  const currentIdentity = createMusicIdentity(playMusicInfo.musicInfo)
-  if (!currentIdentity) return room.playback.currentIndex
-  const currentIndex = room.playback.queue.findIndex(item => createMusicIdentity(item.musicInfo) === currentIdentity)
-  return currentIndex > -1 ? currentIndex : room.playback.currentIndex
-}
-
-const getPartyQueuePlayMusicInfo = (offset: number): LX.Player.PlayMusicInfo | null => {
-  const room = party.room
-  if (!room?.playback.queue.length) return null
-
-  const currentIndex = getPartyQueueCurrentIndex()
-  let nextIndex = currentIndex
-  if (currentIndex < 0) {
-    if (offset < 0) return null
-    nextIndex = 0
-  } else {
-    nextIndex += offset
-  }
-  if (nextIndex < 0 || nextIndex >= room.playback.queue.length) return null
-
-  return {
-    listId: null,
-    musicInfo: room.playback.queue[nextIndex].musicInfo,
-    isTempPlay: true,
-  }
-}
-
 export interface PlaybackActionController {
   setMusicUrl: (
     info: LX.Music.MusicInfo | LX.Download.ListItem,
@@ -187,6 +157,7 @@ export type CreatePlaybackActionController = (deps: {
   isPlayedStop: () => boolean
   autoSkipOnError: () => boolean
   setAllStatus: (value: string) => void
+  getFailureText?: (error: LX.Playback.SourceError) => string
   emitVisibleError: () => void
   reportPlaybackError?: () => void
   scheduleAutoSkip: () => void
@@ -242,7 +213,7 @@ export const createPlaybackActionController: CreatePlaybackActionController = de
     binding.terminalFailureEmitted = true
     deps.setPlaybackQuality(null)
     deps.clearLoadTimeout()
-    deps.setAllStatus(error.message)
+    deps.setAllStatus(deps.getFailureText?.(error) ?? error.message)
     deps.reportPlaybackError?.()
     deps.emitVisibleError()
     if (deps.autoSkipOnError()) deps.scheduleAutoSkip()
@@ -306,9 +277,10 @@ export const createPlaybackActionController: CreatePlaybackActionController = de
       }
     },
     setPendingPlay(shouldPlay) {
-      if (!active || active.bound || active.terminalFailureEmitted || !isCurrent(active)) return false
+      if (!active || active.terminalFailureEmitted || !isCurrent(active)) return false
+      // Also for a song that is bound already: another source may still have to replace this one.
       active.options.shouldPlay = shouldPlay
-      return true
+      return !active.bound
     },
     setLoadedMusicIdentity(identity) { loadedMusicIdentity = identity },
     getLoadedMusicIdentity: () => loadedMusicIdentity,
@@ -337,6 +309,7 @@ export const initializePlaybackActionController = (
     isPlayedStop: () => window.lx.isPlayedStop,
     autoSkipOnError: () => appSetting['player.autoSkipOnError'],
     setAllStatus,
+    getFailureText: error => window.i18n.t(getPlaybackFailureKey(error)),
     emitVisibleError: () => window.app_event.error(),
     reportPlaybackError: () => {
       const info = playMusicInfo.musicInfo
@@ -364,13 +337,7 @@ export const setMusicUrl: PlaybackActionController['setMusicUrl'] = async(...arg
 export const setLoadedMusicIdentity = (identity: string) => { requireActionController().setLoadedMusicIdentity(identity) }
 export const getLoadedMusicIdentity = () => requireActionController().getLoadedMusicIdentity()
 
-const loadMusicMeta = (musicInfo: LX.Music.MusicInfo | LX.Download.ListItem, listId: string | null) => {
-  void getPicPath({ musicInfo, listId }).then((url: string) => {
-    if (!isSameMusicIdentity(musicInfo, playMusicInfo.musicInfo) || url == _musicInfo.pic) return
-    setMusicInfo({ pic: url })
-    window.app_event.picUpdated()
-  }).catch(_ => _)
-
+const loadLyric = (musicInfo: LX.Music.MusicInfo | LX.Download.ListItem) => {
   void getLyricInfo({ musicInfo }).then(lyricInfo => {
     if (!isSameMusicIdentity(musicInfo, playMusicInfo.musicInfo)) return
     setMusicInfo({
@@ -386,6 +353,26 @@ const loadMusicMeta = (musicInfo: LX.Music.MusicInfo | LX.Download.ListItem, lis
     if (!isSameMusicIdentity(musicInfo, playMusicInfo.musicInfo)) return
     setAllStatus(window.i18n.t('lyric__load_error'))
   })
+}
+
+const loadMusicMeta = (
+  musicInfo: LX.Music.MusicInfo | LX.Download.ListItem,
+  listId: string | null,
+  audioRequest?: Promise<void>,
+) => {
+  void getPicPath({ musicInfo, listId }).then((url: string) => {
+    if (!isSameMusicIdentity(musicInfo, playMusicInfo.musicInfo) || url == _musicInfo.pic) return
+    setMusicInfo({ pic: url })
+    window.app_event.picUpdated()
+  }).catch(_ => _)
+
+  const { source } = 'progress' in musicInfo ? musicInfo.metadata.musicInfo : musicInfo
+  if (source == 'mf' && audioRequest) {
+    // Plugins answer one request at a time, so a slow lyric would hold up the audio.
+    void audioRequest.then(() => {
+      if (isSameMusicIdentity(musicInfo, playMusicInfo.musicInfo)) loadLyric(musicInfo)
+    })
+  } else loadLyric(musicInfo)
 }
 
 const handleRestorePlay = async(restorePlayInfo: LX.Player.SavedPlayInfo) => {
@@ -426,8 +413,8 @@ const handlePlay = (options?: SetMusicUrlOptions) => {
     addPlayedList({ ...(playMusicInfo as LX.Player.PlayMusicInfo) })
   }
 
-  void setMusicUrl(currentMusicInfo, options)
-  loadMusicMeta(currentMusicInfo, playMusicInfo.listId)
+  const audioRequest = setMusicUrl(currentMusicInfo, options)
+  loadMusicMeta(currentMusicInfo, playMusicInfo.listId, audioRequest)
 }
 
 const resetPreloadFailures = () => {
@@ -436,6 +423,7 @@ const resetPreloadFailures = () => {
 }
 
 export const playListById = (listId: string, id: string) => {
+  if (partyPlayer.handleSelect()) return
   resetPreloadFailures()
   const prevListId = playInfo.playerListId
   setPlayListId(listId)
@@ -453,6 +441,7 @@ export const playList = (
   index: number,
   advanceOptions: PlaybackAdvanceOptions = { automatic: false, reason: 'select', startReason: 'select' },
 ) => {
+  if (partyPlayer.handleSelect()) return
   resetPreloadFailures()
   const prevListId = playInfo.playerListId
   setPlayListId(listId)
@@ -464,6 +453,7 @@ export const playList = (
 }
 
 export const playMusicByInfo = (musicInfo: LX.Music.MusicInfo, options?: PlayMusicByInfoOptions) => {
+  if (partyPlayer.handleSelect()) return
   resetPreloadFailures()
   const normalizedOptions = normalizePlayMusicByInfoOptions(options)
   if (normalizedOptions.listId != null || !normalizedOptions.isTempPlay) {
@@ -483,6 +473,7 @@ export const playMusicByInfo = (musicInfo: LX.Music.MusicInfo, options?: PlayMus
 }
 
 const handleToggleStop = (options: PlaybackAdvanceOptions) => {
+  if (partyPlayer.handleNoNext(true)) return
   if (playMusicInfo.musicInfo) emitPlaybackAdvance(options)
   stop()
   setTimeout(() => {
@@ -505,15 +496,8 @@ const selectNextPlayMusicInfo = async(
   onEmptyList: () => void,
 ): Promise<LX.Player.PlayMusicInfo | null> => {
   const allowed = (info: LX.Player.PlayMusicInfo) => !excluded.has(getPlaybackSongIdentity(info.musicInfo))
-  const partyNext = getPartyQueuePlayMusicInfo(1)
-  if (partyNext) {
-    for (let offset = 1; offset <= (party.room?.playback.queue.length ?? 0); offset++) {
-      const next = getPartyQueuePlayMusicInfo(offset)
-      if (!next) break
-      if (allowed(next)) return next
-    }
-    return null
-  }
+  const partyNext = partyPlayer.getNext()
+  if (partyNext !== undefined) return partyNext && allowed(partyNext) ? partyNext : null
 
   const temporary = tempPlayList.find(allowed)
   if (temporary) return temporary
@@ -551,7 +535,7 @@ const selectNextPlayMusicInfo = async(
     }
   }
 
-  let { filteredList, playerIndex } = await filterList({
+  const filterPlayed = async(playedList: LX.Player.PlayMusicInfo[]) => filterList({
     listId: currentListId,
     list: currentList,
     playedList,
@@ -559,6 +543,12 @@ const selectNextPlayMusicInfo = async(
     isNext: true,
     preview,
   })
+  let { filteredList, playerIndex } = await filterPlayed(playedList)
+  // Shuffle has nothing but failed songs left in this round: pick from the next one, without them.
+  if (appSetting['player.togglePlayMethod'] == 'random' && playedList.length && filteredList.length &&
+      filteredList.every(info => excluded.has(getPlaybackSongIdentity(info)))) {
+    ({ filteredList, playerIndex } = await filterPlayed([]))
+  }
 
   if (playMusicInfo.musicInfo != currentMusic || playInfo.playerListId != currentListId) return null
   if (!filteredList.length) {
@@ -624,13 +614,63 @@ const handlePlayNext = (nextPlayMusicInfo: LX.Player.PlayMusicInfo, options: Pla
   handlePlay({ crossfadeMs })
 }
 
+/** Songs of 稍后播放 up to this one leave the queue. A random pick that was already played starts a new round. */
+const takeFromQueue = (next: LX.Player.PlayMusicInfo) => {
+  const temporaryIndex = tempPlayList.indexOf(next)
+  for (let index = 0; index <= temporaryIndex; index++) removeTempPlayList(0)
+  const nextId = next.musicInfo.id
+  if (next == randomNextMusicInfo.info && playedList.some(({ musicInfo }) => musicInfo.id == nextId)) clearPlayedList()
+}
+
+/** Play a song of 稍后播放 right away. It leaves that list, everything else in the queue stays as it is. */
+export const playTempPlayListItem = (index: number) => {
+  const item = tempPlayList[index]
+  if (!item || partyPlayer.handleSelect()) return
+  resetPreloadFailures()
+  removeTempPlayList(index)
+  handlePlayNext(item, { automatic: false, reason: 'select', startReason: 'select' })
+}
+
+/** 换成一起听房间的歌。track 是它在本机播放列表里的位置，没有就临时插播，播放列表保持原样 */
+export const playPartyMusic = (
+  musicInfo: LX.Music.MusicInfo,
+  { track, startTime, shouldPlay }: { track: LX.Player.PlayMusicInfo | null, startTime: number, shouldPlay: boolean },
+) => {
+  preloadFailureState.reset()
+  if (track) takeFromQueue(track)
+  window.app_event.playbackAdvance({ automatic: false, reason: 'select' })
+  setPlayMusicInfo(track?.listId ?? null, track?.musicInfo ?? musicInfo, track?.isTempPlay ?? true, {
+    startReason: 'remote',
+    startPositionMs: startTime * 1000,
+  })
+  handlePlay({ startTime, shouldPlay })
+}
+
+const getPartyNextReason = ({ reason }: PlaybackAdvanceOptions) => {
+  switch (reason) {
+    case 'natural_end': return 'ended'
+    case 'queue_removed': return 'removed'
+    case 'error':
+    case 'load_timeout':
+    case 'buffer_timeout': return 'failed'
+    default: return 'user'
+  }
+}
+
 export const playNext = async(
   options: PlaybackAdvanceOptions = { automatic: false, reason: 'next', startReason: 'next' },
   crossfade?: (identity: string) => number,
 ): Promise<void> => {
+  const partyReason = getPartyNextReason(options)
+  if (!crossfade && partyPlayer.handleNext(partyReason)) {
+    // 房间还在放它，和自己的列表已经没有关系了
+    if (partyReason == 'removed') playMusicInfo.isTempPlay = true
+    return
+  }
   const usePreload = appSetting['player.preloadNext'] && appSetting['player.autoSkipOnError']
+  const currentFailed = options.automatic && ['error', 'load_timeout', 'buffer_timeout'].includes(options.reason)
   if (!options.automatic && preloadFailureState.stopped) resetPreloadFailures()
-  if (usePreload && options.automatic && ['error', 'load_timeout', 'buffer_timeout'].includes(options.reason)) {
+  if (usePreload && currentFailed) {
     const current = playMusicInfo.musicInfo
     if (current) {
       preloadFailureState.add(current)
@@ -639,7 +679,7 @@ export const playNext = async(
     }
   }
   if (usePreload && preloadFailureState.stopped) {
-    stop()
+    if (!partyPlayer.handleNoNext(!options.automatic)) stop()
     playbackNotice.value = window.i18n.t('player__preload_stopped')
     return
   }
@@ -649,24 +689,32 @@ export const playNext = async(
   const current = playMusicInfo.musicInfo
   const listId = playInfo.playerListId
   let emptyList = false
-  const next = await selectNextPlayMusicInfo(excluded, options.automatic, false, () => { emptyList = true })
+  const select = async(excluded: ReadonlySet<string>) => (
+    selectNextPlayMusicInfo(excluded, options.automatic, false, () => { emptyList = true })
+  )
+  let next = await select(excluded)
   if (current != playMusicInfo.musicInfo || listId != playInfo.playerListId) return
   // Revalidate after async list filtering, before consuming any queue entries.
   const overlap = crossfade && next ? crossfade(getPlaybackSongIdentity(next.musicInfo)) : 0
   if (crossfade && !overlap) return
+  // A failed lookahead alone must not end the music. Give those songs another try, unless the current
+  // one could not be played either: then the list has been gone through once and nothing works.
+  if (!next && excluded.size && !currentFailed) {
+    next = await select(new Set())
+    if (current != playMusicInfo.musicInfo || listId != playInfo.playerListId) return
+  }
   if (!next) {
+    const isHandled = partyPlayer.handleNoNext(!options.automatic)
     if (excluded.size) {
-      stop()
+      if (!isHandled) stop()
       playbackNotice.value = window.i18n.t('player__preload_exhausted')
-    } else if (!current || !listId || emptyList) handleToggleStop(options)
+    } else if (!isHandled && (!current || !listId || emptyList)) handleToggleStop(options)
     return
   }
-  const temporaryIndex = tempPlayList.indexOf(next)
-  if (temporaryIndex >= 0) {
-    for (let index = 0; index <= temporaryIndex; index++) removeTempPlayList(0)
-  } else if (usePreload) {
+  if (usePreload && !tempPlayList.includes(next)) {
     while (tempPlayList.length && excluded.has(getPlaybackSongIdentity(tempPlayList[0].musicInfo))) removeTempPlayList(0)
   }
+  takeFromQueue(next)
   handlePlayNext(next, options, overlap)
 }
 
@@ -674,11 +722,7 @@ export const playPrev = async(
   options: PlaybackAdvanceOptions = { automatic: false, reason: 'previous', startReason: 'previous' },
 ): Promise<void> => {
   resetPreloadFailures()
-  const partyQueuePlayMusicInfo = getPartyQueuePlayMusicInfo(-1)
-  if (partyQueuePlayMusicInfo) {
-    handlePlayNext(partyQueuePlayMusicInfo, options)
-    return
-  }
+  if (partyPlayer.handlePrevious()) return
 
   if (playMusicInfo.musicInfo == null) {
     handleToggleStop(options)
@@ -767,6 +811,7 @@ export const playPrev = async(
 
 export const play = (reason: PlaybackPauseReason = 'user') => {
   window.lx.isPlayedStop &&= false
+  if (reason == 'user' && partyPlayer.onPlay()) return
   if (playMusicInfo.musicInfo == null) return
   if (reason == 'user') window.app_event.playbackNewAttempt()
   window.app_event.playbackResumeRequested(reason)

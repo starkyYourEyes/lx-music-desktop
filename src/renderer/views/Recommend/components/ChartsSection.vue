@@ -1,188 +1,143 @@
 <template>
-  <section v-if="charts.length" :class="$style.homeSection">
-    <div :class="$style.sectionTitleBar">
-      <div>
-        <h3>榜单精选</h3>
-        <p>热度、黑胶与畅销趋势都放在这里</p>
-      </div>
-    </div>
-    <div :class="$style.chartGrid">
-      <div
-        v-for="chart in charts"
-        :key="chart.id"
-        :class="[$style.chartCard, { [$style.staticChart]: chart.isSales }]"
-        role="button"
-        tabindex="0"
-        @click="$emit('open', chart)"
-        @keydown.enter="$emit('open', chart)"
-        @keydown.space.prevent="$emit('open', chart)"
-      >
-        <img v-if="chart.img" :src="chart.img" loading="lazy" decoding="async" draggable="false">
-        <span v-else :class="$style.chartCoverFallback">{{ chart.name.slice(0, 1) }}</span>
-        <span :class="$style.chartBody">
-          <span :class="$style.chartMeta">{{ chart.updateFrequency || chart.desc || '持续更新' }}</span>
-          <span :class="$style.chartName">{{ chart.name }}</span>
-          <span :class="$style.chartSongs">
-            <span v-for="(song, index) in chart.songs" :key="getChartSongKey(chart, index)">
-              <b>{{ toDisplayIndex(index) }}</b>
-              <span :class="$style.chartSongName">{{ song.name }}</span>
-              <small>{{ song.singer }}</small>
-            </span>
-          </span>
-        </span>
-      </div>
-    </div>
-  </section>
+  <common-page-section title="榜单精选" desc="热度、黑胶与畅销趋势" :count="charts.length">
+    <ul :class="$style.charts">
+      <li v-for="chart in charts" :key="chart.id" :class="[$style.chart, { [$style.readOnly]: chart.isSales }]" @click="emit('open', chart)">
+        <div :class="$style.cover"><common-cover-image :src="getCoverThumbnail(chart.img)" /></div>
+        <div :class="$style.text">
+          <h4 v-if="chart.isSales" :class="$style.name">{{ chart.name }}</h4>
+          <button v-else type="button" :class="$style.name" :aria-label="chart.name" @click.stop="emit('open', chart)">{{ chart.name }}</button>
+          <p :class="$style.note">{{ chart.updateFrequency || chart.desc || '持续更新' }}</p>
+          <ol>
+            <li v-for="(song, index) in chart.songs" :key="index" :class="$style.song">
+              <span :class="$style.rank">{{ Number(index) + 1 }}</span>
+              <span :class="$style.songName">{{ song.name }}</span>
+              <span :class="$style.singer">{{ song.singer }}</span>
+            </li>
+          </ol>
+        </div>
+      </li>
+    </ul>
+  </common-page-section>
 </template>
 
 <script setup lang="ts">
+import { getCoverThumbnail } from '@renderer/utils/coverThumbnail'
+
 defineProps<{
   charts: LX.Netease.HomeChart[]
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
+  /** Charts of sales come without songs to play, they are only there to read. */
   open: [chart: LX.Netease.HomeChart]
 }>()
-
-const toNumberIndex = (index: unknown) => Number(index)
-const toDisplayIndex = (index: unknown) => toNumberIndex(index) + 1
-const getChartSongKey = (chart: LX.Netease.HomeChart, index: unknown) => `${String(chart.id)}_${String(index)}`
 </script>
 
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
-.homeSection {
-  min-width: 0;
+.charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: 14px;
 }
 
-.sectionTitleBar {
-  margin-bottom: 12px;
+.chart {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-
-  h3 {
-    margin: 0;
-    font-size: 19px;
-    line-height: 1.25;
-    color: var(--color-font);
-    font-weight: 800;
-  }
-
-  p {
-    margin: 4px 0 0;
-    font-size: 12px;
-    color: var(--color-font-label);
-  }
-}
-
-.chartGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 12px;
-}
-
-.chartCard {
+  gap: 14px;
   min-width: 0;
-  height: 154px;
-  display: grid;
-  grid-template-columns: 102px minmax(0, 1fr);
-  gap: 18px;
   padding: 14px;
-  box-sizing: border-box;
-  border-radius: 8px;
-  border: 1px solid rgba(128, 128, 128, .12);
-  background-color: rgba(128, 128, 128, .06);
-  color: var(--color-font);
+  .mixin-panel();
   cursor: pointer;
-  transition: transform @transition-normal, border-color @transition-normal, background-color @transition-normal;
 
   &:hover {
-    transform: translateY(-1px);
-    border-color: rgba(128, 128, 128, .22);
-    background-color: rgba(128, 128, 128, .1);
+    background-color: var(--color-surface-background-hover);
   }
 
-  img,
-  .chartCoverFallback {
-    width: 102px;
-    height: 126px;
-    border-radius: 8px;
+  &.readOnly {
+    background-color: var(--color-surface-background);
+    cursor: default;
+  }
+}
+
+.cover {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 108px;
+  height: 108px;
+  overflow: hidden;
+  border-radius: @radius-cover;
+  color: var(--color-font-label);
+  background-color: var(--color-fill-strong);
+
+  img {
+    width: 100%;
+    height: 100%;
     object-fit: cover;
   }
-}
-
-.staticChart {
-  cursor: default;
-}
-
-.chartCoverFallback {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-font-label);
-  background-color: rgba(128, 128, 128, .12);
-  font-weight: 700;
-}
-
-.chartBody {
-  min-width: 0;
-  display: flex;
-  flex-flow: column nowrap;
-}
-
-.chartMeta {
-  color: var(--color-font-label);
-  font-size: 11px;
-  line-height: 1.2;
-  .mixin-ellipsis-1();
-}
-
-.chartName {
-  margin-top: 5px;
-  color: var(--color-font);
-  font-size: 17px;
-  line-height: 1.22;
-  font-weight: 800;
-  .mixin-ellipsis-1();
-}
-
-.chartSongs {
-  min-width: 0;
-  margin-top: 10px;
-  display: flex;
-  flex-flow: column nowrap;
-  gap: 6px;
-
-  > span {
-    min-width: 0;
-    display: grid;
-    grid-template-columns: 18px minmax(0, 1fr) minmax(0, .72fr);
-    align-items: center;
-    color: var(--color-font);
-    font-size: 12px;
-    line-height: 1.2;
-    overflow: hidden;
-
-    b {
-      color: var(--color-font-label);
-      font-weight: 700;
-    }
-
-    .chartSongName {
-      min-width: 0;
-      .mixin-ellipsis-1();
-    }
-
-    small {
-      min-width: 0;
-      margin-left: 5px;
-      color: var(--color-font-label);
-      font-size: 11px;
-      .mixin-ellipsis-1();
-    }
+  > :global(.svg-icon) {
+    width: 32px;
+    height: 32px;
   }
+}
+
+.text {
+  flex: auto;
+  min-width: 0;
+}
+
+.name {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  text-align: left;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
+  color: var(--color-font);
+  .mixin-ellipsis-1();
+
+  button& {
+    cursor: pointer;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+.note {
+  margin: 1px 0 7px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--color-font-label);
+  .mixin-ellipsis-1();
+}
+
+.song {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, auto) minmax(0, 1fr);
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.rank,
+.singer {
+  color: var(--color-font-label);
+}
+
+.rank {
+  font-variant-numeric: tabular-nums;
+}
+
+.songName,
+.singer {
+  .mixin-ellipsis-1();
 }
 </style>

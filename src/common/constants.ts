@@ -18,6 +18,7 @@ export const STORE_NAMES = {
   LRC_EDITED: 'lyrics_edited',
   THEME: 'theme',
   SOUND_EFFECT: 'sound_effect',
+  DESKTOP_LYRIC: 'desktop_lyric',
 } as const
 
 export const APP_EVENT_NAMES = {

@@ -52,6 +52,8 @@ const createHarness = () => {
       },
       sendSyncAction: async() => {},
     },
+    '@renderer/utils/playback': { onListeningPlaybackChanged: () => () => {} },
+    '@renderer/store/listeningTime/action': {},
     '@renderer/store': { sync },
     '@renderer/store/setting': {
       appSetting: {

@@ -1,43 +1,44 @@
 <template>
-  <div :class="[$style.controlBtn, { [$style.compact]: compact }]">
-    <!-- <common-volume-bar /> -->
+  <div :class="$style.controlBtn">
     <button
       v-if="showFavorite"
-      :class="[$style.titleBtn, $style.favoriteBtn, { [$style.active]: isCollected }]"
-      :aria-label="$t('list__name_love')"
+      type="button"
+      class="icon-btn"
+      :class="$style.favoriteBtn"
+      :aria-label="$t(isCollected ? 'list__unfavorite' : 'list__favorite')"
+      :aria-pressed="isCollected"
       :disabled="!playMusicInfo.musicInfo"
       @click="toggleCollect"
     >
-      <!-- The heart paths span 0 0 444.85 391.2; a larger box shrinks the heart into its top-left. -->
-      <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" width="90%" viewBox="0 0 444.85 391.2" space="preserve">
-        <use :xlink:href="isCollected ? '#icon-love-fill' : '#icon-love'" />
-      </svg>
+      <svg-icon :name="isCollected ? 'ui-heart-fill' : 'ui-heart'" />
     </button>
     <button
       v-if="showQQDailyRecommendDislike"
-      :class="[$style.titleBtn, $style.favoriteBtn, { [$style.active]: isQQDailyRecommendDislikePending }]"
+      type="button"
+      class="icon-btn"
+      :class="$style.favoriteBtn"
       :aria-label="$t('player__private_fm_trash')"
       :disabled="isQQDailyRecommendDislikePending"
       @click="handleQQDailyRecommendDislike"
     >
-      <svg xmlns="http://www.w3.org/2000/svg" width="90%" viewBox="0 0 24 24">
-        <use xlink:href="#icon-heart-off" />
-      </svg>
+      <svg-icon name="ui-heart-off" />
     </button>
-    <button v-if="showAddTo" :class="$style.titleBtn" :aria-label="$t('player__add_music_to')" @click="addMusicTo">
-      <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" width="90%" viewBox="0 0 512 512" space="preserve">
-        <use xlink:href="#icon-add-2" />
-      </svg>
+    <button v-if="showAddTo" type="button" class="icon-btn" :aria-label="$t('player__add_music_to')" @click="addMusicTo">
+      <svg-icon name="ui-add" />
     </button>
-    <button v-if="showLyric && desktopLyricAllowed" :class="$style.titleBtn" :aria-label="toggleDesktopLyricBtnTitle" @click="toggleDesktopLyric" @contextmenu="toggleLockDesktopLyric">
-      <svg v-show="appSetting['desktopLyric.enable']" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" height="100%" viewBox="0 0 512 512" space="preserve">
-        <use xlink:href="#icon-desktop-lyric-on" />
-      </svg>
-      <svg v-show="!appSetting['desktopLyric.enable']" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" height="100%" viewBox="0 0 512 512" space="preserve">
-        <use xlink:href="#icon-desktop-lyric-off" />
-      </svg>
+    <button
+      v-if="showLyric && desktopLyricAllowed"
+      type="button"
+      class="icon-btn"
+      :class="$style.lyricBtn"
+      :aria-label="toggleDesktopLyricBtnTitle"
+      :aria-pressed="appSetting['desktopLyric.enable']"
+      @click="toggleDesktopLyric"
+      @contextmenu="toggleLockDesktopLyric"
+    >
+      {{ $t('player__desktop_lyric') }}
     </button>
-    <common-volume-btn v-if="showVolume" compact-player />
+    <common-volume-control v-if="showVolume" />
     <common-private-fm-mode-btn v-if="showPlayMode && isPrivateFmMode" />
     <common-toggle-play-mode-btn v-else-if="showPlayMode" />
     <common-list-add-modal v-if="showAddTo" v-model:show="isShowAddMusicTo" :music-info="playMusicInfo.musicInfo" />
@@ -81,10 +82,6 @@ export default {
     showPlayMode: {
       type: Boolean,
       default: true,
-    },
-    compact: {
-      type: Boolean,
-      default: false,
     },
   },
   setup(props) {
@@ -229,73 +226,22 @@ export default {
 </script>
 
 <style lang="less" module>
-@import '@renderer/assets/styles/layout.less';
-
 .controlBtn {
   flex: none;
-  height: 34px;
   display: flex;
-  flex-flow: row nowrap;
   align-items: center;
-  gap: 12px;
-
-  button {
-    color: var(--color-button-font);
-  }
+  gap: 3px;
 }
 
-.compact {
-  height: 32px;
-  gap: 10px;
-}
-
-.titleBtn {
-  flex: none;
-  height: 32px;
-  width: 30px;
-  transition: @transition-fast;
-  transition-property: color, opacity, background-color;
-  // color: var(--color-button-font);
-  display: flex;
-  flex-flow: column nowrap;
-  justify-content: center;
-  align-items: center;
-  background-color: transparent;
-  border: none;
-  padding: 0;
-
-  opacity: .68;
-  cursor: pointer;
-
-  svg {
-    filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.2));
-  }
-  &:hover {
-    opacity: 1;
-  }
-  &:active {
-    opacity: 1;
-  }
-
-  &:disabled {
-    cursor: default;
-    opacity: .28;
-  }
-}
-
+// The heart matches the song title it follows, and is still easy to hit.
 .favoriteBtn {
-  width: 30px;
-  border-radius: 50%;
-
-  svg {
-    overflow: visible;
-  }
+  width: 28px;
+  height: 28px;
 }
 
-.active {
-  color: var(--color-primary) !important;
-  opacity: 1;
+.lyricBtn {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
 }
-
-
 </style>

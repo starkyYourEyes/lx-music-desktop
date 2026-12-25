@@ -2,6 +2,7 @@
 
 import { disconnectServer } from './client'
 import { stopServer } from './server'
+import { sendListeningChanged } from './listeningTime'
 
 // import eventNames from './event/name'
 export {
@@ -26,5 +27,8 @@ export default () => {
     } else {
       void disconnectServer()
     }
+  })
+  global.lx.event_app.on('updated_config', keys => {
+    if (keys.includes('sync.enable') || keys.includes('sync.mode')) sendListeningChanged()
   })
 }

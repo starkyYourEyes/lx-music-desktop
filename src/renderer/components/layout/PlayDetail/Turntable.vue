@@ -9,13 +9,9 @@ div(:class="$style.stage")
     @keydown.enter.prevent="togglePlay"
     @keydown.space.prevent="togglePlay"
   )
-    svg(:class="$style.ring" viewBox="0 0 100 100" :style="ringStyle" aria-hidden="true")
-      circle(:class="$style.ringTrack" cx="50" cy="50" r="49" pathLength="100")
-      circle(:class="$style.ringValue" cx="50" cy="50" r="49" pathLength="100")
     div(:class="[$style.record, { [$style.playing]: isPlay }]" aria-hidden="true")
       div(:class="$style.label")
-        img(v-if="musicInfo.pic" :src="musicInfo.pic" decoding="async" @error="handleImageError")
-        div(v-else :class="$style.emptyPic") L<span>X</span>
+        img(:src="musicInfo.pic || appIcon" decoding="async" @error="handleImageError")
         span(:class="$style.spindle")
     //- static light reflection: does not rotate with the record, rasterized once
     span(:class="$style.sheen" aria-hidden="true")
@@ -55,23 +51,14 @@ div(:class="$style.stage")
           path(d="M 7.5 10 Q 15 12 16.5 18.5" fill="none" stroke="url(#lxTonearmMetal)" stroke-width="2.2" stroke-linecap="round")
           rect(x="-8.5" y="2" width="17" height="28" rx="4" fill="url(#lxTonearmHead)")
           rect(x="-5.5" y="6" width="3" height="19" rx="1.5" fill="#fff" fill-opacity=".16")
-          rect(x="-4.5" y="29" width="9" height="4.5" rx="1.5" fill="var(--pd-accent, var(--color-primary))")
+          rect(x="-4.5" y="29" width="9" height="4.5" rx="1.5" fill="var(--pd-accent, var(--color-accent))")
 </template>
 
 <script setup>
-import { computed } from '@common/utils/vueTools'
 import { togglePlay } from '@renderer/core/player'
 import { isPlay, musicInfo } from '@renderer/store/player/state'
 import { setMusicInfo } from '@renderer/store/player/action'
-import { playProgress } from '@renderer/store/player/playProgress'
-
-// quantized to 0.1% steps (no CSS transition) so the small ring only repaints
-// when it visibly moves instead of animating every frame
-const ringOffset = computed(() => {
-  const progress = Math.min(Math.max(playProgress.progress || 0, 0), 1)
-  return (100 - Math.round(progress * 1000) / 10).toFixed(1)
-})
-const ringStyle = computed(() => ({ strokeDashoffset: ringOffset.value }))
+import appIcon from '@renderer/assets/images/icon.svg'
 
 const handleImageError = () => {
   setMusicInfo({ pic: null })
@@ -83,12 +70,10 @@ const handleImageError = () => {
 
 .stage {
   position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   min-width: 0;
   min-height: 0;
-  padding: clamp(64px, 9.5vh, 92px) 16px 16px;
   isolation: isolate;
   container-type: size;
 }
@@ -108,7 +93,9 @@ const handleImageError = () => {
   --tt-pin: #6d7572;
 
   position: relative;
-  width: min(76%, 390px, 53vh);
+  // Lower than the middle, for the arm that stands above the record.
+  top: 4.5cqh;
+  width: min(82cqw, 512px, 66cqh);
   aspect-ratio: 1;
   display: grid;
   place-items: center;
@@ -116,11 +103,10 @@ const handleImageError = () => {
   cursor: pointer;
   background:
     radial-gradient(circle at 34% 28%, rgba(255, 255, 255, .28), transparent 42%),
-    color-mix(in srgb, var(--pd-accent, var(--color-primary)) 8%, rgba(255, 255, 255, .36));
+    color-mix(in srgb, var(--pd-accent, var(--color-accent)) 8%, rgba(255, 255, 255, .36));
   box-shadow:
     inset 0 0 0 1px rgba(255, 255, 255, .42),
-    0 20px 52px rgba(0, 0, 0, .14),
-    0 0 72px -8px var(--pd-glow, transparent);
+    0 20px 52px rgba(0, 0, 0, .14);
   transition: transform 200ms ease;
 
   :global(.theme-dark) & {
@@ -139,11 +125,10 @@ const handleImageError = () => {
 
     background:
       radial-gradient(circle at 34% 28%, rgba(255, 255, 255, .12), transparent 36%),
-      color-mix(in srgb, var(--pd-accent, var(--color-primary)) 12%, rgba(255, 255, 255, .05));
+      color-mix(in srgb, var(--pd-accent, var(--color-accent)) 12%, rgba(255, 255, 255, .05));
     box-shadow:
       inset 0 0 0 1px rgba(255, 255, 255, .1),
-      0 22px 54px rgba(0, 0, 0, .32),
-      0 0 72px -8px var(--pd-glow, transparent);
+      0 22px 54px rgba(0, 0, 0, .32);
   }
 
   &:hover {
@@ -155,36 +140,9 @@ const handleImageError = () => {
   }
 
   &:focus-visible {
-    outline: 2px solid var(--pd-accent, var(--color-primary));
+    outline: 2px solid var(--pd-accent, var(--color-accent));
     outline-offset: 8px;
   }
-}
-
-.ring {
-  position: absolute;
-  inset: -3.5%;
-  width: 107%;
-  height: 107%;
-  overflow: visible;
-  transform: rotate(-90deg);
-  pointer-events: none;
-  stroke-dasharray: 100;
-
-  circle {
-    fill: none;
-    stroke-width: .7;
-    stroke-linecap: round;
-  }
-}
-
-.ringTrack {
-  stroke: var(--pd-ring-track, rgba(128, 128, 128, .18));
-  stroke-dashoffset: 0;
-}
-
-.ringValue {
-  stroke: var(--pd-accent, var(--color-primary));
-  stroke-dashoffset: inherit;
 }
 
 .sheen {
@@ -241,8 +199,7 @@ const handleImageError = () => {
   position: absolute;
   inset: 19%;
   overflow: hidden;
-  border-radius: 50%;
-  background: var(--color-primary-light-900-alpha-700);
+  border-radius: 50%; // nothing light below the picture: it would show as a bright rim, dotted while the record turns
   box-shadow:
     0 0 0 5px rgba(0, 0, 0, .3),
     inset 0 0 18px rgba(0, 0, 0, .16);
@@ -252,24 +209,6 @@ const handleImageError = () => {
     width: 100%;
     height: 100%;
     object-fit: cover;
-  }
-}
-
-.emptyPic {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: clamp(24px, 4vw, 42px);
-  font-weight: 300;
-  color: var(--color-font);
-  background:
-    linear-gradient(145deg, var(--color-primary-light-600-alpha-500), var(--color-main-background));
-
-  span {
-    color: var(--color-primary);
-    font-weight: 700;
   }
 }
 
@@ -286,16 +225,15 @@ const handleImageError = () => {
   transform: translate(-50%, -50%);
 }
 
-// Anchored directly above the center of .deck (12 o'clock): swings up-right
-// outside the progress ring when paused and drops onto the 2 o'clock vinyl
-// groove when playing.
+// Anchored directly above the center of .deck (12 o'clock): swings up-right off
+// the record when paused and drops onto the 2 o'clock vinyl groove when playing.
 .tonearm {
   position: absolute;
   z-index: 3;
-  top: -28%;
-  left: 38%;
-  width: 60%;
-  height: 60%;
+  top: -27.8%;
+  left: 38.2%;
+  width: 59%;
+  height: 59%;
   overflow: visible;
   pointer-events: none;
   filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .18));
@@ -314,30 +252,6 @@ const handleImageError = () => {
 @keyframes recordSpin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@media (max-width: 900px), (max-height: 650px) {
-  .stage {
-    padding: 16px 12px;
-  }
-
-  .tonearm {
-    display: none;
-  }
-}
-
-@container (max-width: 260px) {
-  .stage {
-    padding: 8px;
-  }
-
-  .deck {
-    width: 96%;
-  }
-
-  .tonearm {
-    display: none;
   }
 }
 

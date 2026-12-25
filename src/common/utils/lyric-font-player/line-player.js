@@ -212,7 +212,6 @@ export default class LinePlayer {
 
   setPlaybackRate(rate) {
     this._rate = rate
-    if (!this.lines.length) return
     if (!this.isPlay) return
     this.play(this._currentTime())
   }

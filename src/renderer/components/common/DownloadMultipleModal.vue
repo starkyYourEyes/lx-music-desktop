@@ -1,11 +1,9 @@
 <template>
-  <material-modal :show="show" :bg-close="bgClose" :teleport="teleport" @close="handleClose">
-    <main :class="$style.main">
-      <h2>{{ $t('download__multiple_tip', { len: list.length }) }}<br>{{ $t('download__multiple_tip2') }}</h2>
-      <base-btn :class="$style.btn" @click="handleClick('128k')">{{ $t('download__normal') }} - 128K</base-btn>
-      <base-btn :class="$style.btn" @click="handleClick('320k')">{{ $t('download__high_quality') }} - 320K</base-btn>
-      <base-btn :class="$style.btn" @click="handleClick('flac')">{{ $t('download__lossless') }} - FLAC</base-btn>
-      <base-btn v-for="quality in premiumQualities" :key="quality" :class="$style.btn" @click="handleClick(quality)">{{ $t('quality__' + quality) }}</base-btn>
+  <material-modal :show="show" :title="$t('download__choose_quality')" width="24rem" max-height="96%" :bg-close="bgClose" :teleport="teleport" @close="handleClose">
+    <main class="modal-body" :class="$style.main">
+      <p class="tip" :class="$style.subject">{{ $t('download__multiple_tip', { len: list.length }) }}</p>
+      <common-quality-list :items="items" @select="handleClick" />
+      <p v-if="!appSetting['player.strictQuality']" class="tip" :class="$style.hint">{{ $t('download__multiple_tip2') }}</p>
     </main>
   </material-modal>
 </template>
@@ -13,6 +11,8 @@
 <script>
 import { PREMIUM_QUALITIES } from '@common/utils/quality'
 import { createDownloadTasks } from '@renderer/store/download/action'
+import { appSetting } from '@renderer/store/setting'
+import { getQualityName } from './qualityName'
 
 export default {
   props: {
@@ -40,9 +40,15 @@ export default {
     },
   },
   emits: ['update:show', 'confirm'],
+  setup() {
+    return {
+      appSetting,
+    }
+  },
   computed: {
-    premiumQualities() {
-      return this.list.every(item => item.source == 'mf') ? ['flac24bit'] : [...PREMIUM_QUALITIES].reverse()
+    items() {
+      const premium = this.list.every(item => item.source == 'mf') ? ['flac24bit'] : [...PREMIUM_QUALITIES].reverse()
+      return ['128k', '320k', 'flac', ...premium].map(quality => ({ id: quality, name: getQualityName(this.$t, quality) }))
     },
   },
   methods: {
@@ -58,34 +64,20 @@ export default {
 }
 </script>
 
-
 <style lang="less" module>
-@import '@renderer/assets/styles/layout.less';
-
 .main {
-  padding: 15px;
-  max-width: 400px;
-  min-width: 200px;
   display: flex;
   flex-flow: column nowrap;
-  max-height: 80vh;
-  overflow-y: auto;
-  h2 {
-    font-size: 13px;
-    color: var(--color-font);
-    line-height: 1.3;
-    text-align: center;
-    margin-bottom: 15px;
-  }
 }
 
-.btn {
-  display: block;
-  flex-shrink: 0;
-  margin-bottom: 15px;
-  &:last-child {
-    margin-bottom: 0;
-  }
+.subject {
+  flex: none;
+  font-size: 14px;
 }
 
+.hint {
+  flex: none;
+  margin-top: 8px;
+  font-size: 13px;
+}
 </style>

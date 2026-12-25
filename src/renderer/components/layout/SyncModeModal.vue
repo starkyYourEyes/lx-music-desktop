@@ -1,92 +1,21 @@
 <template>
-  <material-modal :show="sync.isShowSyncMode" :bg-close="false" :close-btn="false" @close="handleClose(false)">
-    <main v-if="sync.type == 'list'" :class="$style.main">
-      <h2>{{ $t('sync__list_title', { name: sync.deviceName }) }}</h2>
-      <div class="scroll" :class="$style.content">
-        <dl :class="$style.btnGroup">
-          <dt :class="$style.label">{{ $t('sync__merge_label') }}</dt>
-          <dd :class="$style.btns">
-            <base-btn :class="$style.btn" @click="handleSelectMode('merge_local_remote')">{{ $t('sync__merge_btn_local_remote') }}</base-btn>
-            <base-btn :class="$style.btn" @click="handleSelectMode('merge_remote_local')">{{ $t('sync__merge_btn_remote_local') }}</base-btn>
-          </dd>
-        </dl>
-        <dl :class="$style.btnGroup">
-          <dt :class="$style.label">{{ $t('sync__overwrite_label') }}</dt>
-          <dd :class="$style.btns">
-            <base-btn :class="$style.btn" @click="handleSelectMode('overwrite_local_remote')">{{ $t('sync__overwrite_btn_local_remote') }}</base-btn>
-            <base-btn :class="$style.btn" @click="handleSelectMode('overwrite_remote_local')">{{ $t('sync__overwrite_btn_remote_local') }}</base-btn>
-          </dd>
-          <dd style="font-size: 14px; margin-top: 5px;">
-            <base-checkbox id="sync_mode_modal_isOverwrite" v-model="isOverwrite" :label="$t('sync__overwrite')" />
-          </dd>
-        </dl>
-        <dl :class="$style.btnGroup">
-          <dt :class="$style.label">{{ $t('sync__other_label') }}</dt>
-          <dd :class="$style.btns">
-            <!-- <base-btn :class="$style.btn" @click="handleSelectMode('none')">{{ $t('sync__overwrite_btn_none') }}</base-btn> -->
-            <base-btn :class="$style.btn" @click="handleSelectMode('cancel')">{{ $t('sync__overwrite_btn_cancel') }}</base-btn>
-          </dd>
-        </dl>
-        <dl :class="$style.btnGroup">
-          <dd>
-            <section :class="$style.tipGroup">
-              <h3 :class="$style.title">{{ $t('sync__merge_tip') }}</h3>
-              <p :class="$style.tip">{{ $t('sync__list_merge_tip_desc') }}</p>
-            </section>
-            <section :class="$style.tipGroup">
-              <h3 :class="$style.title">{{ $t('sync__overwrite_tip') }}</h3>
-              <p :class="$style.tip">{{ $t('sync__list_overwrite_tip_desc') }}</p>
-            </section>
-            <section :class="$style.tipGroup">
-              <h3 :class="$style.title">{{ $t('sync__other_tip') }}</h3>
-              <p :class="$style.tip">{{ $t('sync__list_other_tip_desc') }}</p>
-            </section>
-          </dd>
-        </dl>
-      </div>
+  <material-modal :show="sync.isShowSyncMode" :title="$t(`sync__${sync.type}_title`, { name: sync.deviceName })" :close-btn="false" width="34rem" max-height="92%">
+    <main class="modal-body scroll" :class="$style.main">
+      <section v-for="mode in ['merge', 'overwrite']" :key="mode">
+        <h3>{{ $t(`sync__${mode}_label`) }}</h3>
+        <p class="tip">{{ $t(`sync__${sync.type}_${mode}_tip_desc`) }}</p>
+        <base-checkbox v-if="mode == 'overwrite' && sync.type == 'list'" id="sync_mode_modal_isOverwrite" v-model="isOverwrite" :label="$t('sync__overwrite')" />
+        <div :class="$style.buttons">
+          <button v-for="direction in ['local_remote', 'remote_local']" :key="direction" type="button" class="pill-btn" @click="handleSelectMode(`${mode}_${direction}`)">
+            {{ $t(`sync__${mode}_btn_${direction}`) }}
+          </button>
+        </div>
+      </section>
     </main>
-    <main v-else-if="sync.type == 'dislike'" :class="$style.main">
-      <h2>{{ $t('sync__dislike_title', { name: sync.deviceName }) }}</h2>
-      <div class="scroll" :class="$style.content">
-        <dl :class="$style.btnGroup">
-          <dt :class="$style.label">{{ $t('sync__merge_label') }}</dt>
-          <dd :class="$style.btns">
-            <base-btn :class="$style.btn" @click="handleSelectMode('merge_local_remote')">{{ $t('sync__merge_btn_local_remote') }}</base-btn>
-            <base-btn :class="$style.btn" @click="handleSelectMode('merge_remote_local')">{{ $t('sync__merge_btn_remote_local') }}</base-btn>
-          </dd>
-        </dl>
-        <dl :class="$style.btnGroup">
-          <dt :class="$style.label">{{ $t('sync__overwrite_label') }}</dt>
-          <dd :class="$style.btns">
-            <base-btn :class="$style.btn" @click="handleSelectMode('overwrite_local_remote')">{{ $t('sync__overwrite_btn_local_remote') }}</base-btn>
-            <base-btn :class="$style.btn" @click="handleSelectMode('overwrite_remote_local')">{{ $t('sync__overwrite_btn_remote_local') }}</base-btn>
-          </dd>
-        </dl>
-        <dl :class="$style.btnGroup">
-          <dt :class="$style.label">{{ $t('sync__other_label') }}</dt>
-          <dd :class="$style.btns">
-            <!-- <base-btn :class="$style.btn" @click="handleSelectMode('none')">{{ $t('sync__overwrite_btn_none') }}</base-btn> -->
-            <base-btn :class="$style.btn" @click="handleSelectMode('cancel')">{{ $t('sync__overwrite_btn_cancel') }}</base-btn>
-          </dd>
-        </dl>
-        <dl :class="$style.btnGroup">
-          <dd>
-            <section :class="$style.tipGroup">
-              <h3 :class="$style.title">{{ $t('sync__merge_tip') }}</h3>
-              <p :class="$style.tip">{{ $t('sync__dislike_merge_tip_desc') }}</p>
-            </section>
-            <section :class="$style.tipGroup">
-              <h3 :class="$style.title">{{ $t('sync__overwrite_tip') }}</h3>
-              <p :class="$style.tip">{{ $t('sync__dislike_overwrite_tip_desc') }}</p>
-            </section>
-            <section :class="$style.tipGroup">
-              <h3 :class="$style.title">{{ $t('sync__other_tip') }}</h3>
-              <p :class="$style.tip">{{ $t('sync__dislike_other_tip_desc') }}</p>
-            </section>
-          </dd>
-        </dl>
-      </div>
-    </main>
+    <template #footer>
+      <p class="tip" :class="$style.cancelTip">{{ $t('sync__cancel_tip') }}</p>
+      <button type="button" class="pill-btn" @click="handleSelectMode('cancel')">{{ $t('sync__overwrite_btn_cancel') }}</button>
+    </template>
   </material-modal>
 </template>
 
@@ -98,99 +27,54 @@ import { sendSyncAction } from '@renderer/utils/ipc'
 export default {
   setup() {
     const isOverwrite = ref(false)
-    const handleClose = () => {
-      sync.isShowSyncMode = false
-    }
     const handleSelectMode = (mode) => {
       if (sync.type == 'list') {
         if (mode.startsWith('overwrite') && isOverwrite.value) mode += '_full'
       }
       void sendSyncAction({ action: 'select_mode', data: { type: sync.type, mode } })
-      handleClose()
+      sync.isShowSyncMode = false
     }
     return {
       sync,
       isOverwrite,
-      handleClose,
       handleSelectMode,
     }
   },
 }
 </script>
 
-
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
-.main {
-  padding: 15px;
-  max-width: 700px;
-  min-width: 200px;
-  min-height: 0;
-  display: flex;
-  flex-flow: column nowrap;
-  justify-content: center;
-  h2 {
-    font-size: 16px;
-    color: var(--color-font);
-    line-height: 1.3;
-    text-align: center;
+.main > section {
+  padding: 14px 16px 16px;
+  font-size: 14px;
+  .mixin-panel();
+
+  + section {
+    margin-top: 12px;
+  }
+
+  h3 {
+    margin-bottom: 4px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  > p {
+    margin-bottom: 12px;
   }
 }
 
-.content {
+.buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.cancelTip {
   flex: auto;
-  padding: 15px 0 5px;
-  padding-right: 5px;
-  .btnGroup + .btnGroup {
-    margin-top: 10px;
-  }
-  .label {
-    color: var(--color-font-label);
-    font-size: 14px;
-    line-height: 2;
-  }
-  .desc {
-    line-height: 1.5;
-    font-size: 14px;
-    text-align: justify;
-  }
-
-  .tipGroup {
-    display: flex;
-    flex-direction: row;
-    font-size: 12px;
-
-    + .tipGroup {
-      margin-top: 5px;
-    }
-
-    .title {
-      white-space: nowrap;
-      font-weight: bold;
-      margin-right: 5px;
-    }
-
-    .tip {
-      line-height: 1.3;
-    }
-  }
+  width: 0;
+  font-size: 13px;
 }
-
-.btns {
-  display: flex;
-  align-items: center;
-}
-.btn {
-  display: block;
-  white-space: nowrap;
-  +.btn {
-    margin-left: 15px;
-  }
-  &:last-child {
-    margin-bottom: 0;
-  }
-}
-
-
 </style>

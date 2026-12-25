@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-var-requires */
 // import Vue from 'vue'
-import { createRouter, createWebHashHistory } from 'vue-router'
+import { createRouter, createWebHashHistory, type RouteLocationNormalized } from 'vue-router'
 import { watch } from 'vue'
 import { appSetting } from '@renderer/store/setting'
 import { getFeatureForPath, isFeatureEnabled } from '@common/performance/featurePolicy'
@@ -126,8 +126,16 @@ const guardFeatureRoute = (to: { path: string }) => {
   const feature = getFeatureForPath(to.path)
   if (feature && !isFeatureEnabled(appSetting, feature)) return { path: '/feature-disabled', query: { feature } }
 }
-router.beforeEach(guardFeatureRoute)
+/** The page that was asked for last. The router knows it as well, but does not tell. */
+let newest: RouteLocationNormalized | null = null
+router.beforeEach(to => {
+  newest = to
+  return guardFeatureRoute(to)
+})
 router.beforeResolve(guardFeatureRoute)
+
+/** Whether it is the page that opens by itself when the app starts. Without a page: whether nobody asked for another one. */
+export const isStartPage = (to = newest) => !to || to.redirectedFrom?.path == '/'
 router.afterEach((to, _from, failure) => {
   if (failure) return
   const feature = getFeatureForPath(to.path)
@@ -139,5 +147,16 @@ watch(() => {
 }, feature => {
   if (feature) void router.replace({ path: '/feature-disabled', query: { feature } })
 })
+
+/**
+ * For the guard of a page that reads something and then goes on to itself with it. When another page was asked for
+ * meanwhile, it must not do that: the router would let it win over the newer page. Without an address the router
+ * cancels it.
+ */
+export const unlessOutdated = (guard: (this: any, to: any, from: any, next: (...args: any[]) => void) => any) => {
+  return async function(this: any, to: any, from: any, next: (...args: any[]) => void) {
+    return guard.call(this, to, from, (...args) => { next(...(to == newest ? args : [])) })
+  }
+}
 
 export default router

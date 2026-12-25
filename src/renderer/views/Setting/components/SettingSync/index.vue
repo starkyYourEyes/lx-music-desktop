@@ -2,7 +2,7 @@
 dt#sync
   | {{ $t('setting__sync') }}
   button(class="help-btn" :aria-label="$t('setting__sync_tip')" @click="openUrl(projectIdentity.repositoryUrl + '#readme')")
-    svg-icon(name="help-circle-outline")
+    svg-icon(name="ui-info")
 SettingGroup
   SettingRow(:label="$t('setting__sync_enable')" label-for="setting_sync_enable")
     template(#control)

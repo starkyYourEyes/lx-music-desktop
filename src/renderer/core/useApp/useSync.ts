@@ -1,5 +1,7 @@
 import { markRaw, onBeforeUnmount } from '@common/utils/vueTools'
 import { onSyncAction, sendSyncAction } from '@renderer/utils/ipc'
+import { onListeningPlaybackChanged } from '@renderer/utils/playback'
+import { initListeningTimeStats } from '@renderer/store/listeningTime/action'
 import { sync } from '@renderer/store'
 import { appSetting } from '@renderer/store/setting'
 import { SYNC_CODE } from '@common/constants_sync'
@@ -46,9 +48,11 @@ export default () => {
   const rSyncAction = onSyncAction(({ params }) => {
     handleSyncList(params)
   })
+  const rListeningChanged = onListeningPlaybackChanged(() => { void initListeningTimeStats() })
 
   onBeforeUnmount(() => {
     rSyncAction()
+    rListeningChanged()
   })
 
   return async() => {

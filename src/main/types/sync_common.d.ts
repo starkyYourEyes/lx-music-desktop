@@ -32,18 +32,7 @@ declare namespace LX {
     }>
     type ServerSyncHandlerDislikeActions<Socket> = WarpSyncHandlerActions<Socket, ServerSyncDislikeActions>
 
-    type ServerSyncPartyActions = WarpPromiseRecord<{
-      party_room_resolve: (input: { roomId?: string, roomCode?: string }) => LX.Party.RoomSummary | null
-      party_room_create: (input: LX.Party.RoomCreateInput) => LX.Party.RoomSnapshot
-      party_room_join: (input: LX.Party.RoomJoinInput) => LX.Party.RoomSnapshot
-      party_room_leave: () => void
-      party_room_dismiss: () => void
-      party_room_get_current: () => LX.Party.RoomSnapshot | null
-      party_playback_update: (input: LX.Party.PlaybackUpdateInput) => LX.Party.RoomSnapshot
-      party_queue_append: (queue: LX.Party.QueueItemInput[]) => LX.Party.RoomSnapshot
-      party_queue_remove: (ids: string[]) => LX.Party.RoomSnapshot
-      party_ping: (input?: LX.Party.MemberUpdateInput) => LX.Party.RoomSnapshot | null
-    }>
+    type ServerSyncPartyActions = LX.Party.ServerActions
     type ServerSyncHandlerPartyActions<Socket> = WarpSyncHandlerActions<Socket, ServerSyncPartyActions>
 
     type ClientSyncActions = WarpPromiseRecord<{
@@ -78,6 +67,8 @@ declare namespace LX {
       party_sync_finished: () => void
     }>
     type ClientSyncHandlerPartyActions<Socket> = WarpSyncHandlerActions<Socket, ClientSyncPartyActions>
+
+    type ClientSyncHandlerListeningTimeActions<Socket> = WarpSyncHandlerActions<Socket, ClientSyncListeningTimeActions>
   }
 }
 

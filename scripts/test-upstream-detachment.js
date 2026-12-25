@@ -147,7 +147,7 @@ test('current support and release entry points target this repository', () => {
   const supportCopy = [
     {
       file: 'src/renderer/views/Setting/components/SettingAbout.vue',
-      labels: ['软件的项目说明可转至', '阅读项目说明后'],
+      labels: ['常见的使用问题整理在项目说明里', '阅读项目说明后'],
       staleLabels: ['软件的常见问题可转至', '阅读常见问题后'],
     },
     {
@@ -397,6 +397,20 @@ test('old runtime identifiers are isolated from production configuration', () =>
     .filter(file => file.path != 'src/main/migration/legacyUserData.js')
   const violations = findRuntimeIdentifierViolations(production)
   assert.deepEqual(violations, [])
+})
+
+// The app was called LX Music before. The name may stay only where it means the original app or its lyric format.
+// Its logo was the letters LX, the X in another colour.
+const formerNameAllowed = /(?:旧版|earlier) LX Music|LX Music (?:歌词|歌詞|lyrics)|基于 LX Music 修改|LX Music（洛雪音乐助手）桌面版项目/g
+const findFormerNameViolations = files => files.filter(file =>
+  (file.path.startsWith('src/') || ['package.json', 'build-config/build-pack.js'].includes(file.path)) &&
+  /LX Music|洛雪|\bL\s*<span[^>]*>\s*X\s*<\/span>/.test(file.text.replace(formerNameAllowed, '')),
+).sort(compareTextFilePaths)
+
+test('the former app name is not used for this app', () => {
+  assert.deepEqual(findFormerNameViolations(listTrackedTextFiles(root)).map(file => file.path), [])
+  const probe = text => findFormerNameViolations([{ path: 'src/probe.ts', text }]).length
+  assert.deepEqual(['关于 LX Music', '同时嵌入 LX Music 歌词（使用 LX Music 播放时）', 'div L<span>X</span>', '基于 LX Music 修改'].map(probe), [1, 1, 1, 0])
 })
 
 test('legacy backup extension is isolated to compatibility code and records', () => {

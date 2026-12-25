@@ -6,6 +6,8 @@ import { appSetting, updateSetting } from '@renderer/store/setting'
 import { onBeforeUnmount, type Ref } from '@common/utils/vueTools'
 import { dialog } from '@renderer/plugins/Dialog'
 import { playList, playMusicByInfo } from '@renderer/core/player'
+import { addToPartyQueue } from '@renderer/core/party'
+import { partyPlayer } from '@renderer/store/party'
 import { LIST_IDS } from '@common/constants'
 import { retainMusicList } from '@renderer/store/list/listManage/state'
 
@@ -35,6 +37,8 @@ export default ({ selectedList, props, removeAllSelect, emit }: {
       emit('play-list', index)
       return
     }
+    // 放不了就不用加到试听列表
+    if (partyPlayer.handleSelect()) return
     const release = retainMusicList(defaultList.id)
     try {
       if (selectedList.value.length && !single) {
@@ -65,6 +69,17 @@ export default ({ selectedList, props, removeAllSelect, emit }: {
     } else {
       addTempPlayList([{ listId: LIST_IDS.PLAY_LATER, musicInfo: props.list[index] }])
     }
+  }
+
+  const handlePlayMusicNext = (index: number, single: boolean) => {
+    const musicInfos = selectedList.value.length && !single ? selectedList.value : [props.list[index]]
+    addTempPlayList(musicInfos.map(musicInfo => ({ listId: LIST_IDS.PLAY_LATER, musicInfo, isTop: true })))
+    if (musicInfos === selectedList.value) removeAllSelect()
+  }
+
+  const handleAddToPartyQueue = (index: number) => {
+    void addToPartyQueue(selectedList.value.length ? selectedList.value : [props.list[index]])
+    removeAllSelect()
   }
 
   const handleDoubleClickPlay = async(index: number) => {
@@ -122,6 +137,8 @@ export default ({ selectedList, props, removeAllSelect, emit }: {
   return {
     handlePlayMusic,
     handlePlayMusicLater,
+    handlePlayMusicNext,
+    handleAddToPartyQueue,
     doubleClickPlay,
   }
 }

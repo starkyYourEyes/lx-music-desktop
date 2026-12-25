@@ -11,7 +11,7 @@ const authorName = typeof packageJson.author == 'string' ? packageJson.author : 
 
 const PROJECT_IDENTITY = Object.freeze({
   packageName: packageJson.name,
-  displayName: 'LX Music',
+  displayName: 'Nyatune',
   appId: 'com.starkyyoureyes.lxmusic.desktop',
   productName: packageJson.name,
   userDataDirName: 'starky-lx-music-desktop',

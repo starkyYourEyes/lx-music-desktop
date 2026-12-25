@@ -3,7 +3,11 @@ import { getMFDetailPage } from '@common/musicFree'
 import musicSdk from '@renderer/utils/musicSdk'
 import { useI18n } from '@renderer/plugins/i18n'
 import { hasDislike } from '@renderer/core/dislikeList'
+import { canAddToPartyQueue, party } from '@renderer/store/party'
 import { LIST_IDS } from '@common/constants'
+
+// What a list or a song can never do is left out of the menu. `disabled` alone is for what it cannot do now.
+const offer = isPossible => ({ disabled: !isPossible, hide: !isPossible })
 
 export default ({
   props,
@@ -15,6 +19,8 @@ export default ({
   handleShowDownloadModal,
   handlePlayMusic,
   handlePlayMusicLater,
+  handlePlayMusicNext,
+  handleAddToPartyQueue,
   handleSearch,
   handleShowMusicToggleModal,
   handleShowMusicAddModal,
@@ -45,66 +51,23 @@ export default ({
 
   const menus = computed(() => {
     return [
-      {
-        name: t('list__play'),
-        action: 'play',
-        disabled: !itemMenuControl.play,
-      },
-      {
-        name: t('list__download'),
-        action: 'download',
-        disabled: !itemMenuControl.download,
-      },
-      {
-        name: t('list__play_later'),
-        action: 'playLater',
-        disabled: !itemMenuControl.playLater,
-      },
-      {
-        name: t('list__add_to'),
-        action: 'addTo',
-        disabled: !itemMenuControl.addTo,
-      },
-      {
-        name: t('list__move_to'),
-        action: 'moveTo',
-        disabled: !itemMenuControl.moveTo,
-      },
-      {
-        name: t('list__sort'),
-        action: 'sort',
-        disabled: !itemMenuControl.sort,
-      },
-      {
-        name: t('list__toggle_source'),
-        action: 'toggleSource',
-        disabled: !itemMenuControl.toggleSource,
-      },
-      {
-        name: t('list__copy_name'),
-        action: 'copyName',
-        disabled: !itemMenuControl.copyName,
-      },
-      {
-        name: t('list__source_detail'),
-        action: 'sourceDetail',
-        disabled: !itemMenuControl.sourceDetail,
-      },
-      {
-        name: t('list__search'),
-        action: 'search',
-        disabled: !itemMenuControl.search,
-      },
-      {
-        name: t('list__dislike'),
-        action: 'dislike',
-        disabled: !itemMenuControl.dislike,
-      },
-      {
-        name: t('list__remove'),
-        action: 'remove',
-        disabled: !itemMenuControl.remove,
-      },
+      { name: t('list__play'), action: 'play', disabled: !itemMenuControl.play },
+      { name: t('list__play_next'), action: 'playNext', disabled: !itemMenuControl.play },
+      { name: t('list__play_later'), action: 'playLater', disabled: !itemMenuControl.playLater },
+      { name: t('list__party_queue'), action: 'partyQueue', disabled: !itemMenuControl.playLater || !canAddToPartyQueue.value, hide: !party.room },
+
+      { name: t('list__add_to'), action: 'addTo', disabled: !itemMenuControl.addTo },
+      { name: t('list__move_to'), action: 'moveTo', ...offer(itemMenuControl.moveTo) },
+      { name: t('list__sort'), action: 'sort', ...offer(itemMenuControl.sort) },
+      { name: t('list__download'), action: 'download', disabled: !itemMenuControl.download },
+
+      { name: t('list__toggle_source'), action: 'toggleSource', ...offer(itemMenuControl.toggleSource) },
+      { name: t('list__copy_name'), action: 'copyName', disabled: !itemMenuControl.copyName },
+      { name: t('list__search'), action: 'search', disabled: !itemMenuControl.search },
+      { name: t('list__source_detail'), action: 'sourceDetail', ...offer(itemMenuControl.sourceDetail) },
+
+      { name: t('list__dislike'), action: 'dislike', disabled: !itemMenuControl.dislike },
+      { name: t('list__remove'), action: 'remove', ...offer(itemMenuControl.remove) },
     ]
   })
 
@@ -153,8 +116,14 @@ export default ({
       case 'play':
         handlePlayMusic(index)
         break
+      case 'playNext':
+        handlePlayMusicNext(index)
+        break
       case 'playLater':
         handlePlayMusicLater(index)
+        break
+      case 'partyQueue':
+        handleAddToPartyQueue(index)
         break
       case 'copyName':
         handleCopyName(index)

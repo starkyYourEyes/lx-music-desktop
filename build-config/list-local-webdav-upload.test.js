@@ -14,6 +14,8 @@ const loadListAction = ({ upload }) => {
   const warnings = []
   const action = loadTsModule(actionPath, {
     '@renderer/store/setting': { appSetting: { 'list.addMusicLocationType': 'append' } },
+    '@renderer/store/party': {},
+    '@renderer/store/player/state': {},
     './state': { fetchingListStatus: {}, listUpdateTimes: {}, allMusicList: new Map(), userLists: [], tempListMeta: {} },
     '@renderer/store/list/listManage': {
       registerListAction: () => () => {},

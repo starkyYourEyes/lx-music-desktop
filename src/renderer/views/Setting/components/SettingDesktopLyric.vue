@@ -71,94 +71,81 @@ SettingGroup(:title="$t('setting__desktop_lyric_group_layout')" title-id="deskto
       SettingSegmented(
         name="setting_desktop_lyric_align" aria-labelledby="desktop_lyric_align" :options="[{ value: 'left', label: $t('setting__desktop_lyric_align_left'), id: 'setting_desktop_lyric_align_left' }, { value: 'center', label: $t('setting__desktop_lyric_align_center'), id: 'setting_desktop_lyric_align_center' }, { value: 'right', label: $t('setting__desktop_lyric_align_right'), id: 'setting_desktop_lyric_align_right' }]"
         :model-value="appSetting['desktopLyric.style.align']" @update:model-value="updateSetting({ 'desktopLyric.style.align': $event })")
-  SettingRow(:label="$t('setting__desktop_lyric_line_gap', { num: appSetting['desktopLyric.style.lineGap'] })" label-id="desktop_lyric_line_gap")
+  SettingRow(:label="$t('setting__desktop_lyric_line_gap')" label-id="desktop_lyric_line_gap")
     template(#control)
-      .p
-        base-btn.btn(min @click="changeLineGap(-1)") {{ $t('setting__desktop_lyric_line_gap_dec') }}
-        base-btn.btn(min @click="changeLineGap(1)") {{ $t('setting__desktop_lyric_line_gap_add') }}
-  SettingRow(:label="$t('setting__desktop_lyric_extended_line_gap', { num: appSetting['desktopLyric.style.extendedLineGap'] })" label-id="desktop_lyric_extended_line_gap")
-    template(#control)
-      .p(:class="$style.numberControl")
-        base-btn.btn(min @click="changeExtendedLineGap(-1)") {{ $t('setting__desktop_lyric_extended_line_gap_dec') }}
+      .range-control
         input(
-          :class="$style.numberRange" type="range" min="0" max="40" step="1"
-          :value="appSetting['desktopLyric.style.extendedLineGap']"
-          @input="handleExtendedLineGapChange")
-        base-input.gap-left(
-          :class="$style.numberInput" type="number"
-          :model-value="appSetting['desktopLyric.style.extendedLineGap']"
-          @change="handleExtendedLineGapChange")
-        span(:class="$style.numberUnit") px
-        base-btn.btn(min @click="changeExtendedLineGap(1)") {{ $t('setting__desktop_lyric_extended_line_gap_add') }}
-  SettingRow(:label="$t('setting__desktop_lyric_line_height', { num: appSetting['desktopLyric.style.lineHeight'] })" label-id="desktop_lyric_line_height")
+          type="range" min="0" max="25" step="1" aria-labelledby="desktop_lyric_line_gap"
+          :value="appSetting['desktopLyric.style.lineGap']" @input="handleLineGapChange")
+        base-input(
+          type="number" min="0" max="25" step="1" aria-labelledby="desktop_lyric_line_gap"
+          :model-value="appSetting['desktopLyric.style.lineGap']" @change="handleLineGapChange")
+        span px
+  SettingRow(:label="$t('setting__desktop_lyric_extended_line_gap')" label-id="desktop_lyric_extended_line_gap")
     template(#control)
-      .p(:class="$style.numberControl")
-        base-btn.btn(min @click="changeLineHeight(-1)") {{ $t('setting__desktop_lyric_line_height_dec') }}
+      .range-control
         input(
-          :class="$style.numberRange" type="range" min="18" max="80" step="1"
-          :value="appSetting['desktopLyric.style.lineHeight']"
-          @input="handleLineHeightChange")
-        base-input.gap-left(
-          :class="$style.numberInput" type="number"
-          :model-value="appSetting['desktopLyric.style.lineHeight']"
-          @change="handleLineHeightChange")
-        span(:class="$style.numberUnit") px
-        base-btn.btn(min @click="changeLineHeight(1)") {{ $t('setting__desktop_lyric_line_height_add') }}
-  SettingRow(:label="$t('setting__desktop_lyric_padding_top', { num: appSetting['desktopLyric.style.paddingTop'] })" label-id="desktop_lyric_padding_top")
+          type="range" min="0" max="40" step="1" aria-labelledby="desktop_lyric_extended_line_gap"
+          :value="appSetting['desktopLyric.style.extendedLineGap']" @input="handleExtendedLineGapChange")
+        base-input(
+          type="number" min="0" max="40" step="1" aria-labelledby="desktop_lyric_extended_line_gap"
+          :model-value="appSetting['desktopLyric.style.extendedLineGap']" @change="handleExtendedLineGapChange")
+        span px
+  SettingRow(:label="$t('setting__desktop_lyric_line_height')" label-id="desktop_lyric_line_height")
     template(#control)
-      .p(:class="$style.numberControl")
-        base-btn.btn(min @click="changePaddingTop(-1)") {{ $t('setting__desktop_lyric_padding_top_dec') }}
+      .range-control
         input(
-          :class="$style.numberRange" type="range" min="0" max="48" step="1"
-          :value="appSetting['desktopLyric.style.paddingTop']"
-          @input="handlePaddingTopChange")
-        base-input.gap-left(
-          :class="$style.numberInput" type="number"
-          :model-value="appSetting['desktopLyric.style.paddingTop']"
-          @change="handlePaddingTopChange")
-        span(:class="$style.numberUnit") px
-        base-btn.btn(min @click="changePaddingTop(1)") {{ $t('setting__desktop_lyric_padding_top_add') }}
-  SettingRow(:label="$t('setting__desktop_lyric_padding_bottom', { num: appSetting['desktopLyric.style.paddingBottom'] })" label-id="desktop_lyric_padding_bottom")
+          type="range" min="18" max="80" step="1" aria-labelledby="desktop_lyric_line_height"
+          :value="appSetting['desktopLyric.style.lineHeight']" @input="handleLineHeightChange")
+        base-input(
+          type="number" min="18" max="80" step="1" aria-labelledby="desktop_lyric_line_height"
+          :model-value="appSetting['desktopLyric.style.lineHeight']" @change="handleLineHeightChange")
+        span px
+  SettingRow(:label="$t('setting__desktop_lyric_padding_top')" label-id="desktop_lyric_padding_top")
     template(#control)
-      .p(:class="$style.numberControl")
-        base-btn.btn(min @click="changePaddingBottom(-1)") {{ $t('setting__desktop_lyric_padding_bottom_dec') }}
+      .range-control
         input(
-          :class="$style.numberRange" type="range" min="0" max="48" step="1"
-          :value="appSetting['desktopLyric.style.paddingBottom']"
-          @input="handlePaddingBottomChange")
-        base-input.gap-left(
-          :class="$style.numberInput" type="number"
-          :model-value="appSetting['desktopLyric.style.paddingBottom']"
-          @change="handlePaddingBottomChange")
-        span(:class="$style.numberUnit") px
-        base-btn.btn(min @click="changePaddingBottom(1)") {{ $t('setting__desktop_lyric_padding_bottom_add') }}
+          type="range" min="0" max="48" step="1" aria-labelledby="desktop_lyric_padding_top"
+          :value="appSetting['desktopLyric.style.paddingTop']" @input="handlePaddingTopChange")
+        base-input(
+          type="number" min="0" max="48" step="1" aria-labelledby="desktop_lyric_padding_top"
+          :model-value="appSetting['desktopLyric.style.paddingTop']" @change="handlePaddingTopChange")
+        span px
+  SettingRow(:label="$t('setting__desktop_lyric_padding_bottom')" label-id="desktop_lyric_padding_bottom")
+    template(#control)
+      .range-control
+        input(
+          type="range" min="0" max="48" step="1" aria-labelledby="desktop_lyric_padding_bottom"
+          :value="appSetting['desktopLyric.style.paddingBottom']" @input="handlePaddingBottomChange")
+        base-input(
+          type="number" min="0" max="48" step="1" aria-labelledby="desktop_lyric_padding_bottom"
+          :model-value="appSetting['desktopLyric.style.paddingBottom']" @change="handlePaddingBottomChange")
+        span px
 
 SettingGroup(:title="$t('setting__desktop_lyric_group_color_font')" title-id="desktop_lyric_group_color_font")
   SettingRow(:label="$t('setting__desktop_lyric_color')" label-id="desktop_lyric_color")
-  .setting-block
-    .p
-      div(:class="$style.groupContent")
-        div(:class="$style.item")
-          div(ref="lyric_unplay_color_ref" :class="$style.color")
-          div(:class="$style.label") {{ $t('setting__desktop_lyric_unplay_color') }}
-        div(:class="$style.item")
-          div(ref="lyric_played_color_ref" :class="$style.color")
-          div(:class="$style.label") {{ $t('setting__desktop_lyric_played_color') }}
-        div(:class="$style.item")
-          div(ref="lyric_shadow_color_ref" :class="$style.color")
-          div(:class="$style.label") {{ $t('setting__desktop_lyric_shadow_color') }}
-    .p.gap-top
-      base-btn.btn(min @click="resetColor") {{ $t('setting__desktop_lyric_color_reset') }}
+    template(#control)
+      base-btn(min @click="resetColor") {{ $t('setting__desktop_lyric_color_reset') }}
+    div(:class="$style.colors" role="group" aria-labelledby="desktop_lyric_color")
+      div(:class="$style.item")
+        div(ref="lyric_unplay_color_ref" :class="$style.color")
+        | {{ $t('setting__desktop_lyric_unplay_color') }}
+      div(:class="$style.item")
+        div(ref="lyric_played_color_ref" :class="$style.color")
+        | {{ $t('setting__desktop_lyric_played_color') }}
+      div(:class="$style.item")
+        div(ref="lyric_shadow_color_ref" :class="$style.color")
+        | {{ $t('setting__desktop_lyric_shadow_color') }}
   SettingRow(:label="$t('setting__desktop_lyric_font')" label-id="desktop_lyric_font")
     template(#control)
       SettingSelect(
         id="setting_desktop_lyric_font" aria-labelledby="desktop_lyric_font" :options="fontOptions"
         :model-value="appSetting['desktopLyric.style.font']" @update:model-value="updateSetting({ 'desktopLyric.style.font': $event })")
 
-SettingGroup(:title="$t('setting__desktop_lyric_reset')" title-id="desktop_lyric_reset")
-  SettingRow(:label="$t('setting__desktop_lyric_reset_window')")
+SettingGroup
+  SettingRow(:label="$t('setting__desktop_lyric_reset_window')" label-id="desktop_lyric_reset")
     template(#control)
-      base-btn(min @click="resetWindowSetting") {{ $t('setting__desktop_lyric_reset_window') }}
+      base-btn(min @click="resetWindowSetting") {{ $t('setting__desktop_lyric_reset') }}
 </template>
 
 <script>
@@ -200,6 +187,11 @@ const defaultShadowColors = [
   'rgba(0, 0, 0, 0.15)',
 ]
 
+const normalizeLineGap = value => {
+  const rawValue = Number(value)
+  const num = Number.isFinite(rawValue) ? Math.round(rawValue) : 15
+  return Math.min(Math.max(num, 0), 25)
+}
 const normalizeLineHeight = value => {
   const rawValue = Number(value)
   const num = Number.isFinite(rawValue) ? Math.round(rawValue) : 30
@@ -354,21 +346,8 @@ export default {
   setup() {
     const t = useI18n()
 
-    const changeLineGap = (step) => {
-      let gap = appSetting['desktopLyric.style.lineGap'] + step
-      updateSetting({ 'desktopLyric.style.lineGap': Math.min(Math.max(gap, 0), 25) })
-    }
-    const changeLineHeight = (step) => {
-      updateSetting({ 'desktopLyric.style.lineHeight': normalizeLineHeight(appSetting['desktopLyric.style.lineHeight'] + step) })
-    }
-    const changeExtendedLineGap = (step) => {
-      updateSetting({ 'desktopLyric.style.extendedLineGap': normalizeExtendedLineGap(appSetting['desktopLyric.style.extendedLineGap'] + step) })
-    }
-    const changePaddingTop = (step) => {
-      updateSetting({ 'desktopLyric.style.paddingTop': normalizePadding(appSetting['desktopLyric.style.paddingTop'] + step) })
-    }
-    const changePaddingBottom = (step) => {
-      updateSetting({ 'desktopLyric.style.paddingBottom': normalizePadding(appSetting['desktopLyric.style.paddingBottom'] + step) })
+    const handleLineGapChange = value => {
+      updateSetting({ 'desktopLyric.style.lineGap': normalizeLineGap(value?.target ? value.target.value : value) })
     }
     const handleLineHeightChange = value => {
       updateSetting({ 'desktopLyric.style.lineHeight': normalizeLineHeight(value?.target ? value.target.value : value) })
@@ -412,11 +391,7 @@ export default {
     return {
       appSetting,
       updateSetting,
-      changeLineGap,
-      changeLineHeight,
-      changeExtendedLineGap,
-      changePaddingTop,
-      changePaddingBottom,
+      handleLineGapChange,
       handleLineHeightChange,
       handleExtendedLineGapChange,
       handlePaddingTopChange,
@@ -438,51 +413,28 @@ export default {
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
-.groupContent {
+.colors {
   display: flex;
   flex-flow: row wrap;
+  gap: 10px 24px;
+  font-size: 13px;
 }
 .item {
-  padding-right: 40px;
-  width: 70px;
-  display: flex;
-  flex-flow: column nowrap;
-  align-items: center;
-}
-.color {
-  width: 80%;
-  aspect-ratio: 1 / 1;
-  background-color: var(--pcr-color);
-  border-radius: @radius-border;
-  cursor: pointer;
-  transition: @transition-fast !important;
-  transition-property: background-color, opacity !important;
-  box-shadow: 0 0 3px var(--color-primary-light-100-alpha-300);
-  &:hover {
-    opacity: .7;
-  }
-}
-.label {
-  .mixin-ellipsis-2();
-  padding-top: 10px;
-  text-align: center;
-  line-height: 1.1;
-}
-.numberControl {
   display: flex;
   align-items: center;
-  flex-flow: row wrap;
   gap: 8px;
 }
-.numberRange {
-  width: min(260px, 36vw);
-  accent-color: var(--color-primary);
-}
-.numberInput {
-  width: 72px;
-}
-.numberUnit {
-  color: var(--color-font-label);
-}
+.color {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: @radius-control;
+  background-color: var(--pcr-color);
+  box-shadow: 0 0 0 1px var(--color-line-strong);
+  cursor: pointer;
 
+  &:hover {
+    box-shadow: 0 0 0 1px var(--color-font-label);
+  }
+}
 </style>

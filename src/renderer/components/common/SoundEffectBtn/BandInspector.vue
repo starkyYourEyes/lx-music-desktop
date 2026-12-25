@@ -1,16 +1,16 @@
 <template>
-  <div :class="$style.inspector" role="group" :aria-label="title">
-    <strong :class="$style.title">{{ title }}</strong>
+  <div :class="$style.inspector" role="group" aria-labelledby="sound_effect_band">
+    <strong id="sound_effect_band" :class="$style.title">{{ title }}</strong>
     <label :class="$style.item">
-      <span :class="$style.label">{{ $t('player__sound_effect_eq_type') }}</span>
-      <select :class="$style.field" data-field="type" :value="band.type" @change="handleType">
+      <span>{{ $t('player__sound_effect_eq_type') }}</span>
+      <select :class="['select-box', $style.type]" data-field="type" :value="band.type" @change="handleType">
         <option v-for="type in TYPES" :key="type" :value="type">{{ $t(`player__sound_effect_eq_type_${type}`) }}</option>
       </select>
     </label>
     <label v-for="item in NUMBER_FIELDS" :key="item.key" :class="$style.item">
-      <span :class="$style.label">{{ $t(item.label) }}</span>
+      <span>{{ $t(item.label) }}</span>
       <input
-        :class="[$style.field, $style.number]"
+        :class="$style.number"
         type="number"
         :data-field="item.key"
         :min="item.min"
@@ -20,9 +20,11 @@
         :disabled="item.key == 'q' && band.type != 'peaking'"
         @change="handleNumber(item.key, $event)"
       >
-      <span v-if="item.unit" :class="$style.unit">{{ item.unit }}</span>
+      <span v-if="item.unit">{{ item.unit }}</span>
     </label>
-    <base-btn min :class="$style.delete" data-action="delete-band" @click="emit('remove')">{{ $t('player__sound_effect_eq_delete') }}</base-btn>
+    <button type="button" :class="['icon-btn', $style.delete]" data-action="delete-band" :aria-label="$t('player__sound_effect_eq_delete')" @click="emit('remove')">
+      <svg-icon name="ui-trash" />
+    </button>
   </div>
 </template>
 
@@ -73,54 +75,37 @@ const handleNumber = (key, event) => {
 </script>
 
 <style lang="less" module>
+@import './controls.less';
+
 .inspector {
   display: flex;
   flex-flow: row wrap;
   align-items: center;
-  gap: 8px 14px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  background-color: var(--color-primary-light-100-alpha-900);
-  border: 1px solid var(--color-primary-light-100-alpha-700);
-  font-size: 12px;
+  gap: 8px 12px;
+  min-height: 34px;
+  font-size: 13px;
 }
 
 .title {
   font-weight: 600;
-  color: var(--color-font);
 }
 
 .item {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   color: var(--color-font-label);
 }
 
-.field {
-  height: 22px;
-  box-sizing: border-box;
-  padding: 0 4px;
-  font-size: 12px;
-  color: var(--color-font);
-  background-color: var(--color-content-background);
-  border: 1px solid var(--color-primary-light-100-alpha-700);
-  border-radius: 4px;
-  outline: none;
-  &:focus {
-    border-color: var(--color-primary);
-  }
-  &:disabled {
-    opacity: .5;
-  }
+.inspector .type {
+  min-width: 100px;
 }
 
 .number {
-  width: 64px;
-}
-
-.unit {
-  color: var(--color-font-label);
+  .mixin-field();
+  width: 68px;
+  padding-right: 6px;
+  font-variant-numeric: tabular-nums;
 }
 
 .delete {

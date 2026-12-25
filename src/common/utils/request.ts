@@ -1,4 +1,5 @@
 import qs from 'node:querystring'
+import { Readable } from 'node:stream'
 import {
   FormData,
   getGlobalDispatcher,
@@ -28,8 +29,20 @@ const dispatchers = [
   }),
   // interceptors.responseError(),
 ] as const
-let proxyAgent: ProxyAgent | null = null
+let proxyAgent: Dispatcher | null = null
 let globalDispatcher = getGlobalDispatcher()
+/** Goes around the proxy for some hosts. It is the step right before the connection, so it also decides about redirects. */
+const createBypass = (isBypassed: (origin: string) => Promise<boolean>): Dispatcher.DispatcherComposeInterceptor => {
+  return dispatch => (options, handler) => {
+    // A file can fail before the answer is there, and nobody would catch that error. The request reports it later.
+    if (options.body instanceof Readable) options.body.on('error', () => {})
+    void isBypassed(String(options.origin)).catch(() => false).then(bypassed => {
+      if (bypassed) globalDispatcher.dispatch(options, handler)
+      else dispatch(options, handler)
+    })
+    return true
+  }
+}
 const buildDispatcher = (redirectDispatcher: Dispatcher.DispatcherComposeInterceptor | null, retryNum = 3) => {
   const otherInterceptors =
     retryNum == 3
@@ -51,12 +64,13 @@ const buildDispatcher = (redirectDispatcher: Dispatcher.DispatcherComposeInterce
 
 setGlobalDispatcher(buildDispatcher(redirectDispatcher))
 
-export const setProxy = (url?: string) => {
+export const setProxy = (url?: string, isBypassed?: (origin: string) => Promise<boolean>) => {
   proxyAgent = url ? new ProxyAgent(url) : null
+  if (proxyAgent && isBypassed) proxyAgent = proxyAgent.compose(createBypass(isBypassed))
   setGlobalDispatcher(buildDispatcher(redirectDispatcher))
 }
-export const setProxyByHost = (host?: string, port?: string) => {
-  setProxy(host ? `http://${host}:${port}` : undefined)
+export const setProxyByHost = (host?: string, port?: string, isBypassed?: (origin: string) => Promise<boolean>) => {
+  setProxy(host ? `http://${host}:${port}` : undefined, isBypassed)
 }
 const CONTENT_TYPE = {
   json: 'application/json',

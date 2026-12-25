@@ -41,11 +41,9 @@ export default {
 }
 
 .link {
-  color: var(--color-primary-font);
+  color: var(--color-accent-font);
   font-size: 13px;
-
-  &:hover {
-    color: var(--color-primary-font-hover);
-  }
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 </style>

@@ -14,6 +14,17 @@ const tagLength = header => {
   return size + 10 + (header[3] == 4 && (header[5] & 16) ? 10 : 0)
 }
 
+// Some sources deliver MP4 or WebM audio under an .mp3 name. A tag in front makes those files unreadable.
+const isMP4OrWebM = async filePath => {
+  const input = await fs.promises.open(filePath, 'r')
+  try {
+    const { bytesRead, buffer } = await input.read({ length: 8, position: 0 })
+    return bytesRead == 8 && (buffer.toString('latin1', 4, 8) == 'ftyp' || buffer.readUInt32BE(0) == 0x1a45dfa3)
+  } finally {
+    await input.close()
+  }
+}
+
 const handleWriteMeta = (meta, filePath) => {
   if (meta.lyrics) {
     meta.unsynchronisedLyrics = {
@@ -45,7 +56,8 @@ const handleWriteMeta = (meta, filePath) => {
   })
 }
 
-module.exports = (filePath, meta, proxy) => {
+module.exports = async(filePath, meta, proxy) => {
+  if (await isMP4OrWebM(filePath)) return
   if (!meta.APIC) return handleWriteMeta(meta, filePath)
   if (!/^http/.test(meta.APIC)) {
     delete meta.APIC

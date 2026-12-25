@@ -1,20 +1,23 @@
 <template>
-  <div :class="[$style.aside, { [$style.fullscreen]: isFullscreen }]" :style="sidebarStyle">
+  <div
+    :class="[$style.aside, { [$style.fullscreen]: isFullscreen }]" :style="sidebarStyle" :data-expanded="isExpanded || undefined"
+    @click="handleClick" @focusin="handleFocusIn" @keydown.esc="isExpanded = false"
+  >
     <ControlBtns v-if="appSetting['common.controlBtnPosition'] == 'left'" />
     <div :class="$style.account" data-account-popover>
       <button
         type="button"
-        :class="[$style.logo, { [$style.logged]: !!logoProfile?.avatarUrl, [$style.open]: isShowAccountPopover }]"
-        :aria-label="logoProfile?.nickname || 'LX Music'"
+        :class="[$style.logo, { [$style.open]: isShowAccountPopover }]"
+        :aria-label="logoProfile?.nickname || 'Nyatune'"
         :aria-expanded="isShowAccountPopover"
         @click="handleLogoClick"
       >
         <span :class="$style.avatarBox">
           <img v-if="logoProfile?.avatarUrl" :key="logoProfile.avatarUrl" :class="$style.avatar" :src="logoProfile.avatarUrl" draggable="false" decoding="async" @error="handleAvatarError">
-          <span v-else :class="$style.avatarFallback">LX</span>
+          <img v-else :class="$style.avatar" :src="appIcon" alt="" draggable="false">
         </span>
         <span :class="$style.accountMeta">
-          <span :class="$style.accountName">{{ logoProfile?.nickname || 'LX Music' }}</span>
+          <span :class="$style.accountName">{{ logoProfile?.nickname || 'Nyatune' }}</span>
           <span v-if="hasEnabledAccountProvider" :class="$style.accountStatus">
             <span
               v-for="item in loggedInAccountCandidates"
@@ -27,73 +30,39 @@
             </span>
           </span>
         </span>
-        <svg :class="$style.accountChevron" viewBox="0 0 12 12" aria-hidden="true">
-          <path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
+        <svg-icon name="ui-chevron-down" :class="$style.accountChevron" />
       </button>
       <transition enter-active-class="animated fadeIn" leave-active-class="animated fadeOut">
         <div v-if="isShowAccountPopover" :class="$style.accountPopover">
-          <div v-if="isFeatureEnabled(appSetting, 'qqRecommend')" :class="$style.providerRow">
-            <span :class="$style.providerMarker" aria-hidden="true">Q</span>
+          <div v-for="item in accountProviders" :key="item.id" :class="$style.providerRow" :data-account-provider="item.id">
+            <img :class="$style.providerLogo" :src="item.logo" alt="" draggable="false">
             <span :class="$style.providerInfo">
-              <span :class="$style.providerName">QQ 音乐</span>
-              <span :class="$style.providerAccount" :title="qqProfile?.nickname || ''">
-                {{ qqProfile?.nickname || (qqIsLoggedIn ? '已登录' : '未登录') }}
+              <span :class="$style.providerName">{{ item.name }}</span>
+              <span :class="$style.providerAccount" :title="item.nickname">
+                {{ item.nickname || $t(item.isLoggedIn ? 'kugou_account_logged_in' : 'kugou_account_logged_out') }}
               </span>
             </span>
             <button
               type="button"
               :class="$style.providerAction"
-              :aria-label="qqIsLoggedIn ? '退出 QQ 音乐账号' : '登录 QQ 音乐账号'"
-              @click="handleQQMusicAction"
-            >{{ qqIsLoggedIn ? '退出' : '登录' }}</button>
-          </div>
-          <div v-if="isFeatureEnabled(appSetting, 'neteaseRecommend')" :class="$style.providerRow">
-            <span :class="$style.providerMarker" aria-hidden="true">N</span>
-            <span :class="$style.providerInfo">
-              <span :class="$style.providerName">网易云音乐</span>
-              <span :class="$style.providerAccount" :title="neteaseProfile?.nickname || ''">
-                {{ neteaseProfile?.nickname || (neteaseIsLoggedIn ? '已登录' : '未登录') }}
-              </span>
-            </span>
-            <button
-              type="button"
-              :class="$style.providerAction"
-              :aria-label="neteaseIsLoggedIn ? '退出网易云音乐账号' : '登录网易云音乐账号'"
-              @click="handleNeteaseAction"
-            >{{ neteaseIsLoggedIn ? '退出' : '登录' }}</button>
-          </div>
-          <div v-if="isFeatureEnabled(appSetting, 'kugouRecommend')" :class="$style.providerRow">
-            <span :class="[$style.providerMarker, $style.kugouMarker]" aria-hidden="true">K</span>
-            <span :class="$style.providerInfo">
-              <span :class="$style.providerName">{{ $t('kugou_account_name') }}</span>
-              <span :class="$style.providerAccount" :title="kugouProfile?.nickname || ''">
-                {{ kugouProfile?.nickname || (kugouIsLoggedIn ? $t('kugou_account_logged_in') : $t('kugou_account_logged_out')) }}
-              </span>
-            </span>
-            <button
-              type="button"
-              :class="$style.providerAction"
-              :aria-label="kugouIsLoggedIn ? $t('kugou_account_logout_label') : $t('kugou_account_login_label')"
-              @click="handleKugouMusicAction"
-            >{{ kugouIsLoggedIn ? $t('kugou_account_logout') : $t('kugou_account_login') }}</button>
+              :aria-label="`${item.name} ${$t(item.isLoggedIn ? 'kugou_account_logout' : 'kugou_account_login')}`"
+              @click="item.action"
+            >{{ $t(item.isLoggedIn ? 'kugou_account_logout' : 'kugou_account_login') }}</button>
           </div>
           <button
             v-if="isSettingInAccountMenu"
             type="button"
-            :class="[$style.settingsAction, $style.settingsSeparator]"
+            :class="$style.settingsAction"
             :aria-label="$t('setting')"
             @click="handleSettingClick"
           >
-            <svg :class="$style.settingsActionIcon" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 493.23 436.47" aria-hidden="true">
-              <use xlink:href="#icon-setting" />
-            </svg>
+            <svg-icon name="ui-settings" :class="$style.settingsActionIcon" />
             <span>{{ $t('setting') }}</span>
           </button>
         </div>
       </transition>
     </div>
-    <NavBar />
+    <NavBar v-model:expanded="isExpanded" />
   </div>
 </template>
 
@@ -101,6 +70,7 @@
 import { isFeatureEnabled } from '@common/performance/featurePolicy'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from '@common/utils/vueTools'
 import { useRoute, useRouter } from '@common/utils/vueRouter'
+import { useI18n } from '@renderer/plugins/i18n'
 import { isFullscreen } from '@renderer/store'
 import { appSetting } from '@renderer/store/setting'
 import { getSidebarFontStyles } from '@common/utils/sidebarFontSize'
@@ -108,6 +78,10 @@ import { initNeteaseAccount, isLoggedIn as neteaseIsLoggedIn, logoutNeteaseAccou
 import { initQQMusicAccount, isLoggedIn as qqIsLoggedIn, logoutQQMusicAccount, profile as qqProfile, accountStatus as qqAccountStatus } from '@renderer/store/qqMusic'
 import { initKugouMusicAccount, isLoggedIn as kugouIsLoggedIn, logoutKugouMusicAccount, profile as kugouProfile, accountStatus as kugouAccountStatus } from '@renderer/store/kugouMusic'
 
+import appIcon from '@renderer/assets/images/icon.svg'
+import neteaseMusicLogo from '@renderer/assets/images/providers/netease-music.svg'
+import qqMusicLogo from '@renderer/assets/images/providers/qq-music.svg'
+import kugouMusicLogo from '@renderer/assets/images/providers/kugou-music.svg'
 import ControlBtns from './ControlBtns.vue'
 import NavBar from './NavBar.vue'
 import { refreshPlatformUserPlaylists } from '@renderer/store/platformPlaylists/action'
@@ -133,6 +107,7 @@ const getQQMusicAvatarUrl = (uin) => {
     : ''
 }
 
+const t = useI18n()
 const route = useRoute()
 const router = useRouter()
 let stopAccountWatchers = []
@@ -259,6 +234,46 @@ const handleSettingClick = () => {
   void router.push('/setting').catch(_ => _)
 }
 
+const accountProviders = computed(() => [
+  {
+    id: 'qq',
+    feature: 'qqRecommend',
+    name: t('platform_playlist__provider_qq_music'),
+    logo: qqMusicLogo,
+    isLoggedIn: qqIsLoggedIn.value,
+    nickname: qqProfile.value?.nickname,
+    action: handleQQMusicAction,
+  },
+  {
+    id: 'netease',
+    feature: 'neteaseRecommend',
+    name: t('platform_playlist__provider_netease'),
+    logo: neteaseMusicLogo,
+    isLoggedIn: neteaseIsLoggedIn.value,
+    nickname: neteaseProfile.value?.nickname,
+    action: handleNeteaseAction,
+  },
+  {
+    id: 'kugou',
+    feature: 'kugouRecommend',
+    name: t('platform_playlist__provider_kugou'),
+    logo: kugouMusicLogo,
+    isLoggedIn: kugouIsLoggedIn.value,
+    nickname: kugouProfile.value?.nickname,
+    action: handleKugouMusicAction,
+  },
+].filter(item => isFeatureEnabled(appSetting, item.feature)))
+
+// In small windows the sidebar is a bar of icons (App.vue, #left) that opens over the page: on demand,
+// and for typing the name of a playlist. It closes once a click has led somewhere.
+const isExpanded = ref(false)
+const handleClick = ({ target }) => {
+  if (target.closest('a, [data-list-id], [data-leads-away]') && !target.closest('input')) isExpanded.value = false
+}
+const handleFocusIn = ({ target }) => {
+  if (target.tagName == 'INPUT') isExpanded.value = true
+}
+
 onMounted(() => {
   void Promise.all([
     initQQMusicAccount().catch(() => null),
@@ -281,6 +296,7 @@ onMounted(() => {
 const handleWindowClick = (event) => {
   const target = event.target
   if (!(target instanceof Element)) return
+  if (!target.closest('#left')) isExpanded.value = false
   if (target.closest('[data-account-popover]')) return
   isShowAccountPopover.value = false
 }
@@ -297,19 +313,11 @@ onBeforeUnmount(() => {
 @import '@renderer/assets/styles/layout.less';
 
 .aside {
-  --sidebar-gap: calc(10px * var(--sidebar-scale));
-  --sidebar-tool-size: calc(28px * var(--sidebar-scale));
-  // box-shadow: 0 0 5px rgba(0, 0, 0, .3);
-  transition: @transition-normal;
-  transition-property: background-color;
-  // background-color: @color-theme-sidebar;
-  // background-color: @color-aside-background;
-  // border-right: 2px solid var(--color-primary);
   -webkit-app-region: drag;
   -webkit-user-select: none;
   display: flex;
   flex-flow: column nowrap;
-  padding: calc(8px * var(--sidebar-scale)) calc(12px * var(--sidebar-scale));
+  padding: calc(10px * var(--sidebar-scale)) calc(10px * var(--sidebar-scale)) calc(8px * var(--sidebar-scale));
   box-sizing: border-box;
 
   &.fullscreen {
@@ -323,8 +331,6 @@ onBeforeUnmount(() => {
 .account {
   position: relative;
   flex: none;
-  width: 100%;
-  margin: calc(2px * var(--sidebar-scale)) 0 calc(8px * var(--sidebar-scale));
   z-index: 2;
   -webkit-app-region: no-drag;
 }
@@ -333,52 +339,49 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   width: 100%;
   min-height: calc(44px * var(--sidebar-scale));
-  padding: calc(5px * var(--sidebar-scale)) calc(8px * var(--sidebar-scale));
+  padding: calc(4px * var(--sidebar-scale)) calc(8px * var(--sidebar-scale));
   display: flex;
   align-items: center;
-  gap: calc(8px * var(--sidebar-scale));
+  gap: calc(10px * var(--sidebar-scale));
   color: var(--color-font);
   text-align: left;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--color-font) 12%, transparent);
+  border: none;
+  border-radius: @radius-control;
   background-color: transparent;
   cursor: pointer;
-  -webkit-app-region: no-drag;
-  transition: background-color @transition-fast, border-color @transition-fast;
 
   &:hover,
   &.open {
-    background-color: color-mix(in srgb, var(--color-font) 6%, transparent);
-    border-color: color-mix(in srgb, var(--color-font) 18%, transparent);
+    background-color: var(--color-fill);
   }
 
   &:active {
-    background-color: color-mix(in srgb, var(--color-font) 10%, transparent);
+    background-color: var(--color-fill-strong);
   }
 
   &:focus-visible {
-    outline: 2px solid var(--color-primary);
+    outline: 2px solid var(--color-accent);
     outline-offset: -2px;
   }
 }
 
 .avatarBox {
   flex: none;
-  width: calc(32px * var(--sidebar-scale));
-  height: calc(32px * var(--sidebar-scale));
-  border-radius: 7px;
+  width: calc(28px * var(--sidebar-scale));
+  height: calc(28px * var(--sidebar-scale));
+  border-radius: 50%;
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: color-mix(in srgb, var(--color-font) 7%, transparent);
-  color: var(--color-nav-font);
+  background-color: var(--color-fill-strong);
 }
 
-.avatarFallback {
-  font-size: calc(12px * var(--sidebar-scale));
-  font-weight: 700;
-  letter-spacing: 0.5px;
+.avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .accountMeta {
@@ -386,17 +389,14 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   flex-flow: column nowrap;
-  justify-content: center;
   gap: 1px;
 }
 
 .accountName {
-  display: block;
   min-width: 0;
-  color: var(--color-font);
-  font-size: var(--sidebar-navigation-font-size, 13px);
+  font-size: calc(14px * var(--sidebar-scale));
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 1.3;
   .mixin-ellipsis-1();
 }
 
@@ -429,122 +429,81 @@ onBeforeUnmount(() => {
 .statusText {
   min-width: 0;
   color: var(--color-font-label);
-  font-size: calc(11px * var(--sidebar-scale));
-  line-height: 1.2;
+  font-size: calc(12px * var(--sidebar-scale));
+  line-height: 1.25;
   .mixin-ellipsis-1();
 }
 
-.accountChevron {
+.logo .accountChevron {
   flex: none;
-  width: calc(12px * var(--sidebar-scale));
-  height: calc(12px * var(--sidebar-scale));
+  width: calc(16px * var(--sidebar-scale));
+  height: calc(16px * var(--sidebar-scale));
   color: var(--color-font-label);
-  opacity: 0.75;
-
-  .open & {
-    transform: rotate(180deg);
-  }
+}
+.logo.open .accountChevron {
+  transform: rotate(180deg);
 }
 
 .accountPopover {
   position: absolute;
-  left: calc(100% + 8px);
-  top: 0;
-  z-index: 8;
-  width: 238px;
-  padding: 8px;
+  left: 0;
+  top: calc(100% + 4px);
+  width: 264px;
+  padding: 6px;
   box-sizing: border-box;
-  border-radius: 8px;
-  background-color: var(--color-main-background);
-  box-shadow: var(--shadow-soft);
-  color: var(--color-font);
-
-  &:before {
-    content: '';
-    position: absolute;
-    left: -6px;
-    top: calc(16px * var(--sidebar-scale));
-    width: 12px;
-    height: 12px;
-    background-color: inherit;
-    transform: rotate(45deg);
-  }
-
+  border-radius: @radius-panel;
+  background-color: var(--color-raised-background);
+  box-shadow: var(--shadow-pop);
 }
 
 .providerRow {
-  position: relative;
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 44px;
-  align-items: center;
-  column-gap: 8px;
-  height: 54px;
-  padding: 0 4px;
-  box-sizing: border-box;
-
-  & + & {
-    border-top: 1px solid var(--color-button-background-hover);
-  }
-}
-
-.providerMarker {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background-color: var(--color-button-background-hover);
-  color: var(--color-primary);
-  font-size: 13px;
-  font-weight: bold;
+  gap: 10px;
+  height: 52px;
+  padding: 0 8px;
 }
 
-.kugouMarker {
-  color: #168be0;
+.providerLogo {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
 }
 
 .providerInfo {
+  flex: auto;
   display: flex;
   flex-flow: column nowrap;
-  justify-content: center;
   min-width: 0;
-}
-
-.providerName,
-.providerAccount {
-  display: block;
-  min-width: 0;
-  .mixin-ellipsis-1();
 }
 
 .providerName {
-  color: var(--color-font);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  .mixin-ellipsis-1();
 }
 
 .providerAccount {
   color: var(--color-font-label);
   font-size: 12px;
-  line-height: 18px;
+  line-height: 1.4;
+  .mixin-ellipsis-1();
 }
 
 .providerAction {
-  position: relative;
-  width: 44px;
+  flex: none;
   height: 30px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background-color: transparent;
+  padding: 0 12px;
+  border: none;
+  border-radius: @radius-control;
+  background-color: var(--color-button-background);
   color: var(--color-font);
   cursor: pointer;
   font-size: 13px;
-  transition: background-color @transition-normal, color @transition-normal;
+  white-space: nowrap;
 
   &:hover {
-    color: var(--color-primary);
     background-color: var(--color-button-background-hover);
   }
 
@@ -556,45 +515,68 @@ onBeforeUnmount(() => {
 .settingsAction {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 14px;
   width: 100%;
-  height: 44px;
+  height: 38px;
   padding: 0 12px;
   box-sizing: border-box;
-  border: 0;
-  border-radius: 6px;
+  border: none;
+  border-radius: @radius-control;
   background-color: transparent;
   color: var(--color-font);
   cursor: pointer;
-  font-size: 13px;
+  font-size: 13.5px;
   text-align: left;
-  transition: background-color @transition-normal, color @transition-normal;
 
   &:hover {
-    color: var(--color-primary);
-    background-color: var(--color-button-background-hover);
+    background-color: var(--color-fill);
   }
 
   &:active {
-    background-color: var(--color-button-background-active);
+    background-color: var(--color-fill-strong);
+  }
+
+  .providerRow + & {
+    position: relative;
+    margin-top: 9px;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -5px 8px auto;
+      height: 1px;
+      background-color: var(--color-line);
+    }
   }
 }
 
-.settingsSeparator {
-  border-top: 1px solid var(--color-button-background-hover);
-}
-
-.settingsActionIcon {
+.settingsAction .settingsActionIcon {
+  flex: none;
   width: 20px;
   height: 20px;
-  flex: none;
 }
 
-.avatar {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+@container player-region (max-width: 56rem) {
+  .aside {
+    padding: calc(8px * var(--sidebar-scale)) calc(6px * var(--sidebar-scale));
+    &[data-expanded] {
+      background-color: var(--color-raised-background);
+      box-shadow: var(--shadow-pop);
+    }
+  }
 }
-
+@container sidebar (max-width: 6rem) {
+  .logo {
+    justify-content: center;
+    padding: 0;
+  }
+  .accountMeta,
+  .logo .accountChevron {
+    display: none;
+  }
+  .accountPopover {
+    left: calc(100% + 10px);
+    top: 0;
+  }
+}
 </style>

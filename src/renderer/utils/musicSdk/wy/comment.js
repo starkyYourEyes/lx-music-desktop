@@ -114,6 +114,9 @@ let cursorTools = {
   },
 }
 
+// The avatars are shown small, but the original pictures can be large.
+const getAvatar = url => url && !url.includes('?') ? `${url}?param=80y80` : url
+
 export default {
   _requestObj: null,
   _requestObj2: null,
@@ -181,7 +184,7 @@ export default {
         timeStr: item.time ? dateFormat2(item.time) : '',
         location: item.ipLocation?.location,
         userName: item.user.nickname,
-        avatar: item.user.avatarUrl,
+        avatar: getAvatar(item.user.avatarUrl),
         userId: item.user.userId,
         likedCount: item.likedCount,
         reply: [],
@@ -197,7 +200,7 @@ export default {
             timeStr: null,
             location: replyData.ipLocation?.location,
             userName: replyData.user.nickname,
-            avatar: replyData.user.avatarUrl,
+            avatar: getAvatar(replyData.user.avatarUrl),
             userId: replyData.user.userId,
             likedCount: null,
             reply: [data],

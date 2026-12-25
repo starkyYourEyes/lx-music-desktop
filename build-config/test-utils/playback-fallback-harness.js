@@ -1,3 +1,5 @@
+const createPartyStore = require('./party-store')
+
 const deferred = () => {
   let resolve
   let reject
@@ -1377,7 +1379,10 @@ const createMusicFacadeHarness = (options = {}) => {
     async authorizeMusicUrl({ musicInfo, quality }) { return musicUrlKey(musicInfo, quality) },
     async getMusicUrl() { throw new Error('not used') },
     async getLocalMusicUrl() { throw new Error('not used') },
+    ...options.adapter,
   }
+  const resolveDownloadFilePath = options.resolveDownloadFilePath ??
+    (async() => options.downloadedFileExists === false ? null : 'D:\\downloads\\song.mp3')
   const originalWindow = global.window
   global.window = {
     ...(originalWindow ?? {}),
@@ -1393,6 +1398,7 @@ const createMusicFacadeHarness = (options = {}) => {
           'common.apiSource': primary,
           'common.apiFallbackSources': [...fallbacks],
           'player.playQuality': requestedQuality,
+          'player.strictQuality': options.strictQuality ?? false,
           'player.audioCache.enable': options.audioCacheEnabled ?? true,
         },
       },
@@ -1400,17 +1406,19 @@ const createMusicFacadeHarness = (options = {}) => {
       '@renderer/store/download/utils': { buildSavePath: () => 'D:\\downloads' },
       '@renderer/utils/ipc': {
         lookupAudioCacheComplete: async() => null,
-        findBestAudioCacheComplete: async() => null,
+        findBestAudioCacheComplete: options.findBestAudioCacheComplete ?? (async() => null),
+        downloadTasksGet: options.downloadTasksGet ?? (async() => []),
         registerAudioCacheStream: async() => null,
         confirmAudioCacheStream: async() => {},
         abortAudioCacheStream: async() => {},
         deleteAudioCacheEntry: async() => {},
+        getOtherSourcesFromCache: async() => [],
+        putOtherSourcesInCache: async() => {},
+        ...options.ipc,
       },
       '@renderer/plugins/player': { clearResourceIf() {} },
       '@renderer/utils/music': {
-        getDownloadFilePath: async() => options.downloadedFileExists === false
-          ? null
-          : 'D:\\downloads\\song.mp3',
+        getDownloadFilePath: resolveDownloadFilePath,
         getLocalFilePath: async() => 'D:\\music\\song.mp3',
       },
       '../webdav': {
@@ -1420,7 +1428,10 @@ const createMusicFacadeHarness = (options = {}) => {
         },
       },
       './cache': { ...cacheModule, playbackUrlCache: cache },
-      './candidates': candidatesModule,
+      './candidates': {
+        ...candidatesModule,
+        findPlaybackCandidates: options.findCandidates ?? candidatesModule.findPlaybackCandidates,
+      },
       './coordinator': {
         ...coordinatorModule,
         createPlaybackResolutionCoordinator: () => ({}),
@@ -1469,12 +1480,7 @@ const createMusicFacadeHarness = (options = {}) => {
   const facade = playbackModule.createPlaybackMusicFacade({
     framework: options.framework,
     getMFMedia: options.getMFMedia,
-    getDownloadFilePath: async(item, savePath) => {
-      if (options.resolveDownloadFilePath) return options.resolveDownloadFilePath(item, savePath)
-      return options.downloadedFileExists === false
-        ? null
-        : 'D:\\downloads\\song.mp3'
-    },
+    getDownloadFilePath: resolveDownloadFilePath,
     buildSavePath: () => 'D:\\downloads',
     getLocalFilePath: async() => 'D:\\music\\song.mp3',
     encodePath: value => `encoded:${value}`,
@@ -1482,7 +1488,7 @@ const createMusicFacadeHarness = (options = {}) => {
       webdavCalls++
       return 'https://dav.test/song.mp3'
     },
-    getDownloadList: () => options.downloadList ?? [],
+    getDownloads: async() => options.downloadList ?? [],
     getRequestedQuality: () => sessionSettings.requestedQuality,
     isStrictQuality: () => options.strictQuality,
     isAudioCacheEnabled: () => options.audioCacheEnabled ?? true,
@@ -1634,6 +1640,8 @@ const createMusicFacadeHarness = (options = {}) => {
 
   return {
     ...facade,
+    // The request function the app itself uses, with its own wiring instead of the injected one above.
+    createAppPlaybackRequest: playbackModule.createPlaybackRequest,
     createOnlinePlaybackSession: sessionFactories.createOnlinePlaybackSession,
     updateSessionSettings(value) { sessionSettings = value },
     getDownloadUrl(item) {
@@ -2099,7 +2107,7 @@ const loadPlayerIntegrationFactories = () => {
     '@renderer/store/player/action': playerActions,
     '@renderer/store/player/playProgress': { playProgress: { nowPlayTime: 0, maxPlayTime: 0 } },
     '@renderer/store/setting': { appSetting },
-    '@renderer/store/party': { party: {} },
+    '@renderer/store/party': createPartyStore(),
     '@renderer/core/music/playback': playbackMocks,
     '@renderer/core/music/playback/coordinator': { getPlaybackSongIdentity: identity },
     '@renderer/core/music/playback/cache': {
@@ -2408,6 +2416,7 @@ const createPlayerHarness = (options = {}) => {
   const preloadLoadingTransitions = []
   const boundContexts = []
   const boundWaiters = []
+  const statuses = []
   const candidateMetadata = new Map()
   const deferredForegroundCalls = []
   const queuedSessionUrls = []
@@ -2701,8 +2710,10 @@ const createPlayerHarness = (options = {}) => {
       pendingRefreshes.push(pending)
       pending.catch(() => {})
     },
+    getPlaybackIntent: () => resource.getPlaybackIntent(),
+    isWaitingForOthers: () => false,
     playNext: async() => { autoSkipCalls++ },
-    setAllStatus() {},
+    setAllStatus: value => { statuses.push(value) },
     translate: key => key,
     clock: {
       ...clock,
@@ -2782,6 +2793,9 @@ const createPlayerHarness = (options = {}) => {
     setCurrentMusicInfo(info) { currentMusicInfo = info },
     cancelPlayback(reason) { action.cancel(reason) },
     disposePlayback() { action.dispose() },
+    /** What play() and pause() of the app do */
+    setPlaybackIntent(play) { if (!action.setPendingPlay(play)) resource.setPlaybackIntent(play) },
+    emitLoadstart(listener) { mainAudio.emitFor(listener, 'loadstart') },
     emitCanplay(listener) { mainAudio.emitFor(listener, 'canplay') },
     emitLoadeddata(listener) { mainAudio.emitFor(listener, 'loadeddata') },
     async emitError(listener, code) {
@@ -2848,6 +2862,7 @@ const createPlayerHarness = (options = {}) => {
     audioOperations,
     currentTimeWrites,
     playerMediaEvents,
+    statuses,
   }
 }
 
@@ -3319,6 +3334,7 @@ const createIntegrationHarness = (options = {}) => {
     autoSkipOnError: () => options.autoSkip ?? false,
     isDocumentHidden: () => false,
     isPlayerEmpty: () => resource.getResourceContext() == null,
+    getPlaybackIntent: () => resource.getPlaybackIntent(),
     setStop: () => resource.setStop(),
     setMusicUrl(info, input) { action.setMusicUrl(info, input) },
     playNext: async() => { autoSkipCalls++ },

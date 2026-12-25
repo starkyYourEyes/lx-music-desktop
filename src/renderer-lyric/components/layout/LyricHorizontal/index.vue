@@ -129,6 +129,7 @@ export default {
       // }
 
       &.font-mode > .line > .font-lrc {
+        // A kind of property that is new here has to be added to those that sweep.js copies.
         > span {
           transition: @transition-slow;
           transition-property: font-size;

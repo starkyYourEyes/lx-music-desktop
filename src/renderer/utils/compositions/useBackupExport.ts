@@ -27,7 +27,7 @@ export default () => {
       const result = await openSaveDir({
         ...options,
         filters: [
-          { name: 'Starky LX Music Backup', extensions: [...BACKUP_EXPORT_EXTENSIONS] },
+          { name: 'Nyatune Backup', extensions: [...BACKUP_EXPORT_EXTENSIONS] },
         ],
       })
       if (result.canceled || !result.filePath) return null

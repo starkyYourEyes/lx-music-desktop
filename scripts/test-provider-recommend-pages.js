@@ -58,7 +58,7 @@ const qqCard = read('src/renderer/views/QQRecommend/useQQGuessLikeCard.ts')
 const qqDailyCard = read('src/renderer/views/QQRecommend/useQQDailyRecommendCard.ts')
 const qqDailyPlayback = read('src/renderer/views/QQRecommend/useQQDailyRecommendPlayback.ts')
 const songListAction = read('src/renderer/store/songList/action.ts')
-const specialCards = read('src/renderer/views/Recommend/components/SpecialCards.vue')
+const featureCards = read('src/renderer/views/Recommend/components/FeatureCards.vue')
 assert.match(qqPage, /useQQGuessLikeData/,
   'QQ page should own Guess You Like data')
 assert.match(qqPage, /useQQMusicLoginQr/,
@@ -81,8 +81,6 @@ assert.match(qqDailyCard, /isQQDailyRecommend:\s*true/,
   'Daily 30 card should have a dedicated marker')
 assert.match(qqDailyCard, /img:\s*song\?\.meta\.picUrl/,
   'Daily 30 card should use the first song artwork')
-assert.match(qqDailyCard, /getKicker:\s*\(\)\s*=>\s*'Daily 30'/,
-  'Daily 30 card should expose its kicker')
 assert.match(qqPage, /const featuredCards = computed\(\(\) => \[\s*guessLikeCard\.value,\s*dailyRecommendCard\.value/,
   'QQ page should show Guess You Like before Daily 30')
 assert.match(qqPage, /@open="handleFeatureCardOpen"/,
@@ -101,11 +99,11 @@ assert.match(songListAction, /isQQDailyRecommendPlaylist/,
   'song list loader should recognize the QQ Daily 30 id')
 assert.match(songListAction, /getQQDailyRecommendPlaylistDetail\(isRefresh, getQQMusicAccountKey\(\)\)/,
   'song list loader should use the local QQ Daily 30 metadata loader')
-assert.match(specialCards, /@keydown\.enter\.self="\$emit\('open', playlist\)"/,
-  'card Enter handling should ignore nested cover-play button events')
-assert.match(specialCards, /@keydown\.space\.self\.prevent="\$emit\('open', playlist\)"/,
-  'card Space handling should ignore nested cover-play button events')
-assert.match(specialCards, /@click="\$emit\('open', playlist\)"/,
+assert.match(featureCards, /<button [^>]*@click\.stop="emit\('toggle-play', card\)"/,
+  'the play control should be a button of its own that does not open the card')
+assert.match(featureCards, /<button [^>]*@click\.stop="emit\('open', card\)"/,
+  'the name should be a button, so the keyboard can open the card')
+assert.match(featureCards, /<li [^>]*@click="emit\('open', card\)"/,
   'card mouse click handling should remain available outside the cover-play button')
 assert.match(qqCard, /`\$\{song\.name\} · \$\{song\.singer\}`/,
   'Guess You Like subtitle should combine first song name and singer')

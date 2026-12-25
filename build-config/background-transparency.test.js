@@ -34,8 +34,11 @@ test('layout backgrounds use unified continuously composited layers', () => {
 
   assert.match(app, /--layout-background-opacity/)
   assert.doesNotMatch(app, /background-clear/)
-  assert.match(app, /#container\s*\{[\s\S]*?&::before\s*\{[\s\S]*?opacity:\s*var\(--layout-background-opacity\)/)
-  assert.match(app, /#left::before,\s*#right::before\s*\{[\s\S]*?background-color:\s*var\(--color-main-background\);[\s\S]*?opacity:\s*var\(--layout-background-opacity\)/)
+  // The blurred wallpaper and the paper above it cover the whole window, both at the set strength.
+  assert.match(app, /#container\s*\{[\s\S]*?&::before,\s*&::after\s*\{[^}]*inset:\s*0;[^}]*opacity:\s*var\(--layout-background-opacity\)/)
+  assert.match(app, /#container\s*\{[\s\S]*?&::after\s*\{\s*background-color:\s*var\(--color-main-background\)/)
+  // A paper of its own on one part would show as a joint between sidebar, page and play bar.
+  assert.doesNotMatch(app, /#(?:left|right|player)[^{};]*\{[^}]*background/)
   assert.doesNotMatch(app, /#left\s*\{[\s\S]*?background-color:\s*var\(--color-layout-background\)/)
   assert.doesNotMatch(styles, /--color-layout-background/)
   assert.doesNotMatch(toolbar, /background-color:\s*var\(--color-surface-background\)/)

@@ -17,9 +17,12 @@ const resolvePlatformPath = (request, parent) => {
   if (target?.startsWith(platformDir + path.sep)) return target
 }
 
-module.exports = (filePath, mocks = {}, platformModules = new Map()) => {
-  const filename = path.resolve(filePath)
+// A test that starts the same part of the app again and again compiles each file once.
+const compiled = new Map()
+const compile = filename => {
   const source = fs.readFileSync(filename, 'utf8')
+  const last = compiled.get(filename)
+  if (last?.source === source) return last.code
   const { code } = babel.transformSync(source, {
     babelrc: false,
     configFile: false,
@@ -27,6 +30,13 @@ module.exports = (filePath, mocks = {}, platformModules = new Map()) => {
     presets: [[require.resolve('@babel/preset-typescript'), { allowDeclareFields: true }]],
     plugins: [require.resolve('@babel/plugin-transform-modules-commonjs')],
   })
+  compiled.set(filename, { source, code })
+  return code
+}
+
+module.exports = (filePath, mocks = {}, platformModules = new Map()) => {
+  const filename = path.resolve(filePath)
+  const code = compile(filename)
 
   const loadedModule = new Module(filename, module)
   loadedModule.filename = filename
@@ -55,6 +65,9 @@ module.exports = (filePath, mocks = {}, platformModules = new Map()) => {
     }
     if (request == '@common/storage/cache') {
       return module.exports(path.resolve(__dirname, '../../src/common/storage/cache.ts'))
+    }
+    if (request == '@renderer/utils/errorMessage') {
+      return module.exports(path.resolve(__dirname, '../../src/renderer/utils/errorMessage.ts'))
     }
     if (request == '@common/utils/byteRanges') {
       return module.exports(path.resolve(__dirname, '../../src/common/utils/byteRanges.ts'))

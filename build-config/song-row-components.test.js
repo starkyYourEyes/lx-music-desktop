@@ -1,63 +1,18 @@
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
 const path = require('node:path')
 const test = require('node:test')
-const { compileStyleAsync, parse } = require('@vue/compiler-sfc')
 const { createRenderer, createSSRApp, defineComponent, h, nextTick, ref } = require('vue')
 const { renderToString } = require('@vue/server-renderer')
-const less = require('less')
-const postcss = require('postcss')
 const { loadVueSfc } = require('../scripts/test-utils/load-vue-sfc')
+const { registerSongList, useI18n } = require('../scripts/test-utils/song-list-components')
 const loadTsModule = require('../scripts/test-utils/load-ts-module')
 
 const root = path.resolve(__dirname, '..')
-const qualityBadge = loadTsModule(path.join(root, 'src/renderer/components/material/musicQualityBadge.ts'))
 const artworkPath = path.join(root, 'src/renderer/components/common/TrackArtwork/index.vue')
 const titleCellPath = path.join(root, 'src/renderer/components/material/MusicTitleCell.vue')
 const onlineListPath = path.join(root, 'src/renderer/components/material/OnlineList/index.vue')
-const onlineListHeaderPath = path.join(root, 'src/renderer/components/material/OnlineList/Header.vue')
 const musicListPath = path.join(root, 'src/renderer/views/List/MusicList/index.vue')
 const recentPlayPath = path.join(root, 'src/renderer/views/RecentPlay/index.vue')
-const playQueuePath = path.join(root, 'src/renderer/components/layout/PlayQueue.vue')
-
-const compileOnlineListStyle = async() => {
-  class RendererAliasFileManager extends less.FileManager {
-    supports(filename) {
-      return filename.startsWith('@renderer/')
-    }
-
-    loadFile(filename, currentDirectory, options, environment) {
-      const resolvedPath = path.join(root, 'src/renderer', filename.slice('@renderer/'.length))
-      return super.loadFile(resolvedPath, '', options, environment)
-    }
-  }
-
-  const aliasPlugin = {
-    install(_, pluginManager) {
-      pluginManager.addFileManager(new RendererAliasFileManager())
-    },
-  }
-  const source = fs.readFileSync(onlineListPath, 'utf8')
-  const { descriptor, errors: parseErrors } = parse(source, { filename: onlineListPath })
-  assert.deepEqual(parseErrors, [])
-  const style = descriptor.styles.find(styleBlock => styleBlock.module)
-  assert.ok(style, 'OnlineList must expose a CSS Modules style block')
-
-  const result = await compileStyleAsync({
-    filename: onlineListPath,
-    source: style.content,
-    id: 'data-v-online-list-contract',
-    modules: true,
-    preprocessLang: style.lang,
-    preprocessOptions: { plugins: [aliasPlugin] },
-  })
-  assert.deepEqual(result.errors, [])
-
-  return {
-    modules: result.modules,
-    stylesheet: postcss.parse(result.code),
-  }
-}
 
 const music = (id, picUrl = null, source = 'wy') => ({
   id,
@@ -93,6 +48,7 @@ const createSessionStub = () => ({
 const loadArtwork = (session = createSessionStub(), vueTools = require('vue')) => {
   return loadVueSfc(artworkPath, {
     '@common/utils/vueTools': vueTools,
+    '@renderer/utils/coverThumbnail': loadTsModule(path.join(root, 'src/renderer/utils/coverThumbnail.ts')),
     './artworkSession': { artworkSession: session, getArtworkIdentity, getInitialArtworkUrl },
   }).default
 }
@@ -132,18 +88,18 @@ const createOnlineListHarness = async(actionButtonsVisible, options = {}) => {
     },
   }
   const observed = {
-    actionButtons: 0,
+    adds: [],
     clickIndexes: [],
     contextMenus: [],
+    downloads: [],
+    playNext: [],
+    plays: [],
     rows: [],
-    titleCellSlots: [],
     titleCells: [],
   }
   const value = initialValue => ref(initialValue)
   const noop = () => {}
-  const OnlineListHeader = loadVueSfc(onlineListHeaderPath).default
   const OnlineList = loadVueSfc(onlineListPath, {
-    '@renderer/components/material/musicQualityBadge': qualityBadge,
     '@common/utils/electron': { clipboardWriteText: noop },
     '@renderer/store/utils': {
       canOpenPrimaryDownload: () => true,
@@ -165,8 +121,9 @@ const createOnlineListHarness = async(actionButtonsVisible, options = {}) => {
       menuClick: noop,
     }),
     './usePlay': () => ({
-      handlePlayMusic: noop,
+      handlePlayMusic: (...args) => observed.plays.push(args),
       handlePlayMusicLater: noop,
+      handlePlayMusicNext: (...args) => observed.playNext.push(args),
       doubleClickPlay: noop,
     }),
     './useLocateCurrent': loadTsModule(path.join(root, 'src/renderer/components/material/OnlineList/useLocateCurrent.ts'), {
@@ -182,13 +139,13 @@ const createOnlineListHarness = async(actionButtonsVisible, options = {}) => {
       isShowDownload: value(false),
       isShowDownloadMultiple: value(false),
       selectedDownloadMusicInfo: value(null),
-      handleShowDownloadModal: noop,
+      handleShowDownloadModal: (...args) => observed.downloads.push(args),
     }),
     './useMusicAdd': () => ({
       isShowListAdd: value(false),
       isShowListAddMultiple: value(false),
       selectedAddMusicInfo: value(null),
-      handleShowMusicAddModal: noop,
+      handleShowMusicAddModal: (...args) => observed.adds.push(args),
     }),
     './useMusicActions': () => ({
       handleSearch: noop,
@@ -198,6 +155,7 @@ const createOnlineListHarness = async(actionButtonsVisible, options = {}) => {
     '@renderer/store/setting': {
       appSetting: {
         'list.actionButtonsVisible': actionButtonsVisible,
+        'download.enable': options.download ?? true,
       },
     },
     '@renderer/store/player/state': {
@@ -206,7 +164,6 @@ const createOnlineListHarness = async(actionButtonsVisible, options = {}) => {
     },
     '@renderer/store/list/state': { tempListMeta: { id: '' } },
     '@common/constants': { LIST_IDS: { TEMP: 'temp' } },
-    './Header.vue': OnlineListHeader,
   }).default
 
   const VirtualizedList = defineComponent({
@@ -218,7 +175,7 @@ const createOnlineListHarness = async(actionButtonsVisible, options = {}) => {
           : null
         const row = Array.isArray(renderedRow) ? renderedRow[0] : renderedRow
         if (row) observed.rows.push(row)
-        return h('div', { class: 'virtualized-list' }, [slots.header?.(), row, slots.footer?.()])
+        return h('div', { class: 'virtualized-list' }, [slots.header?.(), slots.columns?.(), row, slots.footer?.()])
       }
     },
   })
@@ -231,8 +188,6 @@ const createOnlineListHarness = async(actionButtonsVisible, options = {}) => {
     },
     setup(props, { slots }) {
       return () => {
-        const slotContent = slots.default?.() ?? []
-        observed.titleCellSlots.push(slotContent)
         observed.titleCells.push({
           musicInfo: props.musicInfo,
           title: props.title,
@@ -242,15 +197,9 @@ const createOnlineListHarness = async(actionButtonsVisible, options = {}) => {
         return h('div', { class: 'title-cell' }, [
           h('span', { class: 'title' }, props.title),
           h('span', { class: 'artist' }, props.artist),
-          slotContent,
+          slots.default?.(),
         ])
       }
-    },
-  })
-  const ListButtons = defineComponent({
-    setup() {
-      observed.actionButtons++
-      return () => h('button', { class: 'actions' }, 'actions')
     },
   })
   const EmptyStub = defineComponent({ setup: () => () => h('div') })
@@ -271,7 +220,7 @@ const createOnlineListHarness = async(actionButtonsVisible, options = {}) => {
   app.config.globalProperties.$t = key => key
   app.component('BaseVirtualizedList', VirtualizedList)
   app.component('MaterialMusicTitleCell', TitleCell)
-  app.component('MaterialListButtons', ListButtons)
+  registerSongList(app)
   app.component('MaterialPagination', EmptyStub)
   app.component('CommonListAddModal', EmptyStub)
   app.component('CommonListAddMultipleModal', EmptyStub)
@@ -302,14 +251,15 @@ const createMusicListHarness = async(actionButtonsVisible, options = {}) => {
     },
   }
   const observed = {
-    actionButtons: 0,
+    adds: [],
     clickIndexes: [],
     contextMenus: [],
     doubleClickIndexes: [],
+    downloads: [],
     footerRenders: 0,
     headerRenders: 0,
+    playNext: [],
     rows: [],
-    titleCellSlots: [],
     titleCells: [],
     virtualListAttrs: [],
   }
@@ -322,12 +272,12 @@ const createMusicListHarness = async(actionButtonsVisible, options = {}) => {
   }
   const PlaylistProfileHeader = loadVueSfc(path.join(root, 'src/renderer/views/List/MusicList/components/PlaylistProfileHeader.vue'), {
     '@common/utils/vueTools': require('vue'),
+    '@renderer/plugins/i18n': { useI18n },
   }).default
   const musicListUtils = loadTsModule(path.join(root, 'src/renderer/views/List/MusicList/utils.ts'), {
     '@common/utils/common': { encodePath: path => path },
   })
   const MusicList = loadVueSfc(musicListPath, {
-    '@renderer/components/material/musicQualityBadge': qualityBadge,
     '@common/utils/electron': { clipboardWriteText: noop },
     '@common/utils/vueTools': vueTools,
     '@renderer/components/common/TrackArtwork/artworkSession': {
@@ -378,13 +328,14 @@ const createMusicListHarness = async(actionButtonsVisible, options = {}) => {
     './usePlay': () => ({
       handlePlayMusic: noop,
       handlePlayMusicLater: noop,
+      handlePlayMusicNext: (...args) => observed.playNext.push(args),
       doubleClickPlay: index => observed.doubleClickIndexes.push(index),
     }),
     './useMusicDownload': () => ({
       isShowDownload: value(false),
       isShowDownloadMultiple: value(false),
       selectedDownloadMusicInfo: value(null),
-      handleShowDownloadModal: noop,
+      handleShowDownloadModal: (...args) => observed.downloads.push(args),
     }),
     './useMusicAdd': () => ({
       isShowListAdd: value(false),
@@ -392,7 +343,7 @@ const createMusicListHarness = async(actionButtonsVisible, options = {}) => {
       isShowListAddMultiple: value(false),
       isMoveMultiple: value(false),
       selectedAddMusicInfo: value(null),
-      handleShowMusicAddModal: noop,
+      handleShowMusicAddModal: (...args) => observed.adds.push(args),
       handleShowMusicMoveModal: noop,
     }),
     './useSort': () => ({
@@ -428,6 +379,7 @@ const createMusicListHarness = async(actionButtonsVisible, options = {}) => {
     '@renderer/store/setting': {
       appSetting: {
         'list.actionButtonsVisible': actionButtonsVisible,
+        'download.enable': options.download ?? true,
         'list.playlistProfileScale': 85,
       },
     },
@@ -436,11 +388,13 @@ const createMusicListHarness = async(actionButtonsVisible, options = {}) => {
       loveList: { id: 'love', name: 'Love' },
     },
     '@renderer/store/list/action': { updateUserList: async() => {} },
+    '@renderer/store/list/group': { requestUserListMenu: noop },
+    '@renderer/store/player/state': { isPlay: value(false), playInfo: { playerListId: null }, playMusicInfo: { musicInfo: null } },
     '@renderer/utils/data': {
       getListUpdateInfo: async() => ({}),
       setUserListProfile: async() => {},
     },
-    '@renderer/core/player': { playList: noop },
+    '@renderer/core/player': { playList: noop, togglePlay: noop },
     '@common/constants': { LIST_IDS: { LOVE: 'love' } },
   }).default
 
@@ -451,7 +405,7 @@ const createMusicListHarness = async(actionButtonsVisible, options = {}) => {
       return () => {
         observed.virtualListAttrs.push({ ...attrs })
         const header = slots.header?.()
-        const stickyHeader = slots.stickyHeader?.()
+        const columns = slots.columns?.()
         if (header) observed.headerRenders++
         const rows = props.list.map((rowItem, index) => {
           const renderedRow = slots.default?.({ item: rowItem, index })
@@ -461,7 +415,7 @@ const createMusicListHarness = async(actionButtonsVisible, options = {}) => {
         })
         const footer = slots.footer?.()
         if (footer) observed.footerRenders++
-        return h('div', { class: 'virtualized-list' }, [header, stickyHeader, ...rows, footer])
+        return h('div', { class: 'virtualized-list' }, [header, columns, ...rows, footer])
       }
     },
   })
@@ -474,8 +428,6 @@ const createMusicListHarness = async(actionButtonsVisible, options = {}) => {
     },
     setup(props, { slots }) {
       return () => {
-        const slotContent = slots.default?.() ?? []
-        observed.titleCellSlots.push(slotContent)
         observed.titleCells.push({
           musicInfo: props.musicInfo,
           title: props.title,
@@ -485,23 +437,18 @@ const createMusicListHarness = async(actionButtonsVisible, options = {}) => {
         return h('div', { class: 'title-cell' }, [
           h('span', { class: 'title' }, props.title),
           h('span', { class: 'artist' }, props.artist),
-          slotContent,
+          slots.default?.(),
         ])
       }
     },
   })
-  const ListButtons = defineComponent({
-    setup() {
-      observed.actionButtons++
-      return () => h('button', { class: 'actions' }, 'actions')
-    },
-  })
   const app = createSSRApp({ render: () => h(MusicList, { listId: 'userlist_test' }) })
+  app.component('BaseBtn', EmptyStub)
   app.config.globalProperties.$style = new Proxy({}, { get: (_, property) => `music-list-${String(property)}` })
   app.config.globalProperties.$t = key => key
   app.component('BaseVirtualizedList', VirtualizedList)
   app.component('MaterialMusicTitleCell', TitleCell)
-  app.component('MaterialListButtons', ListButtons)
+  registerSongList(app)
   app.component('CommonListAddModal', EmptyStub)
   app.component('CommonListAddMultipleModal', EmptyStub)
   app.component('CommonDownloadModal', EmptyStub)
@@ -518,6 +465,7 @@ const createMusicListHarness = async(actionButtonsVisible, options = {}) => {
 }
 
 const createRecentPlayHarness = async(options = {}) => {
+  const { actionButtonsVisible = false } = options
   const playablePayload = {
     ...music('history-playable', 'history.jpg', 'tx'),
     name: 'Resolved Song Name',
@@ -549,10 +497,9 @@ const createRecentPlayHarness = async(options = {}) => {
     playablePayload: null,
   }
   const observed = {
-    buttons: [],
     playCalls: [],
+    queued: [],
     rows: [],
-    titleCellSlots: [],
     titleCells: [],
     virtualListAttrs: [],
   }
@@ -566,13 +513,14 @@ const createRecentPlayHarness = async(options = {}) => {
       ref: initialValue => ref(initialValue === -1 ? 0 : initialValue),
     }
     const RecentPlay = loadVueSfc(recentPlayPath, {
-      '@renderer/components/material/musicQualityBadge': qualityBadge,
       '@common/utils/vueTools': vueTools,
       '@common/utils/common': { formatPlayTime2: seconds => `formatted-${seconds}` },
       '@root/lang': { useI18n: () => key => key },
       '@renderer/core/player': {
         playMusicByInfo: (...args) => observed.playCalls.push(args),
       },
+      '@common/constants': { LIST_IDS: { PLAY_LATER: null } },
+      '@renderer/store/player/action': { addTempPlayList: songs => observed.queued.push(songs) },
       '@renderer/store/player/state': {
         playMusicInfo: { musicInfo: playablePayload },
       },
@@ -581,7 +529,7 @@ const createRecentPlayHarness = async(options = {}) => {
         recentPlayList: [playableRecord, unavailableRecord],
       },
       '@renderer/store/setting': {
-        appSetting: { 'common.sourceNameType': 'name' },
+        appSetting: { 'common.sourceNameType': 'name', 'list.actionButtonsVisible': actionButtonsVisible },
       },
       '@renderer/components/material/useMusicRowMetrics': {
         useMusicRowMetrics: () => ({
@@ -619,8 +567,6 @@ const createRecentPlayHarness = async(options = {}) => {
       },
       setup(props, { slots }) {
         return () => {
-          const slotContent = slots.default?.() ?? []
-          observed.titleCellSlots.push(slotContent)
           observed.titleCells.push({
             musicInfo: props.musicInfo,
             title: props.title,
@@ -630,21 +576,9 @@ const createRecentPlayHarness = async(options = {}) => {
           return h('div', { class: 'title-cell' }, [
             h('span', { class: 'title' }, props.title),
             h('span', { class: 'artist' }, props.artist),
-            slotContent,
+            slots.default?.(),
           ])
         }
-      },
-    })
-    const ListButtons = defineComponent({
-      props: {
-        index: { type: Number, required: true },
-        downloadBtn: { type: Boolean, default: true },
-        playBtn: { type: Boolean, default: true },
-        listAddBtn: { type: Boolean, default: true },
-      },
-      setup(props) {
-        observed.buttons.push(props)
-        return () => h('button', { class: 'actions' }, `actions-${props.index}`)
       },
     })
     const EmptyStub = defineComponent({ setup: () => () => h('div') })
@@ -653,7 +587,8 @@ const createRecentPlayHarness = async(options = {}) => {
     app.config.globalProperties.$t = key => key
     app.component('BaseVirtualizedList', VirtualizedList)
     app.component('MaterialMusicTitleCell', TitleCell)
-    app.component('MaterialListButtons', ListButtons)
+    app.component('SvgIcon', SvgIcon)
+    registerSongList(app)
     app.component('CommonListAddModal', EmptyStub)
 
     const html = await renderToString(app)
@@ -661,69 +596,8 @@ const createRecentPlayHarness = async(options = {}) => {
     observed.rows[0].props.onClick()
     observed.rows[1].props.onClick()
     observed.rows[1].props.onClick()
+    for (const row of observed.rows) row.props.onAction('playNext')
     return { html, observed, playablePayload, playableRecord, unavailableRecord }
-  } finally {
-    global.window = originalWindow
-  }
-}
-
-const createPlayQueueHarness = async(metrics = { listItemHeight: 60, artworkSize: 44 }) => {
-  const current = { ...music('queue-current', 'current.jpg'), name: 'Current Queue Song', singer: 'Current Artist' }
-  const later = { ...music('queue-later', 'later.jpg'), name: 'Play Later Song', singer: 'Later Artist' }
-  const pending = { ...music('queue-pending', 'pending.jpg'), name: 'Pending Queue Song', singer: 'Pending Artist' }
-  const observed = { artwork: [], emits: [], playListCalls: [], playMusicCalls: [] }
-  const originalWindow = global.window
-  global.window = { i18n: { t: (key, params) => params ? `${key}:${params.num}` : key } }
-
-  try {
-    const PlayQueue = loadVueSfc(playQueuePath, {
-      '@common/utils/vueTools': require('vue'),
-      '@common/constants': { LIST_IDS: { PLAY_LATER: 'play_later' } },
-      '@renderer/components/material/useMusicRowMetrics': {
-        useMusicRowMetrics: () => ({
-          listItemHeight: ref(metrics.listItemHeight),
-          artworkSize: ref(metrics.artworkSize),
-        }),
-      },
-      '@renderer/core/player': {
-        playList: (...args) => observed.playListCalls.push(args),
-        playMusicByInfo: (...args) => observed.playMusicCalls.push(args),
-      },
-      '@renderer/store/player/action': { getList: () => [current, pending] },
-      '@renderer/store/player/state': {
-        playInfo: { playerListId: 'queue-list', playIndex: 0, playerPlayIndex: 0 },
-        playMusicInfo: { musicInfo: current, listId: 'queue-list', isTempPlay: false },
-        tempPlayList: [{ musicInfo: later, listId: 'later-origin', isTempPlay: true }],
-      },
-    }).default
-
-    const Artwork = defineComponent({
-      props: {
-        musicInfo: { type: Object, required: true },
-        size: { type: Number, required: true },
-      },
-      setup(props) {
-        observed.artwork.push({ musicInfo: props.musicInfo, size: props.size })
-        return () => h('span', { class: 'queue-artwork' }, `artwork-${props.musicInfo.id}`)
-      },
-    })
-    const app = createSSRApp({ render: () => h(PlayQueue, { show: true }) })
-    app.config.globalProperties.$style = styleProxy
-    app.config.globalProperties.$t = key => key
-    app.component('CommonTrackArtwork', Artwork)
-    const context = {}
-    const shellHtml = await renderToString(app, context)
-    const html = context.teleports?.['#root'] ?? shellHtml
-
-    const bindings = PlayQueue.setup({ show: true }, {
-      emit: (...args) => observed.emits.push(args),
-      expose() {},
-    })
-    bindings.handlePlayQueueItem(bindings.currentQueueItems.value[0])
-    bindings.handlePlayQueueItem(bindings.tempQueueItems.value[0])
-    bindings.handlePlayQueueItem(bindings.pendingQueueItems.value[0])
-
-    return { current, html, later, observed, pending }
   } finally {
     global.window = originalWindow
   }
@@ -734,121 +608,86 @@ const countRenderedText = (html, expected) => {
   return renderedText.split(expected).length - 1
 }
 
-const assertTitleHeaderOffset = (header, offset, expectedWidths) => {
-  assert.match(header, new RegExp(`<span style="margin-left:${offset}px;">music_title</span>`))
-  assert.equal((header.match(/margin-left:/g) ?? []).length, 1)
-  assert.deepEqual(
-    [...header.matchAll(/<th[^>]*style="width:\s*([\d.]+)%[^"]*"/g)].map(match => Number(match[1])),
-    expectedWidths,
-  )
-}
+const badges = html => [...html.matchAll(/class="no-select badge badge-theme-(\w+)"[^>]*>([^<]*)</g)].map(match => [match[1], match[2]])
+const rowButtons = html => [...html.matchAll(/class="icon-btn (?:[\w-]+-)?button"[^>]*aria-label="([^"]+)"/g)].map(match => match[1])
 
 const assertOnlineListMode = async(actionButtonsVisible) => {
   const { html, item, observed } = await createOnlineListHarness(actionButtonsVisible)
-  const header = html.match(/<thead>[\s\S]*?<\/thead>/)?.[0] ?? ''
 
-  assert.match(header, />music_title</)
-  assert.doesNotMatch(header, />music_singer</)
-  assertTitleHeaderOffset(header, 46, actionButtonsVisible ? [5, 22, 9, 16] : [5, 27, 10])
-  assert.equal(observed.titleCells.length, 1)
-  assert.equal(observed.titleCells[0].musicInfo, item)
-  assert.deepEqual(observed.titleCells[0], {
+  assert.match(html, />music_title</)
+  assert.doesNotMatch(html, />music_singer</)
+  assert.deepEqual(observed.titleCells, [{
     musicInfo: item,
     title: 'Online Song',
     artist: 'Online Artist',
     artworkSize: 36,
-  })
+  }])
   assert.match(html, /class="title"[^>]*>Online Song</)
   assert.match(html, /class="artist"[^>]*>Online Artist</)
-  assert.match(html, />tag__lossless_24bit</)
-  assert.match(html, />wy</)
-  assert.deepEqual(observed.titleCellSlots[0].map(vnode => vnode.children), ['wy', 'tag__lossless_24bit'])
+  assert.deepEqual(badges(html), [['tertiary', 'wy'], ['primary', 'tag__lossless_24bit']])
   assert.equal(countRenderedText(html, 'Online Album'), 1)
   assert.equal(countRenderedText(html, '04:05'), 1)
-  assert.equal(observed.actionButtons, actionButtonsVisible ? 1 : 0)
+  assert.deepEqual(rowButtons(html), actionButtonsVisible
+    ? ['list__favorite', 'list__play_next', 'list__add_to', 'list__download', 'list__more']
+    : [])
 
-  const row = observed.rows.at(-1)
-  assert.equal(typeof row.props.onClick, 'function')
-  assert.equal(typeof row.props.onContextmenu, 'function')
-  const clickEvent = {}
+  const { props } = observed.rows.at(-1)
   const contextMenuEvent = {}
-  row.props.onClick(clickEvent)
-  row.props.onContextmenu(contextMenuEvent)
+  props.onClick({})
   assert.deepEqual(observed.clickIndexes, [0])
+  props.onContextmenu(contextMenuEvent)
   assert.deepEqual(observed.contextMenus, [{ event: contextMenuEvent, musicInfo: item, index: 0 }])
+  assertRowActions(props, observed, item)
+  props.onPlay()
+  assert.deepEqual(observed.plays, [[0, true]])
+}
 
-  const columnStyles = row.children
-    .filter(child => child && typeof child == 'object')
-    .map(child => child.props?.style)
-    .filter(Boolean)
-  assert.deepEqual(columnStyles, actionButtonsVisible
-    ? [
-        { flex: '0 0 5%' },
-        { flex: '0 0 22%' },
-        { flex: '0 0 9%' },
-        { flex: '0 0 16%', 'padding-left': '0', 'padding-right': '0' },
-      ]
-    : [{ flex: '0 0 5%' }, { flex: '0 0 27%' }, { flex: '0 0 10%' }])
+// The buttons of a row are for this song, even while others are selected.
+const assertRowActions = (props, observed, item) => {
+  const position = { pageX: 640, pageY: 216 }
+  for (const action of ['playNext', 'listAdd', 'download', 'more']) props.onAction(action, position)
+  assert.deepEqual(observed.playNext, [[0, true]])
+  assert.deepEqual(observed.adds, [[0, true]])
+  assert.deepEqual(observed.downloads, [[0, true]])
+  assert.deepEqual(observed.contextMenus.at(-1), { event: position, musicInfo: item, index: 0 })
 }
 
 const assertMusicListMode = async(actionButtonsVisible) => {
   const { html, item, observed } = await createMusicListHarness(actionButtonsVisible)
-  const header = html.match(/<thead>[\s\S]*?<\/thead>/)?.[0] ?? ''
 
-  assert.match(header, />music_title</)
-  assert.doesNotMatch(header, />music_singer</)
-  assertTitleHeaderOffset(header, 46, actionButtonsVisible ? [5, 22, 9, 16] : [5, 28, 10])
-  assert.equal(observed.titleCells.length, 1)
-  assert.deepEqual(observed.titleCells[0], {
+  assert.match(html, />music_title</)
+  assert.doesNotMatch(html, />music_singer</)
+  assert.deepEqual(observed.titleCells, [{
     musicInfo: item,
     title: 'Saved Song',
     artist: 'Saved Artist',
     artworkSize: 36,
-  })
+  }])
   assert.match(html, /class="title"[^>]*>Saved Song</)
   assert.match(html, /class="artist"[^>]*>Saved Artist</)
-  assert.deepEqual(observed.titleCellSlots[0]
-    .filter(vnode => typeof vnode.type == 'string')
-    .map(vnode => ({
-      class: vnode.props.class,
-      children: vnode.children,
-    })), [{ class: 'no-select badge badge-theme-tertiary', children: 'wy' }])
+  assert.deepEqual(badges(html), [['tertiary', 'wy']])
   assert.equal(countRenderedText(html, 'Saved Album'), 1)
   assert.equal(countRenderedText(html, '05:06'), 1)
-  assert.equal(observed.actionButtons, actionButtonsVisible ? 1 : 0)
+  assert.deepEqual(rowButtons(html), actionButtonsVisible
+    ? ['list__favorite', 'list__play_next', 'list__add_to', 'list__download', 'list__more']
+    : [])
 
-  const row = observed.rows.at(-1)
-  assert.equal(typeof row.props.onClick, 'function')
-  assert.equal(typeof row.props.onContextmenu, 'function')
-  assert.match(row.props.class, /music-list-active/)
-  assert.match(row.props.class, /music-list-locatingCurrent/)
-  assert.match(row.props.class, /\bselected\b/)
-  assert.ok(row.props.class.split(/\s+/).includes('active'))
-  assert.match(row.props.class, /\bdisabled\b/)
-  const clickEvent = {}
+  const rowClass = html.match(/class="(song-columns music-list-row[^"]*)"/)[1].split(' ')
+  assert.deepEqual(rowClass.slice(2).sort(), ['playing', 'selected', 'highlighted', 'located', 'unplayable']
+    .map(name => `music-list-${name}`).sort())
+
+  const { props } = observed.rows.at(-1)
   const contextMenuEvent = {}
-  row.props.onClick(clickEvent)
-  row.props.onContextmenu(contextMenuEvent)
+  props.onClick({})
   assert.deepEqual(observed.clickIndexes, [0])
   assert.deepEqual(observed.doubleClickIndexes, [0])
+  props.onContextmenu(contextMenuEvent)
   assert.deepEqual(observed.contextMenus, [{ event: contextMenuEvent, musicInfo: item, index: 0 }])
+  assertRowActions(props, observed, item)
 
   const virtualListAttrs = observed.virtualListAttrs.at(-1)
   assert.equal(typeof virtualListAttrs.onScroll, 'function')
   assert.equal(typeof virtualListAttrs.onContextmenuCapture, 'function')
-
-  const columnStyles = row.children
-    .filter(child => child && typeof child == 'object')
-    .map(child => child.props?.style)
-    .filter(Boolean)
-  assert.deepEqual(columnStyles, actionButtonsVisible
-    ? [
-        { flex: '0 0 5%' },
-        { flex: '0 0 22%' },
-        { flex: '0 0 9%' },
-        { flex: '0 0 16%', 'padding-left': '0', 'padding-right': '0' },
-      ]
-    : [{ flex: '0 0 5%' }, { flex: '0 0 28%' }, { flex: '0 0 10%' }])
 }
 
 const createLifecycleHarness = () => {
@@ -968,6 +807,13 @@ test('title cell renders artwork, a badge-bearing title line, and a muted artist
   assert.match(html, />A very good song</)
   assert.match(html, />The Artist</)
   assert.match(html, />HQ</)
+})
+
+test('a row loads a small version of its cover and remembers the cover it stands for', async() => {
+  const picUrl = 'https://p1.music.126.net/a==/1.jpg'
+  const html = await renderArtwork({ musicInfo: music('1', picUrl), size: 44 })
+  assert.match(html, / src="https:\/\/p1\.music\.126\.net\/a==\/1\.jpg\?param=150y150"/)
+  assert.ok(html.includes(` data-artwork-url="${picUrl}"`))
 })
 
 test('artwork renders a stable placeholder when no track is available', async() => {
@@ -1224,37 +1070,6 @@ test('OnlineList renders artwork title cells and preserves interactive rows with
   await assertOnlineListMode(true)
 })
 
-test('OnlineList exposes a local hook for narrow action button spacing', async() => {
-  const { html } = await createOnlineListHarness(true)
-
-  assert.match(html, /class="actions actionButtons"/)
-})
-
-test('OnlineList compiles compact action spacing through the measured unsafe width', async() => {
-  const { modules, stylesheet } = await compileOnlineListStyle()
-  const expectedSelector = `.${modules.actionButtons} button`
-  const matchingRules = []
-
-  stylesheet.walkAtRules('media', mediaRule => {
-    mediaRule.walkRules(rule => {
-      if (rule.selector == expectedSelector) matchingRules.push({ mediaRule, rule })
-    })
-  })
-
-  assert.equal(matchingRules.length, 1)
-  const [{ mediaRule, rule }] = matchingRules
-  const maxWidth = mediaRule.params.match(/^\(max-width:\s*(\d+)px\)$/)?.[1]
-  assert.equal(Number(maxWidth), 900)
-  assert.deepEqual(
-    Object.fromEntries(rule.nodes.map(declaration => [declaration.prop, declaration.value])),
-    {
-      'margin-right': '1px',
-      'padding-left': '3px',
-      'padding-right': '3px',
-    },
-  )
-})
-
 test('OnlineList renders artwork title cells and preserves interactive rows without action buttons', async() => {
   await assertOnlineListMode(false)
 })
@@ -1263,8 +1078,7 @@ for (const actionButtonsVisible of [true, false]) {
   test(`OnlineList exposes an accessible locate button with action buttons ${actionButtonsVisible}`, async() => {
     const { html } = await createOnlineListHarness(actionButtonsVisible, { currentSong: true })
     assert.match(html, /aria-label="list__locate_current"/)
-    assert.match(html, /title="list__locate_current"/)
-    assert.match(html, /#icon-fm-focus/)
+    assert.match(html, /name="ui-locate"/)
     const { html: idleHtml } = await createOnlineListHarness(actionButtonsVisible)
     assert.doesNotMatch(idleHtml, /aria-label="list__locate_current"/)
   })
@@ -1355,13 +1169,19 @@ test('all song rows show just the best available premium quality even when Hi-Re
   assert.deepEqual(history.match(/tag__\w+/g), ['tag__atmos_plus'])
 })
 
-test('Recent Play renders history records through artwork title cells and preserves row behavior', async() => {
-  const { html, observed, playablePayload } = await createRecentPlayHarness()
-  const header = html.match(/<thead>[\s\S]*?<\/thead>/)?.[0] ?? ''
+test('download buttons are left out of the rows while downloading is switched off', async() => {
+  for (const createHarness of [createOnlineListHarness, createMusicListHarness]) {
+    const { html } = await createHarness(true, { download: false })
+    assert.deepEqual(rowButtons(html), ['list__favorite', 'list__play_next', 'list__add_to', 'list__more'])
+  }
+})
 
-  assert.match(header, />music_title</)
-  assert.doesNotMatch(header, />music_singer</)
-  assertTitleHeaderOffset(header, 54, [5, 22, 9, 8, 16])
+test('Recent Play renders history records through artwork title cells and preserves row behavior', async() => {
+  const { html, observed, playablePayload } = await createRecentPlayHarness({ actionButtonsVisible: true })
+
+  assert.match(html, />music_title</)
+  assert.match(html, />list__source</)
+  assert.doesNotMatch(html, />music_singer</)
   assert.deepEqual(observed.titleCells, [
     {
       musicInfo: playablePayload,
@@ -1376,94 +1196,29 @@ test('Recent Play renders history records through artwork title cells and preser
       artworkSize: 44,
     },
   ])
-  assert.deepEqual(observed.titleCellSlots.map(slot => slot
-    .filter(vnode => typeof vnode.type == 'string')
-    .map(vnode => vnode.children)), [
-    ['tag__lossless_24bit'],
-    [],
-  ])
+  assert.deepEqual(badges(html), [['primary', 'tag__lossless_24bit']])
   assert.equal(countRenderedText(html, 'History Album'), 1)
   assert.equal(countRenderedText(html, '--/--'), 2)
   assert.equal(countRenderedText(html, '04:32'), 1)
   assert.equal(countRenderedText(html, 'formatted-125'), 1)
   assert.equal(countRenderedText(html, 'source_tx'), 1)
   assert.equal(countRenderedText(html, 'source_wy'), 1)
-  assert.equal(countRenderedText(html, 'actions-0'), 1)
-  assert.equal(countRenderedText(html, 'actions-1'), 1)
   assert.equal(observed.virtualListAttrs.at(-1).itemHeight, 60)
 
-  const firstRow = observed.rows[0]
-  assert.match(firstRow.props.class, /recent-playing/)
-  assert.match(firstRow.props.class, /\bactive\b/)
+  const rowClasses = [...html.matchAll(/class="(song-columns recent-row[^"]*)"/g)].map(match => match[1])
+  assert.match(rowClasses[0], /recent-playing/)
+  assert.match(rowClasses[1], /recent-unplayable/)
   assert.deepEqual(observed.playCalls, [[playablePayload, {
     listId: null,
     isTempPlay: true,
     clearTempList: false,
   }]])
+  assert.deepEqual(observed.queued, [[{ listId: null, musicInfo: playablePayload, isTop: true }]])
 
-  assert.deepEqual(observed.buttons.map(button => ({
-    downloadBtn: button.downloadBtn,
-    playBtn: button.playBtn,
-    listAddBtn: button.listAddBtn,
-  })), [
-    { downloadBtn: false, playBtn: true, listAddBtn: true },
-    { downloadBtn: false, playBtn: false, listAddBtn: false },
-  ])
-  const columnStyles = firstRow.children
-    .filter(child => child && typeof child == 'object')
-    .map(child => child.props?.style)
-    .filter(Boolean)
-  assert.deepEqual(columnStyles, [
-    { flex: '0 0 5%' },
-    { flex: '0 0 22%' },
-    { flex: '0 0 9%' },
-    { flex: '0 0 8%' },
-    { flex: '0 0 16%', 'padding-left': '0', 'padding-right': '0' },
-  ])
-})
-
-test('Play Queue renders 44px artwork for every group and preserves click routing', async() => {
-  const { current, html, later, observed, pending } = await createPlayQueueHarness()
-
-  assert.match(html, />player__play_queue</)
-  assert.match(html, />player__play_queue_current</)
-  assert.match(html, />player__play_queue_later</)
-  assert.match(html, />player__play_queue_pending</)
-  assert.deepEqual(observed.artwork, [
-    { musicInfo: current, size: 44 },
-    { musicInfo: later, size: 44 },
-    { musicInfo: pending, size: 44 },
-  ])
-  const rows = html.match(/<button[\s\S]*?<\/button>/g) ?? []
-  assert.equal(rows.length, 3)
-  rows.forEach(row => {
-    assert.match(row, /style="[^"]*min-height:60px/)
-    assert.match(row, /grid-template-columns:30px 44px minmax\(0, 1fr\)/)
-  })
-  assert.match(rows[0], /player__play_queue_current[\s\S]*artwork-queue-current[\s\S]*Current Queue Song[\s\S]*Current Artist/)
-  assert.match(rows[1], />1<[\s\S]*artwork-queue-later[\s\S]*Play Later Song[\s\S]*Later Artist/)
-  assert.match(rows[2], />1<[\s\S]*artwork-queue-pending[\s\S]*Pending Queue Song[\s\S]*Pending Artist/)
-  assert.doesNotMatch(html, /music_album|music_time|favorite|action/)
-  assert.deepEqual(observed.playMusicCalls, [[later, {
-    listId: 'later-origin',
-    isTempPlay: true,
-    clearTempList: false,
-  }]])
-  assert.deepEqual(observed.playListCalls, [['queue-list', 1]])
-  assert.deepEqual(observed.emits, [
-    ['update:show', false],
-    ['update:show', false],
-  ])
-})
-
-test('Play Queue applies injected row and artwork metrics to every queue group', async() => {
-  const { html, observed } = await createPlayQueueHarness({ listItemHeight: 72, artworkSize: 56 })
-
-  assert.deepEqual(observed.artwork.map(artwork => artwork.size), [56, 56, 56])
-  const rows = html.match(/<button[\s\S]*?<\/button>/g) ?? []
-  assert.equal(rows.length, 3)
-  rows.forEach(row => {
-    assert.match(row, /style="[^"]*min-height:72px/)
-    assert.match(row, /grid-template-columns:30px 56px minmax\(0, 1fr\)/)
-  })
+  // Nothing can be done with a song whose data is gone.
+  assert.deepEqual(rowButtons(html), [...'12'].flatMap(() => ['list__favorite', 'list__play_next', 'list__add_to']))
+  const unavailableRow = html.slice(html.lastIndexOf('song-columns recent-row'))
+  assert.equal((unavailableRow.match(/<button/g) ?? []).length, 4)
+  assert.equal((unavailableRow.match(/<button[^>]* disabled/g) ?? []).length, 4)
+  assert.doesNotMatch(html.slice(0, html.lastIndexOf('song-columns recent-row')), /<button[^>]* disabled/)
 })

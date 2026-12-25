@@ -1,47 +1,42 @@
 <template>
-  <material-modal :show="visible" bg-close teleport="#view" @close="$emit('update:visible', false)">
-    <div :class="$style.header">
-      <h2>{{ $t('list_update_modal__title') }}</h2>
-    </div>
-    <main class="scroll" :class="$style.main">
-      <ul v-if="lists.length" ref="dom_list" :class="$style.list">
-        <li v-for="list in lists" :key="list.id" :class="[$style.listItem, {[$style.fetching]: fetchingListStatus[list.id]}]">
-          <div :class="$style.listLeft">
-            <h3 :class="$style.text">{{ list.name }} <span :class="$style.label">{{ list.source }}</span></h3>
-            <div>
-              <base-checkbox
-                :id="`list_auto_update_${list.id}`" :model-value="updateInfo[list.id]?.isAutoUpdate == true"
-                :class="$style.checkbox" :label="$t('list_update_modal__auto_update')" @change="handleChangeAutoUpdate(list, $event)"
-              />
-              <span :class="$style.label" style="vertical-align: text-top;">{{ listUpdateTimes[list.id] }}</span>
+  <material-modal
+    :show="visible" :title="$t('list_update_modal__title')" bg-close teleport="#view"
+    width="36rem" max-width="90%" max-height="min(90%, 42rem)" @close="$emit('update:visible', false)"
+  >
+    <main class="modal-body scroll">
+      <template v-if="lists.length">
+        <p class="tip" :class="$style.tip">{{ $t('list_update_modal__tips') }}</p>
+        <ul :class="$style.list">
+          <li v-for="list in lists" :key="list.id" :class="$style.row">
+            <div :class="$style.text">
+              <p :class="$style.name"><span>{{ list.name }}</span><span class="no-select badge badge-theme-tertiary">{{ list.source }}</span></p>
+              <p :class="$style.detail" role="status">{{ getStatusText(list.id) }}</p>
             </div>
-          </div>
-          <div :class="$style.btns">
-            <button :class="$style.btn" :disabled="fetchingListStatus[list.id]" outline="outline" :aria-label="$t('list_update_modal__update')" @click.stop="handleUpdate(list)">
-              <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" style="transform: rotate(45deg);" viewBox="0 0 24 24" space="preserve">
-                <use xlink:href="#icon-refresh" />
-              </svg>
+            <base-checkbox
+              :id="`list_auto_update_${list.id}`" :model-value="updateInfo[list.id]?.isAutoUpdate == true"
+              :label="$t('list_update_modal__auto_update')" @change="handleChangeAutoUpdate(list, $event)"
+            />
+            <button
+              type="button" class="icon-btn" :disabled="fetchingListStatus[list.id]"
+              :aria-label="$t('list_update_modal__update')" @click="handleUpdate(list)"
+            >
+              <svg-icon name="ui-sync" :class="{ turning: fetchingListStatus[list.id] }" />
             </button>
-          </div>
-        </li>
-      </ul>
-      <div v-else :class="$style.noItem">
-        <p v-text="$t('no_item')" />
-      </div>
+          </li>
+        </ul>
+      </template>
+      <common-empty-state v-else compact :message="$t('list_update_modal__empty')" :detail="$t('list_update_modal__empty_detail')" />
     </main>
-    <div :class="$style.footer">
-      <div :class="$style.tips">{{ $t('list_update_modal__tips') }}</div>
-    </div>
   </material-modal>
 </template>
 
 <script>
-import { computed, ref } from '@common/utils/vueTools'
+import { computed, ref, watch } from '@common/utils/vueTools'
 import { userLists, fetchingListStatus, listUpdateTimes } from '@renderer/store/list/state'
 import handleSyncSourceList from '@renderer/store/list/syncSourceList'
 import musicSdk from '@renderer/utils/musicSdk'
-// import { dateFormat } from '@common/utils/renderer'
 import { getListUpdateInfo, setListAutoUpdate } from '@renderer/utils/data'
+import { useI18n } from '@root/lang'
 
 export default {
   props: {
@@ -51,29 +46,32 @@ export default {
     },
   },
   emits: ['update:visible'],
-  setup() {
+  setup(props) {
+    const t = useI18n()
     const lists = computed(() => userLists.filter(l => !l.id.startsWith('platform:') && !!l.source && !!musicSdk[l.source]?.songList))
     const updateInfo = ref({})
-    // const updateTimes = ref({})
+    const failed = ref({})
 
-    void getListUpdateInfo().then((listUpdateInfo) => {
-      updateInfo.value = listUpdateInfo
-      // if (listUpdateTimes._inited) {
-      //   for (const [id, value] of Object.entries(info)) {
-      //     autoUpdate[id] = value.isAutoUpdate == true
-      //   }
-      // } else {
-      //   for (const [id, value] of Object.entries(info)) {
-      //     autoUpdate[id] = value.isAutoUpdate == true
-      //     listUpdateTimes[id] = value.updateTime ? dateFormat(value.updateTime) : ''
-      //   }
-      // }
-      // listUpdateTimes._inited = true
-    })
+    // Every change gives a new object, so ask for it again each time.
+    watch(() => props.visible, visible => {
+      if (!visible) return
+      failed.value = {}
+      void getListUpdateInfo().then((listUpdateInfo) => { updateInfo.value = listUpdateInfo })
+    }, { immediate: true })
 
-    const handleUpdate = (targetListInfo) => {
-      void handleSyncSourceList(targetListInfo)
-      // console.log(targetListInfo.list.length, list.length)
+    const getStatusText = id => {
+      if (fetchingListStatus[id]) return t('list_update_modal__updating')
+      if (failed.value[id]) return t('list_update_modal__failed')
+      return listUpdateTimes[id] ? t('list_update_modal__updated', { time: listUpdateTimes[id] }) : t('list_update_modal__never')
+    }
+
+    const handleUpdate = async(targetListInfo) => {
+      failed.value[targetListInfo.id] = false
+      try {
+        await handleSyncSourceList(targetListInfo)
+      } catch {
+        failed.value[targetListInfo.id] = true
+      }
     }
 
     const handleChangeAutoUpdate = (list, enable) => {
@@ -84,9 +82,9 @@ export default {
       lists,
       updateInfo,
       fetchingListStatus,
+      getStatusText,
       handleUpdate,
       handleChangeAutoUpdate,
-      listUpdateTimes,
     }
   },
 }
@@ -95,137 +93,50 @@ export default {
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
-@width: 460px;
-
-.header {
-  flex: none;
-  padding: 15px;
-  text-align: center;
-  h2 {
-    word-break: break-all;
-  }
-}
-.main {
-  min-height: 115px;
-  width: @width;
+.tip {
+  margin-bottom: 8px;
+  font-size: 13px;
 }
 
 .list {
-  // background-color: @color-search-form-background;
-  font-size: 13px;
-  transition-property: height;
-  position: relative;
-  .listItem {
-    position: relative;
-    padding: 15px 10px 15px 15px;
-    transition: .3s ease;
-    transition-property: background-color, opacity;
-    line-height: 1.3;
-    // overflow: hidden;
-    display: flex;
-    flex-flow: row nowrap;
-    align-items: center;
-
-    &:hover {
-      background-color: var(--color-primary-background-hover);
-    }
-    // border-radius: 4px;
-    // &:last-child {
-    //   border-bottom-left-radius: 4px;
-    //   border-bottom-right-radius: 4px;
-    // }
-    &.fetching {
-      opacity: .5;
-    }
-  }
+  margin: 0 -12px;
 }
 
-.listLeft {
-  flex: auto;
-  min-width: 0;
+.row {
   display: flex;
-  flex-flow: column nowrap;
-  justify-content: center;
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  padding: 0 8px 0 12px;
+  border-radius: @radius-control;
+  font-size: 13.5px;
+
+  &:hover {
+    background-color: var(--color-fill);
+  }
 }
 
 .text {
   flex: auto;
-  margin-bottom: 2px;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14.5px;
+
+  > span:first-child {
+    min-width: 0;
+    .mixin-ellipsis-1();
+  }
+}
+
+.detail {
+  color: var(--color-font-label);
+  font-size: 12.5px;
   .mixin-ellipsis-1();
 }
-.checkbox {
-  margin-top: 3px;
-  font-size: 14px;
-  opacity: .86;
-}
-
-.label {
-  flex: none;
-  font-size: 12px;
-  opacity: 0.5;
-  padding: 0 10px;
-  // display: flex;
-  // align-items: center;
-  // transform: rotate(45deg);
-  // background-color:
-}
-.btns {
-  flex: none;
-  font-size: 12px;
-  padding: 0 5px;
-  display: flex;
-  align-items: center;
-}
-.btn {
-  background-color: transparent;
-  border: none;
-  border-radius: @form-radius;
-  margin-right: 5px;
-  cursor: pointer;
-  padding: 4px 7px;
-  color: var(--color-button-font);
-  outline: none;
-  transition: background-color 0.2s ease;
-  line-height: 0;
-  &:last-child {
-    margin-right: 0;
-  }
-
-  svg {
-    height: 22px;
-    width: 22px;
-  }
-
-  &:hover {
-    background-color: var(--color-primary-background-hover);
-  }
-  &:active {
-    background-color: var(--color-primary-font-active);
-  }
-}
-
-.footer {
-  width: @width;
-}
-.tips {
-  padding: 8px 15px;
-  font-size: 13px;
-  line-height: 1.25;
-  color: var(--color-font);
-}
-
-.noItem {
-  position: relative;
-  height: 200px;
-  display: flex;
-  flex-flow: column nowrap;
-  justify-content: center;
-  align-items: center;
-
-  p {
-    font-size: 16px;
-    color: var(--color-font-label);
-  }
-}
-
 </style>

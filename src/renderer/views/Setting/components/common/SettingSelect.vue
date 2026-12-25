@@ -1,5 +1,5 @@
 <template>
-  <select :id="id" :class="$style.select" :disabled="disabled" :aria-labelledby="ariaLabelledby" @change="handleChange">
+  <select :id="id" class="select-box" :class="$style.select" :disabled="disabled" :aria-labelledby="ariaLabelledby" @change="handleChange">
     <option v-for="option in options" :id="option.id" :key="String(option.value)" :value="option.value" :selected="modelValue == option.value">{{ option.label }}</option>
   </select>
 </template>
@@ -49,23 +49,6 @@ export default {
 
 <style lang="less" module>
 .select {
-  min-width: 140px;
-  padding: 5px 10px;
-  font-size: 13px;
-  color: var(--color-font);
-  background: var(--color-surface-background);
-  border: 1px solid var(--color-primary-alpha-700);
-  border-radius: 6px;
-  cursor: pointer;
-
-  &:focus-visible {
-    outline: 2px solid var(--color-primary);
-    outline-offset: 1px;
-  }
-
-  &:disabled {
-    cursor: not-allowed;
-    opacity: 0.5;
-  }
+  max-width: 320px;
 }
 </style>

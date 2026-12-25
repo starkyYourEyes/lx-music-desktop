@@ -1,28 +1,11 @@
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
 const path = require('node:path')
 const test = require('node:test')
-const babel = require('@babel/core')
 const vue = require('vue')
 const vueRouter = require('vue-router')
 const load = require('../../scripts/test-utils/load-ts-module')
+const loadAsyncModule = require('../../scripts/test-utils/load-async-module')
 const policy = load(path.resolve('src/common/performance/featurePolicy.ts'))
-
-const loadAsyncModule = (file, requireMock) => {
-  const filename = path.resolve(file)
-  const { code } = babel.transformSync(fs.readFileSync(filename, 'utf8'), {
-    filename,
-    babelrc: false,
-    configFile: false,
-    presets: [[require.resolve('@babel/preset-typescript'), { allowDeclareFields: true }]],
-    plugins: [require.resolve('@babel/plugin-transform-dynamic-import'), require.resolve('@babel/plugin-transform-modules-commonjs')],
-  })
-  const module = { exports: {} }
-  // Execute the production module, with module loading as the controlled boundary.
-  // eslint-disable-next-line no-new-func
-  new Function('require', 'module', 'exports', code)(requireMock, module, module.exports)
-  return module.exports
-}
 
 const harness = t => {
   const appSetting = vue.reactive(policy.migratePerformanceSettings({}))

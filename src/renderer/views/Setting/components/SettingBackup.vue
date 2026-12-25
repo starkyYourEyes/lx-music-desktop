@@ -1,19 +1,24 @@
 <template lang="pug">
 dt#backup {{ $t('setting__backup') }}
 SettingGroup(:title="$t('setting__backup_part')" title-id="backup_part")
-  .setting-block
-    base-btn.btn.gap-left(min @click="handleImportPlayList") {{ $t('setting__backup_part_import_list') }}
-    base-btn.btn.gap-left(min @click="handleExportPlayList") {{ $t('setting__backup_part_export_list') }}
-    base-btn.btn.gap-left(min @click="handleImportSetting") {{ $t('setting__backup_part_import_setting') }}
-    base-btn.btn.gap-left(min @click="handleExportSetting") {{ $t('setting__backup_part_export_setting') }}
-SettingGroup(:title="$t('setting__backup_all')" title-id="backup_all")
-  .setting-block
-    base-btn.btn.gap-left(min @click="handleImportAllData") {{ $t('setting__backup_all_import') }}
-    base-btn.btn.gap-left(min @click="handleExportAllData") {{ $t('setting__backup_all_export') }}
-SettingGroup(:title="$t('setting__backup_other')" title-id="backup_other")
-  .setting-block
-    base-btn.btn.gap-left(min @click="handleExportPlayListToText") {{ $t('setting__backup_other_export_list_text') }}
-    base-btn.btn.gap-left(min @click="handleExportPlayListToCsv") {{ $t('setting__backup_other_export_list_csv') }}
+  SettingRow(:label="$t('setting__backup_part_list')" :description="$t('setting__backup_part_list_tip')")
+    template(#control)
+      base-btn(min @click="handleImportPlayList") {{ $t('setting__backup_part_import_list') }}
+      base-btn(min @click="handleExportPlayList") {{ $t('setting__backup_part_export_list') }}
+  SettingRow(:label="$t('setting__backup_part_setting')" :description="$t('setting__backup_part_setting_tip')")
+    template(#control)
+      base-btn(min @click="handleImportSetting") {{ $t('setting__backup_part_import_setting') }}
+      base-btn(min @click="handleExportSetting") {{ $t('setting__backup_part_export_setting') }}
+SettingGroup
+  SettingRow(:label="$t('setting__backup_all')" :description="$t('setting__backup_all_tip')" label-id="backup_all")
+    template(#control)
+      base-btn(min @click="handleImportAllData") {{ $t('setting__backup_all_import') }}
+      base-btn(min @click="handleExportAllData") {{ $t('setting__backup_all_export') }}
+SettingGroup
+  SettingRow(:label="$t('setting__backup_other')" :description="$t('setting__backup_other_tip')" label-id="backup_other")
+    template(#control)
+      base-btn(min @click="handleExportPlayListToText") {{ $t('setting__backup_other_export_list_text') }}
+      base-btn(min @click="handleExportPlayListToCsv") {{ $t('setting__backup_other_export_list_csv') }}
 </template>
 
 <script>
@@ -42,17 +47,21 @@ import { resolveUserListGroup } from '@common/listGroup'
 import { defaultList, loveList, userLists } from '@renderer/store/list/state'
 import { appSetting, updateSetting } from '@renderer/store/setting'
 import migrateSetting from '@common/utils/migrateSetting'
+import { enableRestoredFeatures } from '@common/performance/featurePolicy'
+import { exportSoundEffects, importSoundEffects } from '@renderer/core/soundEffect/backup'
 import { BACKUP_IMPORT_EXTENSIONS, BACKUP_NAMES } from '@common/backupFormats'
 import useBackupExport from '@renderer/utils/compositions/useBackupExport'
 import { getListUpdateInfo, setUserListProfile } from '@renderer/utils/data'
 import { normalizeProfile } from '@common/utils/listProfile'
 import SettingGroup from './common/SettingGroup.vue'
+import SettingRow from './common/SettingRow.vue'
 
 
 export default {
   name: 'SettingBackup',
   components: {
     SettingGroup,
+    SettingRow,
   },
   setup() {
     const t = useI18n()
@@ -150,11 +159,12 @@ export default {
       console.log(setting)
       setting = migrateSetting(setting)
       setting['common.isAgreePact'] = false
-      updateSetting(setting)
+      updateSetting(enableRestoredFeatures(appSetting, setting))
     }
-    const importNewSettingData = (setting) => {
+    const importNewSettingData = async(setting, soundEffects) => {
       setting['common.isAgreePact'] = false
-      updateSetting(setting)
+      updateSetting(enableRestoredFeatures(appSetting, setting))
+      await importSoundEffects(setting, soundEffects)
     }
 
 
@@ -175,7 +185,7 @@ export default {
           break
         case 'allData_v2':
           await importNewListData(allData.playList)
-          importNewSettingData(allData.setting)
+          await importNewSettingData(allData.setting, allData.soundEffects)
           break
         default: { showImportTip(allData.type) }
       }
@@ -206,7 +216,8 @@ export default {
       }, async() => {
         return {
           type: 'allData_v2',
-          setting: { ...appSetting },
+          setting: { ...toRaw(appSetting) },
+          soundEffects: await exportSoundEffects(),
           playList: await getAllLists(),
         }
       })
@@ -216,10 +227,11 @@ export default {
       await saveBackup({
         title: t('setting__backup_part_export_setting_desc'),
         defaultPath: BACKUP_NAMES.setting,
-      }, () => {
+      }, async() => {
         return {
           type: 'setting_v2',
-          data: { ...appSetting },
+          data: { ...toRaw(appSetting) },
+          soundEffects: await exportSoundEffects(),
         }
       })
     }
@@ -237,7 +249,7 @@ export default {
           importOldSettingData(settingData.data)
           break
         case 'setting_v2':
-          importNewSettingData(settingData.data)
+          await importNewSettingData(settingData.data, settingData.soundEffects)
           break
         default: { showImportTip(settingData.type) }
       }
@@ -391,9 +403,3 @@ export default {
   },
 }
 </script>
-
-<style lang="less" module>
-.savePath {
-  font-size: 12px;
-}
-</style>

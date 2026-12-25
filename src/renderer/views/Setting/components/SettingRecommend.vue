@@ -10,60 +10,49 @@ SettingGroup
         :model-value="appSetting['recommend.qqGuessLikeApiVersion']"
         @update:model-value="updateSetting({ 'recommend.qqGuessLikeApiVersion': $event })")
 SettingGroup(:title="$t('setting__recommend_home_section_order')" title-id="recommend_home_section_order")
-  .setting-block
-    div(:class="$style.orderPanel")
-      p(:class="$style.orderDesc") {{ $t('setting__recommend_home_section_order_tip') }}
-      ul(:class="$style.orderList")
-        li(v-for="(section, index) in sectionOrder" :key="section" :class="$style.orderItem")
-          span(:class="$style.orderIndex") {{ index + 1 }}
-          span(:class="$style.orderName") {{ getSectionName(section) }}
-          div(:class="$style.orderActions")
-            base-btn(:class="$style.orderBtn" min :disabled="index == 0" @click="moveSection(section, -1)") {{ $t('setting__recommend_section_move_up') }}
-            base-btn(:class="$style.orderBtn" min :disabled="index == sectionOrder.length - 1" @click="moveSection(section, 1)") {{ $t('setting__recommend_section_move_down') }}
-      base-btn(:class="$style.resetBtn" min @click="resetOrder") {{ $t('setting__recommend_section_reset') }}
+  .setting-block(:class="$style.block")
+    p.tip {{ $t('setting__recommend_home_section_order_tip') }}
+    OrderList(:items="sectionItems" @move="moveSection")
+    base-btn(min @click="resetOrder") {{ $t('setting__recommend_section_reset') }}
 SettingGroup(:title="$t('setting__recommend_daily_song_category_tags')" title-id="recommend_daily_song_category_tags")
-  .setting-block
-    div(:class="$style.tagPanel")
-      p(:class="$style.orderDesc") {{ $t('setting__recommend_daily_song_category_tags_tip') }}
-      p(v-if="isLoadingDailySongCategories" :class="$style.stateText") {{ $t('setting__recommend_daily_song_category_loading') }}
-      p(v-else-if="dailySongCategoryError" :class="$style.errorText") {{ dailySongCategoryError }}
-      template(v-else)
-        div(v-for="category in dailySongCategories" :key="category.categoryId" :class="$style.categoryGroup")
-          h4(:class="$style.categoryName") {{ category.categoryName }}
-          div(:class="$style.tagGrid")
-            button(
-              v-for="tag in category.tags" :key="getTagKey(tag)"
-              type="button"
-              :class="[$style.tagChip, { [$style.activeTagChip]: isDailySongTagSelected(tag) }]"
-              @click="toggleDailySongTag(tag)") {{ tag.tagName }}
-        div(:class="$style.selectedPanel")
-          div(:class="$style.selectedHead")
-            span {{ $t('setting__recommend_daily_song_category_selected') }}
-            div(:class="$style.selectedActions")
-              base-btn(min @click="resetDailySongTags") {{ $t('setting__recommend_daily_song_category_reset') }}
-              base-btn(min @click="clearDailySongTags") {{ $t('setting__recommend_daily_song_category_clear') }}
-          p(v-if="!selectedDailySongTags.length" :class="$style.stateText") {{ $t('setting__recommend_daily_song_category_empty') }}
-          ul(v-else :class="$style.orderList")
-            li(v-for="(tag, index) in selectedDailySongTags" :key="getTagKey(tag)" :class="$style.orderItem")
-              span(:class="$style.orderIndex") {{ index + 1 }}
-              span(:class="$style.orderName") {{ tag.tagName }}
-              small(:class="$style.orderMeta") {{ tag.categoryName }}
-              div(:class="$style.orderActions")
-                base-btn(:class="$style.orderBtn" min :disabled="index == 0" @click="moveDailySongTag(tag, -1)") {{ $t('setting__recommend_section_move_up') }}
-                base-btn(:class="$style.orderBtn" min :disabled="index == selectedDailySongTags.length - 1" @click="moveDailySongTag(tag, 1)") {{ $t('setting__recommend_section_move_down') }}
+  .setting-block(:class="$style.block")
+    p.tip {{ $t('setting__recommend_daily_song_category_tags_tip') }}
+    p(v-if="!isLoggedIn") {{ $t('setting__recommend_daily_song_category_login') }}
+    p.tip(v-else-if="isLoadingDailySongCategories") {{ $t('setting__recommend_daily_song_category_loading') }}
+    template(v-else-if="dailySongCategoryError")
+      p {{ $t('setting__recommend_daily_song_category_failed') }}
+      p.tip.select {{ dailySongCategoryError }}
+      base-btn(min @click="loadDailySongCategories") {{ $t('retry') }}
+    template(v-else)
+      div(v-for="category in dailySongCategories" :key="category.categoryId")
+        h4(:class="$style.categoryName") {{ category.categoryName }}
+        div(:class="$style.tags")
+          button(
+            v-for="tag in category.tags" :key="getTagKey(tag)" type="button"
+            :class="$style.tag" :aria-pressed="isDailySongTagSelected(tag)"
+            @click="toggleDailySongTag(tag)") {{ tag.tagName }}
+      h4(:class="$style.categoryName") {{ $t('setting__recommend_daily_song_category_selected') }}
+      p.tip(v-if="!selectedDailySongTags.length") {{ $t('setting__recommend_daily_song_category_empty') }}
+      OrderList(v-else :items="selectedTagItems" @move="moveDailySongTag")
+      .setting-buttons
+        base-btn(min @click="resetDailySongTags") {{ $t('setting__recommend_daily_song_category_reset') }}
+        base-btn(min :disabled="!selectedDailySongTags.length" @click="clearDailySongTags") {{ $t('setting__recommend_daily_song_category_clear') }}
 </template>
 
 <script>
-import { computed, onMounted, ref } from '@common/utils/vueTools'
+import { computed, ref, watch } from '@common/utils/vueTools'
 import { RECOMMEND_HOME_SECTION_IDS } from '@common/constants'
 import { getDailySongCategoryTagKey } from '@common/utils/neteaseDailySongCategory'
 import { useI18n } from '@renderer/plugins/i18n'
 import { appSetting, updateSetting } from '@renderer/store/setting'
+import { isLoggedIn } from '@renderer/store/netease'
+import { getErrorMessage } from '@renderer/utils/errorMessage'
 import { getNeteaseDailySongCategories } from '@renderer/utils/ipc'
 import SettingGroup from './common/SettingGroup.vue'
 import SettingRow from './common/SettingRow.vue'
 import SettingSegmented from './common/SettingSegmented.vue'
 import FeatureStatusRow from './common/FeatureStatusRow.vue'
+import OrderList from './common/OrderList.vue'
 import { moveRecommendHomeSection, normalizeRecommendHomeSectionOrder } from '@renderer/utils/recommendSectionOrder'
 
 const sectionNameKeys = {
@@ -82,6 +71,7 @@ export default {
     SettingRow,
     SettingSegmented,
     FeatureStatusRow,
+    OrderList,
   },
   setup() {
     const t = useI18n()
@@ -131,12 +121,18 @@ export default {
       saveSectionOrder([...RECOMMEND_HOME_SECTION_IDS])
     }
 
-    const getSectionName = section => t(sectionNameKeys[section] ?? section)
+    const sectionItems = computed(() => sectionOrder.value.map(id => ({ id, name: t(sectionNameKeys[id] ?? id) })))
     const getTagKey = tag => getDailySongCategoryTagKey(tag.categoryId, tag.tagId)
 
     const saveDailySongTagKeys = keys => {
       updateSetting({ 'recommend.dailySongCategoryTagKeys': keys })
     }
+
+    const selectedTagItems = computed(() => selectedDailySongTags.value.map(tag => ({
+      id: getTagKey(tag),
+      name: tag.tagName,
+      note: tag.categoryName,
+    })))
 
     const isDailySongTagSelected = tag => selectedDailySongTagKeys.value.includes(getTagKey(tag))
 
@@ -146,9 +142,9 @@ export default {
       saveDailySongTagKeys(keys.includes(tagKey) ? keys.filter(key => key != tagKey) : [...keys, tagKey])
     }
 
-    const moveDailySongTag = (tag, direction) => {
+    const moveDailySongTag = (tagKey, direction) => {
       const keys = [...selectedDailySongTagKeys.value]
-      const index = keys.indexOf(getTagKey(tag))
+      const index = keys.indexOf(tagKey)
       const targetIndex = index + direction
       if (index < 0 || targetIndex < 0 || targetIndex >= keys.length) return
       const target = keys[targetIndex]
@@ -171,27 +167,30 @@ export default {
       try {
         dailySongCategories.value = await getNeteaseDailySongCategories()
       } catch (err) {
-        dailySongCategoryError.value = err?.message ?? t('setting__recommend_daily_song_category_failed')
+        dailySongCategoryError.value = getErrorMessage(err)
       } finally {
         isLoadingDailySongCategories.value = false
       }
     }
 
-    onMounted(() => {
-      void loadDailySongCategories()
-    })
+    // The tags come from the account's own recommendations.
+    watch(isLoggedIn, loggedIn => {
+      if (loggedIn) void loadDailySongCategories()
+    }, { immediate: true })
 
     return {
       appSetting,
       updateSetting,
-      sectionOrder,
+      isLoggedIn,
+      sectionItems,
       dailySongCategories,
       isLoadingDailySongCategories,
       dailySongCategoryError,
       selectedDailySongTags,
+      selectedTagItems,
+      loadDailySongCategories,
       moveSection,
       resetOrder,
-      getSectionName,
       getTagKey,
       isDailySongTagSelected,
       toggleDailySongTag,
@@ -206,154 +205,51 @@ export default {
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
-.orderPanel {
-  max-width: 560px;
-}
-
-.tagPanel {
-  max-width: 720px;
-}
-
-.orderDesc {
-  margin: 0 0 12px;
-  color: var(--color-font-label);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.orderList {
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-flow: column nowrap;
-  gap: 8px;
-  list-style: none;
-}
-
-.orderItem {
-  min-height: 44px;
-  padding: 8px 10px;
-  border: 1px solid rgba(128, 128, 128, .14);
-  border-radius: 8px;
-  background-color: rgba(128, 128, 128, .045);
+.block {
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 10px;
-}
+  justify-items: start;
+  gap: 12px;
+  line-height: 1.5;
 
-.orderIndex {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  color: var(--color-primary);
-  background-color: var(--color-primary-background-hover);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.orderName {
-  min-width: 0;
-  color: var(--color-font);
-  font-size: 13px;
-  font-weight: 700;
-  .mixin-ellipsis-1();
-}
-
-.orderMeta {
-  color: var(--color-font-label);
-  font-size: 12px;
-}
-
-.orderActions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.orderBtn {
-  min-width: 52px;
-}
-
-.resetBtn {
-  margin-top: 12px;
-}
-
-.stateText,
-.errorText {
-  margin: 10px 0 0;
-  color: var(--color-font-label);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.errorText {
-  color: var(--color-primary);
-}
-
-.categoryGroup {
-  margin-top: 14px;
-}
-
-.categoryName {
-  margin: 0 0 8px;
-  color: var(--color-font);
-  font-size: 13px;
-  line-height: 1.3;
-  font-weight: 800;
-}
-
-.tagGrid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.tagChip {
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid rgba(128, 128, 128, .16);
-  border-radius: 999px;
-  color: var(--color-font);
-  background-color: rgba(128, 128, 128, .045);
-  cursor: pointer;
-  transition: color @transition-fast, border-color @transition-fast, background-color @transition-fast, transform @transition-fast;
-
-  &:hover {
-    transform: translateY(-1px);
-    border-color: rgba(128, 128, 128, .28);
+  > ol {
+    justify-self: stretch;
   }
 }
 
-.activeTagChip {
-  color: var(--color-primary);
-  border-color: var(--color-primary);
-  background-color: var(--color-primary-background-hover);
-}
-
-.selectedPanel {
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid rgba(128, 128, 128, .12);
-}
-
-.selectedHead {
-  margin-bottom: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  color: var(--color-font);
+.categoryName {
+  margin: 4px 0 0;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
-.selectedActions {
+.tags {
   display: flex;
-  align-items: center;
+  flex-flow: row wrap;
   gap: 8px;
+  margin-top: 8px;
+}
+.tag {
+  height: 30px;
+  padding: 0 13px;
+  border: none;
+  border-radius: 15px;
+  font-size: 13px;
+  color: var(--color-font);
+  background-color: var(--color-surface-background);
+  box-shadow: inset 0 0 0 1px var(--color-line-strong);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-surface-background-hover);
+  }
+  &[aria-pressed="true"] {
+    color: var(--color-on-accent);
+    background-color: var(--color-accent);
+    box-shadow: none;
+  }
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
 }
 </style>

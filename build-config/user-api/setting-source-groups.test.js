@@ -77,6 +77,8 @@ const createHarness = ({ list = fixtureList(), primary = 'p1', listLoaded = true
     './UserApiModal.vue': {},
     './ApiFallbackSources.vue': {},
     './common/SettingGroup.vue': {},
+    './common/SettingRow.vue': {},
+    './common/SettingSegmented.vue': {},
   })
   return { vm, userApi, appSetting, setApiSource }
 }

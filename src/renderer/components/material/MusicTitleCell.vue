@@ -29,7 +29,7 @@ defineProps<{
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .text {
@@ -38,7 +38,7 @@ defineProps<{
   display: flex;
   flex-flow: column nowrap;
   justify-content: center;
-  gap: 3px;
+  line-height: 1.4;
 }
 
 .titleLine {
@@ -47,6 +47,21 @@ defineProps<{
   align-items: center;
   gap: 4px;
   overflow: hidden;
+  font-size: 14.5px;
+
+  :global(.badge) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    box-sizing: border-box;
+    height: 1.55em;
+    padding: .1em .35em 0;
+    line-height: 1;
+    font-weight: 500;
+    opacity: .95;
+    background-color: var(--color-surface-background);
+  }
 
   :global(.badge + .badge) {
     margin-left: -1px;
@@ -55,12 +70,14 @@ defineProps<{
 
 .title {
   min-width: 0;
+  font-weight: var(--song-title-weight, 500);
+  color: var(--song-title-color, inherit);
   .mixin-ellipsis-1();
 }
 
 .artist {
   color: var(--color-font-label);
-  font-size: .86em;
+  font-size: 12.5px;
   .mixin-ellipsis-1();
 }
 </style>

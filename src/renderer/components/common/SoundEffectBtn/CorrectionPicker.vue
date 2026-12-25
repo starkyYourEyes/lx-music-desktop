@@ -1,21 +1,30 @@
 <template>
-  <div :class="$style.picker" role="region" :aria-label="$t('player__sound_effect_correction')">
+  <div :class="$style.picker" role="region" :aria-label="$t('player__sound_effect_correction')" ignore-tip>
     <div :class="$style.head">
-      <input
-        ref="searchInput"
-        :class="$style.search"
-        type="search"
-        data-field="search"
-        :value="query"
-        :placeholder="$t('player__sound_effect_correction_search')"
-        @input="query = $event.target.value"
-        @keydown.esc="emit('close')"
-      >
-      <base-btn min data-action="import-file" @click="emit('import')">{{ $t('player__sound_effect_correction_import_file') }}</base-btn>
-      <button type="button" :class="$style.close" :aria-label="$t('btn_close')" @click="emit('close')">×</button>
+      <div :class="$style.search">
+        <svg-icon name="ui-search" />
+        <input
+          ref="searchInput"
+          type="search"
+          data-field="search"
+          :value="query"
+          :placeholder="$t('player__sound_effect_correction_search')"
+          @input="query = $event.target.value"
+          @keydown.esc="handleEscape"
+        >
+      </div>
+      <button type="button" class="tool-btn" data-action="import-file" @click="emit('import')">
+        <svg-icon name="ui-import" />{{ $t('player__sound_effect_correction_import_file') }}
+      </button>
+      <button type="button" class="icon-btn" :aria-label="$t('btn_close')" @click="emit('close')">
+        <svg-icon name="ui-close" />
+      </button>
     </div>
-    <p v-if="status" :class="$style.status">{{ status }}</p>
-    <p v-if="error" :class="$style.error" role="alert">{{ error }}</p>
+    <p v-if="error" :class="$style.error" role="alert"><svg-icon name="ui-warning" />{{ error }}</p>
+    <common-empty-state
+      v-if="status" :class="$style.status" compact :loading="isLoading"
+      :icon="loadState == 'failed' ? 'ui-warning' : isLoading ? 'ui-disc' : 'ui-headphones'" :message="status"
+    />
     <ul v-if="results.length" :class="['scroll', $style.list]">
       <li v-for="item in results" :key="item.id">
         <button type="button" :class="$style.row" :data-headphone="item.id" @click="handlePick(item.id)">
@@ -24,31 +33,32 @@
         </button>
       </li>
     </ul>
-    <template v-if="soundEffectState.corrections.length">
+    <template v-else-if="!query.trim() && soundEffectState.corrections.length">
       <h4 :class="$style.subtitle">{{ $t('player__sound_effect_correction_saved') }}</h4>
       <ul :class="['scroll', $style.list]">
-        <li v-for="item in soundEffectState.corrections" :key="item.id" :class="$style.saved">
-          <button
-            type="button"
-            :class="[$style.row, { [$style.active]: item.id == soundEffectState.correction?.id }]"
-            :aria-pressed="item.id == soundEffectState.correction?.id"
-            @click="handleUse(item)"
-          >
+        <li>
+          <button type="button" :class="$style.row" :aria-pressed="!soundEffectState.correction" data-action="detach-correction" @click="handleDetach">
+            <span :class="$style.mark"><svg-icon v-if="!soundEffectState.correction" name="ui-check" /></span>
+            <span :class="$style.name">{{ $t('player__sound_effect_correction_detach') }}</span>
+          </button>
+        </li>
+        <li v-for="item in soundEffectState.corrections" :key="item.id">
+          <button type="button" :class="$style.row" :aria-pressed="item.id == soundEffectState.correction?.id" @click="handleUse(item)">
+            <span :class="$style.mark"><svg-icon v-if="item.id == soundEffectState.correction?.id" name="ui-check" /></span>
             <span :class="$style.name">{{ item.name }}</span>
           </button>
           <button
             type="button"
-            :class="$style.remove"
+            class="icon-btn"
             :data-remove-correction="item.id"
             :aria-label="`${$t('player__sound_effect_correction_remove')} ${item.name}`"
             @click="handleRemove(item)"
           >
-            ×
+            <svg-icon name="ui-trash" />
           </button>
         </li>
       </ul>
     </template>
-    <base-btn v-if="soundEffectState.correction" min :class="$style.detach" data-action="detach-correction" @click="handleDetach">{{ $t('player__sound_effect_correction_detach') }}</base-btn>
   </div>
 </template>
 
@@ -71,15 +81,22 @@ const query = ref('')
 const loadState = ref('loading')
 const error = ref('')
 
-const results = computed(() => loadState.value == 'ready' ? searchHeadphones(query.value, RESULT_LIMIT) : [])
+const results = computed(() => loadState.value == 'ready' && query.value.trim() ? searchHeadphones(query.value, RESULT_LIMIT) : [])
 
 const status = computed(() => {
-  switch (loadState.value) {
-    case 'loading': return t('player__sound_effect_correction_loading')
-    case 'failed': return t('player__sound_effect_correction_load_failed')
-    default: return query.value.trim() && !results.value.length ? t('player__sound_effect_correction_no_results') : ''
-  }
+  if (loadState.value == 'failed') return t('player__sound_effect_correction_load_failed')
+  if (!query.value.trim()) return soundEffectState.corrections.length ? '' : t('player__sound_effect_correction_hint')
+  if (loadState.value == 'loading') return t('player__sound_effect_correction_loading')
+  return results.value.length ? '' : t('player__sound_effect_correction_no_results')
 })
+
+const isLoading = computed(() => loadState.value == 'loading' && !!query.value.trim())
+
+// Escape closes the list, not the whole panel.
+const handleEscape = event => {
+  event.lx_handled = true
+  emit('close')
+}
 
 /** Applies a correction; stays open with a message when the saved list is full. */
 const apply = correction => {
@@ -132,121 +149,141 @@ onMounted(() => {
 </script>
 
 <style lang="less" module>
-.error {
-  margin: 0;
-  font-size: 12px;
-  color: var(--color-button-font-danger, #d33);
-}
+@import './controls.less';
 
 .picker {
+  flex: 1 1 0;
+  min-height: 0;
   display: flex;
   flex-flow: column nowrap;
-  gap: 6px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--color-primary-light-100-alpha-700);
-  font-size: 12px;
+  gap: 8px;
 }
 
 .head {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
 .search {
+  position: relative;
   flex: auto;
   min-width: 0;
-  height: 24px;
-  box-sizing: border-box;
-  padding: 0 8px;
-  font-size: 12px;
-  color: var(--color-font);
-  background-color: var(--color-content-background);
-  border: 1px solid var(--color-primary-light-100-alpha-700);
-  border-radius: 4px;
-  outline: none;
-  &:focus {
-    border-color: var(--color-primary);
+
+  > :global(.svg-icon) {
+    position: absolute;
+    left: 11px;
+    top: 50%;
+    width: 16px;
+    height: 16px;
+    margin-top: -8px;
+    color: var(--color-font-label);
+    pointer-events: none;
+  }
+
+  > input {
+    .mixin-field();
+    width: 100%;
+    height: 34px;
+    padding-left: 34px;
+
+    // The cross that empties the field, in the colour of the text
+    &::-webkit-search-cancel-button {
+      appearance: none;
+      width: 10px;
+      height: 10px;
+      background:
+        linear-gradient(45deg, transparent calc(50% - 1px), currentColor calc(50% - .5px) calc(50% + .5px), transparent calc(50% + 1px)),
+        linear-gradient(-45deg, transparent calc(50% - 1px), currentColor calc(50% - .5px) calc(50% + .5px), transparent calc(50% + 1px));
+      cursor: pointer;
+    }
   }
 }
 
-.close,
-.remove {
+.error {
+  .mixin-error();
   flex: none;
-  border: none;
-  background: transparent;
-  color: var(--color-font-label);
-  font-size: 16px;
-  line-height: 1;
-  padding: 2px 6px;
-  cursor: pointer;
-  &:hover {
-    color: var(--color-font);
-  }
 }
 
 .status {
-  margin: 0;
-  color: var(--color-font-label);
+  flex: none;
 }
 
 .subtitle {
-  margin: 4px 0 0;
-  font-size: 12px;
+  flex: none;
+  margin: 4px 0 -4px;
+  padding: 0 12px;
+  font-size: 13px;
   font-weight: normal;
   color: var(--color-font-label);
 }
 
 .list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  max-height: 150px;
-  overflow-y: auto;
-}
+  flex: 1 1 0;
+  min-height: 0;
+  margin-right: -10px; // the scrollbar stands beside the rows
+  padding-right: 10px;
 
-.saved {
-  display: flex;
-  align-items: center;
+  > li {
+    display: flex;
+    align-items: center;
+    border-radius: @radius-control;
+
+    &:hover {
+      background-color: var(--color-fill);
+    }
+  }
 }
 
 .row {
+  flex: auto;
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
+  gap: 10px;
   min-width: 0;
-  padding: 4px 6px;
+  height: 44px;
+  padding: 0 12px;
   border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--color-font);
-  font-size: 12px;
+  border-radius: @radius-control;
+  font-size: 14px;
   text-align: left;
+  color: var(--color-font);
+  background-color: transparent;
   cursor: pointer;
-  &:hover {
-    background-color: var(--color-primary-light-200-alpha-900);
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
   }
-  &.active {
-    color: var(--color-primary-font);
+
+  &[aria-pressed="true"] {
+    color: var(--color-accent-font);
+  }
+}
+
+// Room for the tick of the one in use
+.mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+
+  > :global(.svg-icon) {
+    display: block;
+    width: 100%;
+    height: 100%;
   }
 }
 
 .name {
   flex: auto;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  .mixin-ellipsis-1();
 }
 
 .source {
   flex: none;
+  font-size: 13px;
   color: var(--color-font-label);
-}
-
-.detach {
-  align-self: flex-start;
 }
 </style>

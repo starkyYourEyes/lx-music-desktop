@@ -15,8 +15,8 @@ export const onSettingChanged = (listener: LX.IpcRendererEventListenerParams<Par
     rendererOff(WIN_LYRIC_RENDERER_EVENT_NAME.on_config_change, listener)
   }
 }
-export const setWindowBounds = (bounds: LX.DesktopLyric.NewBounds) => {
-  rendererSend<LX.DesktopLyric.NewBounds>(WIN_LYRIC_RENDERER_EVENT_NAME.set_win_bounds, bounds)
+export const updateWindowBounds = (request: LX.DesktopLyric.BoundsRequest) => {
+  rendererSend<LX.DesktopLyric.BoundsRequest>(WIN_LYRIC_RENDERER_EVENT_NAME.set_win_bounds, request)
 }
 let previousResizable: boolean | null = null
 export const setWindowResizeable = (resizable: boolean) => {

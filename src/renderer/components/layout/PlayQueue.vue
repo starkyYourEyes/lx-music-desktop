@@ -1,336 +1,399 @@
 <template>
-  <teleport to="#root">
-    <transition enter-active-class="animated-fast fadeIn" leave-active-class="animated-fast fadeOut" @after-leave="handleAfterLeave">
-      <div v-show="show" :class="$style.mask" @click="emit('update:show', false)">
-        <section :class="$style.panel" @click.stop>
-          <header :class="$style.header">
-            <h2>{{ $t('player__play_queue') }}</h2>
-            <span>{{ queueSummary }}</span>
-          </header>
-          <div class="scroll" :class="$style.content">
-            <button
-              v-for="item in currentQueueItems"
-              :key="item.key"
-              type="button"
-              :class="[$style.song, $style.current]"
-              :style="songStyle"
-              @click="handlePlayQueueItem(item)"
-            >
-              <span :class="$style.mark">{{ $t('player__play_queue_current') }}</span>
-              <common-track-artwork :class="$style.artwork" :music-info="item.musicInfo" :size="artworkSize" />
-              <span :class="$style.name">{{ item.musicInfo.name }}</span>
-              <span :class="$style.singer">{{ item.musicInfo.singer }}</span>
-            </button>
-            <template v-if="tempQueueItems.length">
-              <p :class="$style.groupTitle">{{ $t('player__play_queue_later') }}</p>
-              <button
-                v-for="item in tempQueueItems"
-                :key="item.key"
-                type="button"
-                :class="$style.song"
-                :style="songStyle"
-                @click="handlePlayQueueItem(item)"
-              >
-                <span :class="$style.index">{{ item.displayIndex }}</span>
-                <common-track-artwork :class="$style.artwork" :music-info="item.musicInfo" :size="artworkSize" />
-                <span :class="$style.name">{{ item.musicInfo.name }}</span>
-                <span :class="$style.singer">{{ item.musicInfo.singer }}</span>
-              </button>
-            </template>
-            <template v-if="pendingQueueItems.length">
-              <p :class="$style.groupTitle">{{ $t('player__play_queue_pending') }}</p>
-              <button
-                v-for="item in pendingQueueItems"
-                :key="item.key"
-                type="button"
-                :class="$style.song"
-                :style="songStyle"
-                @click="handlePlayQueueItem(item)"
-              >
-                <span :class="$style.index">{{ item.displayIndex }}</span>
-                <common-track-artwork :class="$style.artwork" :music-info="item.musicInfo" :size="artworkSize" />
-                <span :class="$style.name">{{ item.musicInfo.name }}</span>
-                <span :class="$style.singer">{{ item.musicInfo.singer }}</span>
-              </button>
-            </template>
-            <div v-if="!queueItems.length" :class="$style.empty">
-              {{ $t('player__play_queue_empty') }}
-            </div>
-          </div>
-        </section>
+  <div :class="[$style.container, { [$style.overlay]: overlay }]">
+    <!-- Only shown while the queue lies over the page: a click beside the queue closes it. -->
+    <div :class="$style.mask" @click="emit('close')" />
+    <section :class="$style.panel" :aria-label="$t('player__play_queue')" ignore-tip @keydown.esc.stop="emit('close')">
+      <header :class="$style.header">
+        <h2>{{ $t('player__play_queue') }}</h2>
+        <span v-if="remaining">{{ $t('player__play_queue_count', { num: remaining }) }}</span>
+        <button v-if="canLocatePlaying" type="button" class="icon-btn" :aria-label="$t('player__play_queue_locate')" @click="locatePlaying">
+          <svg-icon name="ui-locate" />
+        </button>
+        <button type="button" class="icon-btn" :aria-label="$t('player__play_queue_close')" @click="emit('close')">
+          <svg-icon name="ui-close" />
+        </button>
+      </header>
+
+      <div v-if="current" :class="[$style.row, $style.current]" :style="{ height: `${rowHeight}px` }" aria-current="true">
+        <div :class="$style.song">
+          <common-track-artwork :music-info="current" :size="artworkSize" />
+          <span :class="$style.text">
+            <span :class="$style.name">{{ current?.name }}</span>
+            <span :class="$style.singer">{{ current?.singer }}</span>
+          </span>
+          <material-playing-bars />
+        </div>
       </div>
-    </transition>
-  </teleport>
+
+      <div :class="$style.list">
+        <base-virtualized-list
+          v-if="rows.length"
+          ref="dom_list"
+          v-slot="{ item }: { item: PlayQueueRow }"
+          container-class="scroll"
+          key-name="key"
+          :list="rows"
+          :item-height="rowHeight"
+        >
+          <div v-if="item.type == 'heading'" :class="$style.heading">
+            <span>{{ $t(headings[item.group]) }}</span>
+            <button v-if="item.group == 'later'" type="button" @click="clearTempPlayeList">{{ $t('player__play_queue_clear') }}</button>
+            <span v-else-if="item.group == 'next' && orderHint" :class="$style.hint">{{ $t(orderHint) }}</span>
+          </div>
+          <div v-else :class="[$style.row, { [$style.removable]: item.group == 'later' }]">
+            <button type="button" :class="$style.song" @click="handlePlay(item)">
+              <common-track-artwork :music-info="item.musicInfo" :size="artworkSize" />
+              <span :class="$style.text">
+                <span :class="$style.name">{{ item.musicInfo.name }}</span>
+                <span :class="$style.singer">{{ item.musicInfo.singer }}</span>
+              </span>
+              <span :class="$style.interval">{{ item.musicInfo.interval }}</span>
+            </button>
+            <button v-if="item.group == 'later'" type="button" class="icon-btn" :class="$style.remove" :aria-label="$t('player__play_queue_remove')" @click="removeTempPlayList(item.index)">
+              <svg-icon name="ui-close" />
+            </button>
+          </div>
+        </base-virtualized-list>
+        <p v-else :class="$style.empty">{{ $t('player__play_queue_empty') }}</p>
+      </div>
+    </section>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from '@common/utils/vueTools'
-import { LIST_IDS } from '@common/constants'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from '@common/utils/vueTools'
 import { useMusicRowMetrics } from '@renderer/components/material/useMusicRowMetrics'
-import { playList, playMusicByInfo } from '@renderer/core/player'
-import { getList } from '@renderer/store/player/action'
+import { playList, playMusicByInfo, playTempPlayListItem } from '@renderer/core/player'
+import { party, partyPlayer } from '@renderer/store/party'
+import { clearTempPlayeList, getList, removeTempPlayList } from '@renderer/store/player/action'
 import { playInfo, playMusicInfo, tempPlayList } from '@renderer/store/player/state'
+import { appSetting } from '@renderer/store/setting'
+import useLocatePlaying from '@renderer/utils/compositions/useLocatePlaying'
+import { buildPlayQueueItems, createMusicIdentity, toMusicInfo, type PlayQueueRow, type PlayQueueSong } from './playQueueItems'
 
-interface QueueItem {
-  key: string
-  displayIndex: number
-  listId: string | null
-  listIndex: number
-  musicInfo: LX.Music.MusicInfo
-  isCurrent: boolean
-  isTempPlay: boolean
-  isPlayLater: boolean
-}
-
-const props = defineProps<{
-  show: boolean
+defineProps<{
+  /** Lie over the page instead of taking room beside it. A narrow page always gets it that way. */
+  overlay?: boolean
 }>()
 
-const emit = defineEmits<(event: 'update:show', value: boolean) => void>()
-const { listItemHeight, artworkSize } = useMusicRowMetrics()
-const songStyle = computed(() => ({
-  minHeight: `${listItemHeight.value}px`,
-  gridTemplateColumns: `30px ${artworkSize.value}px minmax(0, 1fr)`,
-}))
+const emit = defineEmits<(event: 'close') => void>()
 
-const toMusicInfo = (musicInfo: LX.Music.MusicInfo | LX.Download.ListItem): LX.Music.MusicInfo => {
-  return 'progress' in musicInfo ? musicInfo.metadata.musicInfo : musicInfo
+const headings = {
+  party: 'player__play_queue_party',
+  later: 'player__play_queue_later',
+  next: 'player__play_queue_pending',
 }
 
-const createMusicIdentity = (musicInfo: LX.Music.MusicInfo | LX.Download.ListItem | null | undefined) => {
-  if (!musicInfo) return ''
-  const targetMusicInfo = toMusicInfo(musicInfo)
-  return `${targetMusicInfo.source}:${targetMusicInfo.id}`
+const { listItemHeight } = useMusicRowMetrics()
+const rowHeight = computed(() => listItemHeight.value - 8)
+const artworkSize = computed(() => rowHeight.value - 14)
+
+const { canLocatePlaying, locatePlaying } = useLocatePlaying()
+
+// The lists are plain arrays, so the queue is rebuilt when a change to the playing one is announced.
+const listRevision = ref(0)
+const handleListUpdate = (ids: string[]) => {
+  if (playInfo.playerListId && ids.includes(playInfo.playerListId)) listRevision.value++
 }
 
-// The panel stays mounted and is only hidden, so build the queue only while it is open (and while it
-// fades out). Reading the list on open also picks up songs added since it was last shown.
-const isOpen = ref(props.show)
-watch(() => props.show, show => { if (show) isOpen.value = true }, { flush: 'sync' })
-const handleAfterLeave = () => {
-  if (!props.show) isOpen.value = false
-}
-
-const queueItems = computed<QueueItem[]>(() => {
-  const items: QueueItem[] = []
-  if (!isOpen.value) return items
-  const currentIdentity = createMusicIdentity(playMusicInfo.musicInfo)
-  const currentListId = playInfo.playerListId
-  const currentList = currentListId ? getList(currentListId) : []
-
-  if (playMusicInfo.musicInfo) {
-    items.push({
-      key: `current-${currentIdentity}`,
-      displayIndex: 0,
-      listId: playMusicInfo.listId,
-      listIndex: playInfo.playIndex,
-      musicInfo: toMusicInfo(playMusicInfo.musicInfo),
-      isCurrent: true,
-      isTempPlay: playMusicInfo.isTempPlay,
-      isPlayLater: false,
-    })
-  }
-
-  tempPlayList.forEach((item, index) => {
-    items.push({
-      key: `later-${index}-${createMusicIdentity(item.musicInfo)}`,
-      displayIndex: index + 1,
-      listId: item.listId,
-      listIndex: -1,
-      musicInfo: toMusicInfo(item.musicInfo),
-      isCurrent: false,
-      isTempPlay: true,
-      isPlayLater: true,
-    })
+const current = computed(() => playMusicInfo.musicInfo && toMusicInfo(playMusicInfo.musicInfo))
+// The room is a new object after every change to it.
+const upcoming = computed(() => party.room && playMusicInfo.musicInfo && partyPlayer.getUpcoming())
+const rows = computed(() => {
+  void listRevision.value
+  const listId = playInfo.playerListId
+  return buildPlayQueueItems({
+    party: upcoming.value,
+    current: playMusicInfo.musicInfo,
+    laterList: tempPlayList,
+    listId,
+    list: listId ? getList(listId) : [],
+    listIndex: playInfo.playerPlayIndex,
   })
+})
+const remaining = computed(() => rows.value.reduce((count, row) => row.type == 'song' ? count + 1 : count, 0))
 
-  if (currentList.length) {
-    const startIndex = Math.max(playInfo.playerPlayIndex + 1, 0)
-    currentList.slice(startIndex).forEach((musicInfo, index) => {
-      const listIndex = startIndex + index
-      const identity = createMusicIdentity(musicInfo)
-      if (identity && identity == currentIdentity) return
-      items.push({
-        key: `pending-${listIndex}-${identity}`,
-        displayIndex: index + 1,
-        listId: currentListId,
-        listIndex,
-        musicInfo: toMusicInfo(musicInfo),
-        isCurrent: false,
-        isTempPlay: false,
-        isPlayLater: false,
-      })
-    })
+// The rows are in list order, which is not always the order they will be played in.
+const orderHint = computed(() => {
+  if (upcoming.value && !upcoming.value.isListOwner) return null
+  switch (appSetting['player.togglePlayMethod']) {
+    case 'random': return 'player__play_queue_random'
+    case 'singleLoop': return 'player__play_toggle_mode_single_loop'
+    case 'none': return 'player__play_toggle_mode_off'
+    default: return null
   }
-
-  return items
 })
 
-const currentQueueItems = computed(() => queueItems.value.filter(item => item.isCurrent))
-const tempQueueItems = computed(() => queueItems.value.filter(item => item.isPlayLater))
-const pendingQueueItems = computed(() => queueItems.value.filter(item => !item.isCurrent && !item.isPlayLater))
-const queueSummary = computed(() => {
-  const count = pendingQueueItems.value.length + tempQueueItems.value.length
-  return count ? window.i18n.t('player__play_queue_count', { num: count }) : window.i18n.t('player__play_queue_empty')
-})
+const dom_list = ref<{ scrollTo: (top: number) => void } | null>(null)
+const scrollToTop = () => { void nextTick(() => { dom_list.value?.scrollTo(0) }) }
+watch(() => playInfo.playerListId, scrollToTop)
 
-const handlePlayQueueItem = (item: QueueItem) => {
-  if (item.isCurrent) return
-  if (!item.isPlayLater && item.listId && item.listId != LIST_IDS.PLAY_LATER && item.listIndex > -1) {
-    playList(item.listId, item.listIndex)
-    emit('update:show', false)
-    return
+const handlePlay = (row: PlayQueueSong) => {
+  if (row.group == 'party' || row.index < 0) {
+    if (party.isConnected) partyPlayer.playQueueItem(row.index)
+    // Without the room every device plays on its own.
+    else playMusicByInfo(row.musicInfo, { clearTempList: false })
+  } else if (row.group == 'later') playTempPlayListItem(row.index)
+  else if (row.listId) {
+    // The list may have changed after this row was built.
+    const identity = createMusicIdentity(row.musicInfo)
+    const list = getList(row.listId)
+    const index = createMusicIdentity(list[row.index]) == identity
+      ? row.index
+      : list.findIndex(musicInfo => createMusicIdentity(musicInfo) == identity)
+    if (index < 0) return
+    playList(row.listId, index)
   }
-
-  playMusicByInfo(item.musicInfo, {
-    listId: item.listId,
-    isTempPlay: true,
-    clearTempList: false,
-  })
-  emit('update:show', false)
+  scrollToTop()
 }
+
+onMounted(() => {
+  window.app_event.on('myListUpdate', handleListUpdate)
+})
+onBeforeUnmount(() => {
+  window.app_event.off('myListUpdate', handleListUpdate)
+})
 </script>
 
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
+.container {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: 330px;
+  margin-right: 12px;
+}
+
 .mask {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
-  pointer-events: auto;
+  display: none;
 }
 
 .panel {
-  position: absolute;
-  right: 18px;
-  bottom: 92px;
-  width: min(390px, calc(100vw - 36px));
-  height: min(430px, calc(100vh - 132px));
-  min-height: 240px;
+  height: 100%;
   display: flex;
   flex-flow: column nowrap;
   overflow: hidden;
-  border-radius: 8px;
-  background-color: var(--color-surface-background);
-  border: 1px solid var(--color-glass-border);
-  box-shadow: 0 16px 46px rgba(0, 0, 0, 0.18);
-  backdrop-filter: saturate(180%) blur(24px);
+  border-radius: @radius-panel @radius-panel 0 0;
+  background-color: color-mix(in srgb, var(--color-raised-background) 90%, transparent);
+  animation: queue-enter .18s ease-out;
+}
+
+@keyframes queue-enter {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+.over-the-page() {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  width: auto;
+  margin: 0;
+
+  .mask {
+    position: absolute;
+    inset: 0;
+    display: block;
+  }
+
+  .panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 320px;
+    height: auto;
+    border-radius: @radius-panel 0 0 0;
+    background-color: var(--color-raised-background);
+    box-shadow: var(--shadow-pop);
+  }
+}
+
+.overlay {
+  .over-the-page();
+}
+
+// Beside a page this narrow the queue would leave too little of it.
+@container page-region (max-width: 940px) {
+  .container {
+    .over-the-page();
+  }
 }
 
 .header {
   flex: none;
-  min-height: 54px;
-  padding: 12px 14px;
+  height: 48px;
+  padding: 0 6px 0 16px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border-bottom: var(--color-list-header-border-bottom);
 
   h2 {
-    margin: 0;
+    flex: none;
     font-size: 15px;
-    font-weight: 700;
-    color: var(--color-font);
+    font-weight: 650;
   }
 
   span {
+    flex: auto;
     min-width: 0;
-    font-size: 12px;
+    margin-left: 8px;
+    font-size: 12.5px;
     color: var(--color-font-label);
     .mixin-ellipsis-1();
   }
+
+  h2 + button {
+    margin-left: auto;
+  }
 }
 
-.content {
-  flex: auto;
-  min-height: 0;
-  padding: 8px;
-  box-sizing: border-box;
-}
-
-.song {
-  width: 100%;
-  border: none;
-  border-radius: 6px;
-  padding: 7px 8px;
-  display: grid;
-  grid-template-areas:
-    "index artwork name"
-    "index artwork singer";
-  gap: 2px 8px;
-  background-color: transparent;
-  color: var(--color-font);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color @transition-fast, opacity @transition-fast;
+.row {
+  position: relative;
+  height: 100%;
+  margin: 0 6px;
+  border-radius: @radius-control;
 
   &:hover {
-    background-color: var(--color-button-background-hover);
-  }
-
-  &:active {
-    opacity: .72;
+    background-color: var(--color-fill);
   }
 }
 
 .current {
-  background-color: var(--color-button-background);
-  cursor: default;
+  flex: none;
+  color: var(--color-accent-font);
 
+  &,
   &:hover {
-    background-color: var(--color-button-background);
+    background-color: var(--color-fill-strong);
+  }
+
+  .name {
+    color: var(--color-accent-font);
+    font-weight: 650;
   }
 }
 
-.index,
-.mark {
-  grid-area: index;
-  align-self: center;
-  justify-self: center;
-  color: var(--color-font-label);
-  font-size: 12px;
+.song {
+  width: 100%;
+  height: 100%;
+  padding: 0 10px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: none;
+  border-radius: @radius-control;
+  background: none;
+  text-align: left;
 }
 
-.mark {
-  color: var(--color-primary);
-  font-weight: 700;
+button.song {
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+  }
 }
 
-.artwork {
-  grid-area: artwork;
-  align-self: center;
+.text {
+  flex: auto;
+  min-width: 0;
+  display: flex;
+  flex-flow: column nowrap;
 }
 
 .name {
-  grid-area: name;
-  font-size: 13px;
-  line-height: 1.3;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--color-font);
   .mixin-ellipsis-1();
 }
 
 .singer {
-  grid-area: singer;
-  font-size: 12px;
-  line-height: 1.3;
+  font-size: 12.5px;
+  line-height: 1.4;
   color: var(--color-font-label);
   .mixin-ellipsis-1();
 }
 
-.groupTitle {
-  margin: 12px 8px 5px;
-  font-size: 12px;
+.interval {
+  flex: none;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--color-font-label);
 }
 
-.empty {
+.remove {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  opacity: 0;
+}
+
+.removable:hover,
+.removable:focus-within {
+  .remove {
+    opacity: 1;
+  }
+
+  // The button takes its place.
+  .interval {
+    visibility: hidden;
+  }
+}
+
+.list {
+  flex: auto;
+  min-height: 0;
+}
+
+.heading {
   height: 100%;
-  min-height: 160px;
+  box-sizing: border-box;
+  padding: 0 16px 7px;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  font-weight: 500;
   color: var(--color-font-label);
+
+  span {
+    .mixin-ellipsis-1();
+  }
+
+  button {
+    flex: none;
+    margin: 0 -6px -2px 0;
+    padding: 2px 6px;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    font-size: 12.5px;
+    cursor: pointer;
+
+    &:hover {
+      background-color: var(--color-fill-strong);
+    }
+  }
+}
+
+.hint {
+  font-weight: 400;
+}
+
+.empty {
+  padding: 48px 16px;
+  text-align: center;
   font-size: 13px;
+  color: var(--color-font-label);
 }
 </style>

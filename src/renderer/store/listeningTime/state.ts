@@ -1,19 +1,11 @@
 import { reactive } from '@common/utils/vueTools'
-import type { ListeningStatsV1 } from '@common/storage/playback'
+import type { ListeningOverviewV1 } from '@common/storage/playback'
 
-const emptyBucket = () => ({
-  baselinePlayedMs: 0,
-  livePlayedMs: 0,
-  baselineActiveMs: 0,
-  liveActiveMs: 0,
-  playedMs: 0,
-  activeMs: 0,
-})
-
-export const listeningTimeStats = reactive<ListeningStatsV1>({
+export const listeningTimeStats = reactive<ListeningOverviewV1>({
   version: 1,
-  total: emptyBucket(),
+  total: { playedMs: 0 },
   daily: [],
   tracks: [],
   updatedAtMs: 0,
+  devices: [],
 })

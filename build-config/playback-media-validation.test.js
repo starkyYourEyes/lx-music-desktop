@@ -311,6 +311,96 @@ test('resource binding disables autoplay and pauses when shouldPlay is false', (
   assert.equal(harness.audioOperations.includes('play'), false)
 })
 
+test('a song that is only loaded ahead is not started by the loading watchdog', async() => {
+  const clock = createFakeClock(0)
+  const harness = createPlayerHarness({ clock, autoSkip: true, directPreloadUrl: 'file:///local.mp3' })
+  await harness.setMusicUrl(localMusic, { shouldPlay: false })
+  const resource = harness.currentResource()
+  harness.emitLoadstart(resource)
+  assert.equal(harness.statuses.at(-1), 'player__loading')
+  harness.emitLoadeddata(resource)
+  harness.emitCanplay(resource)
+  assert.equal(harness.statuses.at(-1), '')
+  for (let count = 0; count < 3; count++) {
+    clock.advance(25_000)
+    await harness.flush()
+  }
+  assert.equal(harness.currentResource(), resource)
+  assert.deepEqual([harness.legacyRefreshCalls, harness.autoSkipCalls], [0, 0])
+  assert.equal(harness.audioOperations.includes('play'), false)
+})
+
+test('the loading watchdog still restarts a song that should sound', async() => {
+  const clock = createFakeClock(0)
+  const harness = createPlayerHarness({ clock, autoSkip: true, directPreloadUrl: 'file:///local.mp3' })
+  await harness.setMusicUrl(localMusic, { shouldPlay: false })
+  harness.emitLoadstart(harness.currentResource())
+  harness.setPlaybackIntent(true)
+  clock.advance(25_000)
+  await harness.flush()
+  assert.equal(harness.legacyRefreshCalls, 1)
+  assert.equal(harness.audioOperations.at(-1), 'play')
+  harness.emitLoadstart(harness.currentResource())
+  clock.advance(25_000)
+  assert.equal(harness.autoSkipCalls, 1)
+})
+
+test('a song that hangs while it is loaded ahead is loaded again once it should sound', async() => {
+  const clock = createFakeClock(0)
+  const harness = createPlayerHarness({ clock, autoSkip: true, directPreloadUrl: 'file:///local.mp3' })
+  await harness.setMusicUrl(localMusic, { shouldPlay: false })
+  harness.emitLoadstart(harness.currentResource())
+  for (let count = 0; count < 3; count++) clock.advance(25_000)
+  await harness.flush()
+  assert.equal(harness.legacyRefreshCalls, 0)
+  harness.setPlaybackIntent(true)
+  clock.advance(25_000)
+  await harness.flush()
+  assert.equal(harness.legacyRefreshCalls, 1)
+  assert.equal(harness.audioOperations.at(-1), 'play')
+})
+
+test('a song that has loaded ahead starts without being loaded again', async() => {
+  const clock = createFakeClock(0)
+  const harness = createPlayerHarness({ clock, autoSkip: true, directPreloadUrl: 'file:///local.mp3' })
+  await harness.setMusicUrl(localMusic, { shouldPlay: false })
+  const resource = harness.currentResource()
+  harness.emitLoadstart(resource)
+  harness.emitLoadeddata(resource)
+  clock.advance(24_900)
+  harness.setPlaybackIntent(true)
+  clock.advance(100)
+  await harness.flush()
+  assert.equal(harness.currentResource(), resource)
+})
+
+test('a retry after a media error stays silent while the song is not meant to sound', async() => {
+  for (const shouldPlay of [true, false]) {
+    const harness = createPlayerHarness({ directPreloadUrl: 'file:///local.mp3' })
+    await harness.setMusicUrl(localMusic)
+    const resource = harness.currentResource()
+    harness.setPlaybackIntent(shouldPlay)
+    harness.audioOperations.length = 0
+    await harness.emitError(resource, 2)
+    await harness.flush()
+    assert.notEqual(harness.currentResource(), resource)
+    assert.equal(harness.audioOperations.includes('play'), shouldPlay)
+  }
+})
+
+test('the source that replaces a failed one follows the latest wish to play', async() => {
+  for (const shouldPlay of [true, false]) {
+    const harness = createPlayerHarness({ sourceUrls: ['https://audio/bad', 'https://audio/good'] })
+    const failed = await harness.bindCandidate('https://audio/bad')
+    harness.setPlaybackIntent(false)
+    harness.setPlaybackIntent(shouldPlay)
+    harness.audioOperations.length = 0
+    harness.emitError(failed)
+    await harness.waitForBoundCandidate('https://audio/good')
+    assert.equal(harness.audioOperations.includes('play'), shouldPlay)
+  }
+})
+
 test('loadedmetadata seek is one-shot and generation guarded across replacement', () => {
   const harness = createPlayerHarness()
   const oldResource = harness.bindResource(

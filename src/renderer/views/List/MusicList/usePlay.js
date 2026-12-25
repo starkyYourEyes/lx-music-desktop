@@ -1,5 +1,6 @@
 import { addTempPlayList } from '@renderer/store/player/action'
 import { playList } from '@renderer/core/player'
+import { addToPartyQueue } from '@renderer/core/party'
 
 export default ({ props, selectedList, list, removeAllSelect }) => {
   let clickTime = 0
@@ -16,6 +17,17 @@ export default ({ props, selectedList, list, removeAllSelect }) => {
     } else {
       addTempPlayList([{ listId: props.listId, musicInfo: list.value[index] }])
     }
+  }
+
+  const handlePlayMusicNext = (index, single) => {
+    const musicInfos = selectedList.value.length && !single ? selectedList.value : [list.value[index]]
+    addTempPlayList(musicInfos.map(musicInfo => ({ listId: props.listId, musicInfo, isTop: true })))
+    if (musicInfos === selectedList.value) removeAllSelect()
+  }
+
+  const handleAddToPartyQueue = index => {
+    addToPartyQueue(selectedList.value.length ? selectedList.value : [list.value[index]])
+    removeAllSelect()
   }
 
   const doubleClickPlay = index => {
@@ -35,6 +47,8 @@ export default ({ props, selectedList, list, removeAllSelect }) => {
   return {
     handlePlayMusic,
     handlePlayMusicLater,
+    handlePlayMusicNext,
+    handleAddToPartyQueue,
     doubleClickPlay,
   }
 }

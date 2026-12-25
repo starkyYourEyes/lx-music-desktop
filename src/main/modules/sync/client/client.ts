@@ -151,7 +151,6 @@ const heartbeatTools = {
 
 
 let client: LX.Sync.Client.Socket | null
-export const getClient = () => client
 // let listSyncPromise: Promise<void>
 export const connect = (urlInfo: LX.Sync.Client.UrlInfo, keyInfo: LX.Sync.ClientKeyInfo) => {
   client = new WebSocket(`${urlInfo.wsProtocol}//${urlInfo.hostPath}/socket?i=${encodeURIComponent(keyInfo.clientId)}&t=${encodeURIComponent(aesEncrypt(
@@ -212,6 +211,7 @@ export const connect = (urlInfo: LX.Sync.Client.UrlInfo, keyInfo: LX.Sync.Client
   client.remoteQueueDislike = syncRpc.createQueueRemote('dislike')
   client.remoteQueueParty = syncRpc.createQueueRemote('party')
   client.remoteQueueListProfile = syncRpc.createQueueRemote('listProfile')
+  client.remoteQueueListeningTime = syncRpc.createQueueRemote('listeningTime')
 
   client.addEventListener('message', ({ data }) => {
     if (data == 'ping') return
@@ -250,6 +250,7 @@ export const connect = (urlInfo: LX.Sync.Client.UrlInfo, keyInfo: LX.Sync.Client
       dislike: false,
       party: false,
       listProfile: false,
+      listeningTime: false,
     }
     disconnected = false
     sendSyncStatus({

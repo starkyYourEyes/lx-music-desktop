@@ -1,209 +1,120 @@
-import { debounce } from '@common/utils'
+import type { PartyNotice } from '@common/party/player'
+import type { PlaybackErrorIntent, PlaybackPauseReason, PlaybackSeekOrigin, PlaybackSelectionIntent } from '@common/storage/playback'
 import { onBeforeUnmount } from '@common/utils/vueTools'
-import { setPlaybackRate as setLyricPlaybackRate } from '@renderer/core/lyric'
-import { pause, play, playMusicByInfo, getLoadedMusicIdentity } from '@renderer/core/player'
-import { setCurrentTime, setPlaybackRate as setTrackPlaybackRate } from '@renderer/plugins/player'
-import { syncPartyPlayback, canControlPartyPlayback, loadPartyState } from '@renderer/core/party'
-import { playProgress } from '@renderer/store/player/playProgress'
+import { applyPartyState, clearPartyNotice, loadPartyState, showPartyNotice, syncPartyPlayback, updatePartyMember } from '@renderer/core/party'
+import { getNextPlayMusicInfo, pause, play, playNext, playPartyMusic } from '@renderer/core/player'
+import { getCurrentTime, getDuration, isEmpty, onTimeupdate, pausing } from '@renderer/plugins/player'
+import { partyPlayer } from '@renderer/store/party'
 import { playbackRate } from '@renderer/store/player/playbackRate'
+import { playProgress, setProgress } from '@renderer/store/player/playProgress'
 import { isPlay, playMusicInfo } from '@renderer/store/player/state'
-import { party, setPartyState } from '@renderer/store/party'
+import { appSetting } from '@renderer/store/setting'
 import { onPartyAction } from '@renderer/utils/ipc'
 
-const LOCAL_SYNC_GUARD_MS = 1_500
-const LOCAL_MUSIC_SWITCH_PLAY_INTENT_MS = 15_000
-const SEEK_DIFF_MAX_S = 1.2
-
-const normalizeMusicInfo = (
-  musicInfo: LX.Player.PlayMusicInfo['musicInfo'] | LX.Party.PlaybackState['currentMusic'],
-): LX.Music.MusicInfo | null => {
-  if (!musicInfo) return null
-  return 'progress' in musicInfo ? musicInfo.metadata.musicInfo : musicInfo
+const notices: Record<PartyNotice, string> = {
+  host_only: '只有房主能控制播放',
+  song_failed: '这首歌在本机放不出来或者不完整，会等大家一起放下一首',
+  too_many_failed: '接连几首歌都放不出来，先暂停了',
+  sync_failed: '刚才的操作没有同步到房间，已经回到房间的进度',
+  away: '本机停下了，房间里的其他人还在听。按播放可以接着一起听',
+  still_in_room: '你还在一起听的房间里，点播放栏上的耳机按钮可以接着听',
+  dismissed: '房主解散了一起听的房间',
+  removed: '你被房主移出了一起听的房间',
+  closed: '你已经不在一起听的房间里了',
 }
+/** 说的是刚才的操作，看过就行 */
+const BRIEF_NOTICES: PartyNotice[] = ['host_only', 'sync_failed']
 
-const createMusicIdentity = (
-  musicInfo: LX.Player.PlayMusicInfo['musicInfo'] | LX.Party.PlaybackState['currentMusic'],
-) => {
-  const targetMusicInfo = normalizeMusicInfo(musicInfo)
-  return targetMusicInfo ? `${targetMusicInfo.source}:${targetMusicInfo.id}` : ''
-}
-
-const getQueueCurrentIndex = (
-  room: LX.Party.RoomSnapshot | null,
-  musicInfo: LX.Player.PlayMusicInfo['musicInfo'] | LX.Party.PlaybackState['currentMusic'],
-) => {
-  const identity = createMusicIdentity(musicInfo)
-  if (!room || !identity || !room.playback.queue.length) return -1
-  return room.playback.queue.findIndex(item => createMusicIdentity(item.musicInfo) === identity)
-}
-
-const isSameMusic = (
-  left: LX.Player.PlayMusicInfo['musicInfo'] | LX.Music.MusicInfo | null,
-  right: LX.Music.MusicInfo | null,
-) => {
-  const current = normalizeMusicInfo(left)
-  if (!current || !right) return current == right
-  return current.id === right.id && current.source === right.source
-}
-
-const getRemoteProgress = (playback: LX.Party.PlaybackState) => {
-  if (!playback.playing) return playback.progress
-  return playback.progress + Math.max(0, Date.now() - playback.progressAt) * playback.rate
-}
+const isUserSeek = (origin: PlaybackSeekOrigin) => origin == 'bar' || origin == 'hotkey' || origin == 'media_session' || origin == 'lyric'
 
 export default () => {
-  let localSyncGuardUntil = 0
-  let localMusicSwitchPlayUntil = 0
-  let localMusicSwitchIdentity = ''
-  let lastAppliedPlaybackKey = ''
+  partyPlayer.bind({
+    getMusic() {
+      const { musicInfo } = playMusicInfo
+      return musicInfo && 'progress' in musicInfo ? musicInfo.metadata.musicInfo : musicInfo
+    },
+    getTime: () => isEmpty() ? playProgress.nowPlayTime : getCurrentTime(),
+    getDuration,
+    getRate: () => playbackRate.value,
+    isPlaying: () => isPlay.value && !pausing(),
+    isStopped: () => window.lx.isPlayedStop,
+    clearStop() { window.lx.isPlayedStop = false },
+    load(musicInfo, { time, duration, isPlaying, track }) {
+      playPartyMusic(musicInfo, { track, startTime: time, shouldPlay: isPlaying })
+      setProgress(time, duration)
+    },
+    play() { play('remote') },
+    pause() { pause('remote') },
+    seek(time) { window.app_event.setProgress(time, 'party') },
+    setRate(rate) { window.app_event.setPlaybackRate(rate ?? appSetting['player.playbackRate']) },
+    playNext(reason) {
+      if (reason == 'user') void playNext()
+      else if (reason == 'ended') void playNext({ automatic: true, reason: 'natural_end', startReason: 'auto' })
+      else if (appSetting['player.autoSkipOnError']) void playNext({ automatic: true, reason: 'error', startReason: 'auto' })
+    },
+    getNext: async() => getNextPlayMusicInfo(),
+    send: syncPartyPlayback,
+    report(input) {
+      // 又跟着房间了。房间停着的话不会出声，说本机停下了的提示要在这里去掉。重新连上时补发的不算
+      if (input.isAway === false && input.failedSongVersion == null) clearPartyNotice()
+      updatePartyMember(input).catch(() => {})
+    },
+    notify(notice) { showPartyNotice(notices[notice], BRIEF_NOTICES.includes(notice)) },
+    delay(callback, ms) {
+      const timer = setTimeout(() => { callback() }, ms)
+      return () => { clearTimeout(timer) }
+    },
+  })
 
-  const guardLocalSync = () => {
-    localSyncGuardUntil = Date.now() + LOCAL_SYNC_GUARD_MS
-  }
-
-  const markLocalMusicSwitchPlayIntent = () => {
-    if (Date.now() < localSyncGuardUntil) return
-    localMusicSwitchIdentity = createMusicIdentity(playMusicInfo.musicInfo)
-    localMusicSwitchPlayUntil = Date.now() + LOCAL_MUSIC_SWITCH_PLAY_INTENT_MS
-  }
-
-  const clearLocalMusicSwitchPlayIntent = () => {
-    localMusicSwitchPlayUntil = 0
-    localMusicSwitchIdentity = ''
-  }
-
-  const hasLocalMusicSwitchPlayIntent = () => {
-    return Date.now() < localMusicSwitchPlayUntil &&
-      !!localMusicSwitchIdentity &&
-      localMusicSwitchIdentity === createMusicIdentity(playMusicInfo.musicInfo)
-  }
-
-  const buildPlaybackPayload = (): LX.Party.PlaybackUpdateInput => {
-    const musicInfo = normalizeMusicInfo(playMusicInfo.musicInfo)
-    const currentIndex = getQueueCurrentIndex(party.room, playMusicInfo.musicInfo)
-    return {
-      currentMusic: musicInfo,
-      currentIndex,
-      playing: musicInfo ? isPlay.value || hasLocalMusicSwitchPlayIntent() : false,
-      progress: Math.round(playProgress.nowPlayTime * 1000),
-      progressAt: Date.now(),
-      duration: playProgress.maxPlayTime ? Math.round(playProgress.maxPlayTime * 1000) : null,
-      rate: playbackRate.value,
+  const handleMusicToggled = ({ startReason }: PlaybackSelectionIntent) => {
+    switch (startReason) {
+      case 'select':
+      case 'next':
+      case 'previous':
+      case 'auto':
+        partyPlayer.onSelect(startReason)
     }
   }
-
-  const syncPlaybackNow = async(force = false) => {
-    if (Date.now() < localSyncGuardUntil) return
-    if (!party.room) return
-    if (!force && !canControlPartyPlayback()) return
-    try {
-      await syncPartyPlayback(buildPlaybackPayload())
-    } catch {}
+  const handlePlaying = () => {
+    // 又出声了，停下、放不出来这些提示就过时了
+    clearPartyNotice()
+    partyPlayer.onPlaying()
   }
-
-  const syncPlayback = debounce((force = false) => {
-    void syncPlaybackNow(force)
-  }, 260)
-
-  const trySeedRoomPlayback = (room: LX.Party.RoomSnapshot | null) => {
-    if (!room) return
-    if (room.playback.currentMusic) return
-    if (!normalizeMusicInfo(playMusicInfo.musicInfo)) return
-    if (!canControlPartyPlayback(room)) return
-    syncPlayback(true)
+  const handlePause = (reason: PlaybackPauseReason) => {
+    if (reason != 'remote') partyPlayer.onPause(reason == 'user' && !window.lx.isPlayedStop)
   }
-
-  const applyRemotePlayback = (room: LX.Party.RoomSnapshot | null) => {
-    if (!room?.playback.currentMusic) return
-    if (room.playback.operator?.clientId && room.playback.operator.clientId === party.selfClientId) return
-
-    const playbackKey = `${room.roomId}:${room.playback.version}`
-    if (lastAppliedPlaybackKey === playbackKey) return
-    lastAppliedPlaybackKey = playbackKey
-
-    const remoteMusic = room.playback.currentMusic
-    const remoteProgress = getRemoteProgress(room.playback) / 1000
-    const remoteDuration = room.playback.duration == null ? undefined : room.playback.duration / 1000
-    const remoteMusicIdentity = createMusicIdentity(remoteMusic)
-    const shouldReplaceMusic =
-      !isSameMusic(playMusicInfo.musicInfo, remoteMusic) ||
-      getLoadedMusicIdentity() !== remoteMusicIdentity
-    const shouldSeek =
-      shouldReplaceMusic ||
-      !isPlay.value ||
-      !room.playback.playing ||
-      Math.abs(playProgress.nowPlayTime - remoteProgress) > SEEK_DIFF_MAX_S
-
-    guardLocalSync()
-
-    if (shouldReplaceMusic) {
-      playMusicByInfo(remoteMusic, {
-        listId: null,
-        isTempPlay: true,
-        clearTempList: true,
-        startTime: remoteProgress,
-        startReason: 'remote',
-      })
-    }
-
-    window.app_event.setPlaybackRate(room.playback.rate)
-    setTrackPlaybackRate(room.playback.rate)
-    setLyricPlaybackRate(room.playback.rate)
-
-    if (shouldSeek) {
-      window.app_event.setProgress(remoteProgress, 'party', remoteDuration)
-      setCurrentTime(remoteProgress)
-    }
-
-    if (!shouldReplaceMusic) {
-      if (room.playback.playing) play('remote')
-      else if (isPlay.value) pause('remote')
-    }
+  const handleStop = () => {
+    partyPlayer.onPause(!window.lx.isPlayedStop)
   }
-
-  const handlePartyState = (state: LX.Party.StatePayload, shouldApplyPlayback = true) => {
-    setPartyState(state)
-    if (!state.room) lastAppliedPlaybackKey = ''
-    trySeedRoomPlayback(state.room)
-    if (shouldApplyPlayback) applyRemotePlayback(state.room)
+  const handleSetProgress = (time: number, origin: PlaybackSeekOrigin) => {
+    if (isUserSeek(origin)) partyPlayer.onSeek(time)
+  }
+  const handleError = ({ recoverable }: PlaybackErrorIntent) => {
+    if (!recoverable) partyPlayer.onFailed()
   }
 
   const removePartyAction = onPartyAction(({ params }) => {
-    if (params.action !== 'state') return
-    handlePartyState(params.data)
+    if (params.action == 'state') applyPartyState(params.data)
   })
-
-  const handleSyncPlayback = () => {
-    syncPlayback()
-  }
-  const handleMusicToggled = () => {
-    markLocalMusicSwitchPlayIntent()
-    syncPlayback()
-  }
-  const handlePlay = () => {
-    clearLocalMusicSwitchPlayIntent()
-    syncPlayback()
-  }
-
+  const removeTimeupdate = onTimeupdate(() => { partyPlayer.onProgress() })
   window.app_event.on('musicToggled', handleMusicToggled)
-  window.app_event.on('play', handlePlay)
-  window.app_event.on('pause', handleSyncPlayback)
-  window.app_event.on('stop', handleSyncPlayback)
-  window.app_event.on('setProgress', handleSyncPlayback)
-  window.app_event.on('setPlaybackRate', handleSyncPlayback)
+  // usePlayer 先收到这个事件，这时 isPlay 已经是真的
+  window.app_event.on('play', handlePlaying)
+  window.app_event.on('playbackPauseRequested', handlePause)
+  window.app_event.on('stop', handleStop)
+  window.app_event.on('setProgress', handleSetProgress)
+  window.app_event.on('playbackError', handleError)
 
   onBeforeUnmount(() => {
     removePartyAction()
+    removeTimeupdate()
     window.app_event.off('musicToggled', handleMusicToggled)
-    window.app_event.off('play', handlePlay)
-    window.app_event.off('pause', handleSyncPlayback)
-    window.app_event.off('stop', handleSyncPlayback)
-    window.app_event.off('setProgress', handleSyncPlayback)
-    window.app_event.off('setPlaybackRate', handleSyncPlayback)
+    window.app_event.off('play', handlePlaying)
+    window.app_event.off('playbackPauseRequested', handlePause)
+    window.app_event.off('stop', handleStop)
+    window.app_event.off('setProgress', handleSetProgress)
+    window.app_event.off('playbackError', handleError)
   })
 
-  return async() => {
-    const state = await loadPartyState()
-    handlePartyState(state)
-  }
+  return loadPartyState
 }

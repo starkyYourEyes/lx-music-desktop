@@ -1,14 +1,10 @@
 <template>
   <div v-show="!isFullscreen" ref="dom_btns" :class="$style.control">
-    <button type="button" :class="[$style.btn, $style.min]" :aria-label="$t('min')" ignore-tip :title="$t('min')" @click="minWindow">
-      <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" height="60%" viewBox="0 0 24 24" space="preserve">
-        <use xlink:href="#icon-window-minimize-2" />
-      </svg>
+    <button type="button" class="icon-btn" :class="$style.btn" :aria-label="$t('min')" ignore-tip :title="$t('min')" @click="minWindow">
+      <svg-icon name="ui-minimize" />
     </button>
-    <button type="button" :class="[$style.btn, $style.close]" :aria-label="$t('close')" ignore-tip :title="$t('close')" @click="closeWindow">
-      <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" height="60%" viewBox="0 0 24 24" space="preserve">
-        <use xlink:href="#icon-window-close-2" />
-      </svg>
+    <button type="button" class="icon-btn" :class="[$style.btn, $style.close]" :aria-label="$t('close')" ignore-tip :title="$t('close')" @click="closeWindow">
+      <svg-icon name="ui-close" />
     </button>
   </div>
 </template>
@@ -58,35 +54,24 @@ onBeforeUnmount(() => {
 
 
 <style lang="less" module>
-@import '@renderer/assets/styles/layout.less';
-
 .control {
   display: flex;
-  align-self: flex-start;
+  margin-left: auto;
   -webkit-app-region: no-drag;
-  height: 30px;
 
   .btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    position: relative;
-    width: 46px;
-    height: 30px;
-    background: none;
-    border: none;
-    outline: none;
-    padding: 1px;
-    cursor: pointer;
+    --color-on-close: oklch(from var(--color-btn-close) clamp(0.2, (0.62 - l) * 1000, 1) 0 0);
     color: var(--color-font-label);
-    transition: background-color 0.2s ease-in-out;
-    &.hover {
-      &.min, &.max {
-        background-color: var(--color-button-background-hover);
-      }
-      &.close {
-        background-color: var(--color-btn-close);
-      }
+
+    // The pointer never "leaves" a window that it minimises, so the hover state is a class
+    // that goes away when the window comes back.
+    &:hover:not(.hover) {
+      background-color: transparent;
+    }
+
+    &.close.hover {
+      color: var(--color-on-close);
+      background-color: var(--color-btn-close);
     }
   }
 }

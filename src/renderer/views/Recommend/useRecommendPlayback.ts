@@ -8,7 +8,7 @@ import { isLoadingPrivateFm, isPrivateFmMode } from '@renderer/store/privateFm/s
 import { playDailyRecommend } from '@renderer/store/dailyRecommend/action'
 import { isDailyRecommendPlayingList, isLoadingDailyRecommend } from '@renderer/store/dailyRecommend/state'
 import { pause, play, playList } from '@renderer/core/player'
-import { playSongListDetail } from '@renderer/views/songList/Detail/action'
+import { usePlaylistPlayback } from '@renderer/views/songList/usePlaylistPlayback'
 import { HOME_SIMILAR_SONGS_TEMP_LIST_ID, HOME_STYLE_SONGS_TEMP_LIST_ID } from './constants'
 import { toCloneable } from './utils'
 import type { RecommendCard } from './types'
@@ -20,29 +20,24 @@ export const useRecommendPlayback = ({
 }: {
   homeStyleSongs: { value: LX.Music.MusicInfoOnline[] }
   homeSimilarSongs: { value: LX.Music.MusicInfoOnline[] }
+  /** Takes a sentence for the listener. What went wrong exactly goes to the log. */
   setError: (message: string) => void
 }) => {
   const route = useRoute()
   const router = useRouter()
+  const { getPlayState, isLoading, togglePlaylist } = usePlaylistPlayback()
+
   const isPrivateFmPlaying = () => isPrivateFmMode.value && isPlay.value
   const isDailyRecommendPlaying = () => isDailyRecommendPlayingList.value && isPlay.value
   const isSongSectionPlayingList = (tempListId: string) => playInfo.playerListId == LIST_IDS.TEMP && tempListMeta.id == tempListId
-  const isStyleSongsPlayingList = () => isSongSectionPlayingList(HOME_STYLE_SONGS_TEMP_LIST_ID)
-  const isHomeSongsPlayingList = () => isSongSectionPlayingList(HOME_SIMILAR_SONGS_TEMP_LIST_ID)
-  const isStyleSongsPlaying = () => isStyleSongsPlayingList() && isPlay.value
-  const isHomeSongsPlaying = () => isHomeSongsPlayingList() && isPlay.value
+  const isStyleSongsPlaying = () => isSongSectionPlayingList(HOME_STYLE_SONGS_TEMP_LIST_ID) && isPlay.value
+  const isHomeSongsPlaying = () => isSongSectionPlayingList(HOME_SIMILAR_SONGS_TEMP_LIST_ID) && isPlay.value
 
-  const getPlaylistTempListId = (playlist: RecommendCard) => `${playlist.source}__${playlist.id}`
-
-  const isPlaylistPlayingList = (playlist: RecommendCard) => {
-    return playInfo.playerListId == LIST_IDS.TEMP && tempListMeta.id == getPlaylistTempListId(playlist)
-  }
-
-  const isSongSectionSongPlaying = (tempListId: string, song: LX.Music.MusicInfoOnline) => {
+  const isSongSectionSongCurrent = (tempListId: string, song: LX.Music.MusicInfoOnline) => {
     return isSongSectionPlayingList(tempListId) && playMusicInfo.musicInfo?.id == song.id
   }
-  const isStyleSongPlaying = (song: LX.Music.MusicInfoOnline) => isSongSectionSongPlaying(HOME_STYLE_SONGS_TEMP_LIST_ID, song)
-  const isHomeSongPlaying = (song: LX.Music.MusicInfoOnline) => isSongSectionSongPlaying(HOME_SIMILAR_SONGS_TEMP_LIST_ID, song)
+  const isStyleSongCurrent = (song: LX.Music.MusicInfoOnline) => isSongSectionSongCurrent(HOME_STYLE_SONGS_TEMP_LIST_ID, song)
+  const isHomeSongCurrent = (song: LX.Music.MusicInfoOnline) => isSongSectionSongCurrent(HOME_SIMILAR_SONGS_TEMP_LIST_ID, song)
 
   const handleToggleDailyRecommend = async() => {
     if (isDailyRecommendPlaying()) {
@@ -56,8 +51,9 @@ export const useRecommendPlayback = ({
     if (isLoadingDailyRecommend.value) return
     try {
       await playDailyRecommend()
-    } catch (err: any) {
-      setError(err?.message ?? '每日推荐加载失败')
+    } catch (error) {
+      console.warn('Play daily recommend failed:', error)
+      setError('每日推荐播放失败，请稍后重试')
     }
   }
 
@@ -73,34 +69,9 @@ export const useRecommendPlayback = ({
     if (isLoadingPrivateFm.value) return
     try {
       await enterPrivateFmMode()
-    } catch (err: any) {
-      setError(err?.message ?? '私人 FM 加载失败')
-    }
-  }
-
-  const handleTogglePrivateRadar = async(playlist: RecommendCard) => {
-    if (isPlaylistPlayingList(playlist)) {
-      if (isPlay.value) pause()
-      else play()
-      return
-    }
-    try {
-      await playSongListDetail(playlist.id, 'wy')
-    } catch (err: any) {
-      setError(err?.message ?? '私人雷达加载失败')
-    }
-  }
-
-  const handleTogglePlaylistPlay = async(playlist: LX.Netease.Playlist) => {
-    if (isPlaylistPlayingList(playlist)) {
-      if (isPlay.value) pause()
-      else play()
-      return
-    }
-    try {
-      await playSongListDetail(playlist.id, playlist.source)
-    } catch (err: any) {
-      setError(err?.message ?? '歌单加载失败')
+    } catch (error) {
+      console.warn('Play private FM failed:', error)
+      setError('私人 FM 播放失败，请稍后重试')
     }
   }
 
@@ -133,66 +104,43 @@ export const useRecommendPlayback = ({
   const handlePlayStyleSongs = async(index = 0) => handlePlaySongSection(HOME_STYLE_SONGS_TEMP_LIST_ID, homeStyleSongs, index)
   const handlePlayHomeSongs = async(index = 0) => handlePlaySongSection(HOME_SIMILAR_SONGS_TEMP_LIST_ID, homeSimilarSongs, index)
 
-  const handleOpenPlaylist = async(playlist: RecommendCard | LX.Netease.Playlist) => {
-    if ('isPlaceholder' in playlist && playlist.isPlaceholder) return
-    if ('isPrivateFm' in playlist && playlist.isPrivateFm) {
-      await handleTogglePrivateFm()
-      return
-    }
-    return router.push({
-      path: '/songList/detail',
-      query: {
-        source: playlist.source,
-        id: playlist.id,
-        picUrl: playlist.img,
-        fromName: route.name as string,
-      },
-    })
+  const openDetail = async({ source, id, name, img }: Pick<RecommendCard, 'source' | 'id' | 'name' | 'img'>) => router.push({
+    path: '/songList/detail',
+    query: {
+      source,
+      id,
+      name,
+      picUrl: img,
+      fromName: route.name as string,
+    },
+  })
+
+  const handleOpenCard = async(card: RecommendCard) => {
+    // There is no page with its songs: they come one after the other.
+    if (card.isPrivateFm) await handleTogglePrivateFm()
+    else await openDetail(card)
   }
 
   const handleOpenChart = (chart: LX.Netease.HomeChart) => {
-    if (chart.isSales) return
-    void router.push({
-      path: '/songList/detail',
-      query: {
-        source: chart.source,
-        id: chart.id,
-        picUrl: chart.img,
-        fromName: route.name as string,
-      },
-    })
+    if (!chart.isSales) void openDetail(chart)
   }
 
-  const isCardPlaying = (playlist: RecommendCard) => {
-    if (playlist.isPrivateFm) return isPrivateFmPlaying()
-    if (playlist.isDailyRecommend) return isDailyRecommendPlaying()
-    if (playlist.isPrivateRadar) return isPlaylistPlayingList(playlist) && isPlay.value
-    return false
+  const isCardPlaying = (card: RecommendCard) => {
+    if (card.isPrivateFm) return isPrivateFmPlaying()
+    if (card.isDailyRecommend) return isDailyRecommendPlaying()
+    return getPlayState(card.id, card.source) == 'playing'
   }
 
-  const getCardPlayLabel = (playlist: RecommendCard) => {
-    if (playlist.isPrivateFm) return isPrivateFmPlaying() ? '暂停私人 FM' : '播放私人 FM'
-    if (playlist.isDailyRecommend) return isDailyRecommendPlaying() ? '暂停每日推荐' : '播放每日推荐'
-    if (playlist.isPrivateRadar) return isCardPlaying(playlist) ? '暂停私人雷达' : '播放私人雷达'
-    return '播放'
+  const isCardLoading = (card: RecommendCard) => {
+    return !card.isPrivateFm && !card.isDailyRecommend && isLoading(card.id, card.source)
   }
 
-  const getPlaylistPlayLabel = (playlist: LX.Netease.Playlist) => {
-    return isPlaylistPlayingList(playlist) && isPlay.value ? `暂停 ${playlist.name}` : `播放 ${playlist.name}`
-  }
+  const getCardPlayLabel = (card: RecommendCard) => `${isCardPlaying(card) ? '暂停' : '播放'}${card.name}`
 
-  const handleToggleCardPlay = async(playlist: RecommendCard) => {
-    if (playlist.isPrivateFm) {
-      await handleTogglePrivateFm()
-      return
-    }
-    if (playlist.isDailyRecommend) {
-      await handleToggleDailyRecommend()
-      return
-    }
-    if (playlist.isPrivateRadar) {
-      await handleTogglePrivateRadar(playlist)
-    }
+  const handleToggleCardPlay = async(card: RecommendCard) => {
+    if (card.isPrivateFm) await handleTogglePrivateFm()
+    else if (card.isDailyRecommend) await handleToggleDailyRecommend()
+    else await togglePlaylist(card.id, card.source)
   }
 
   const handleShowAll = () => {
@@ -205,23 +153,19 @@ export const useRecommendPlayback = ({
   }
 
   return {
-    isPlaylistPlayingList,
-    isStyleSongsPlayingList,
-    isHomeSongsPlayingList,
     isStyleSongsPlaying,
     isHomeSongsPlaying,
-    isStyleSongPlaying,
-    isHomeSongPlaying,
+    isStyleSongCurrent,
+    isHomeSongCurrent,
     isCardPlaying,
+    isCardLoading,
     getCardPlayLabel,
-    getPlaylistPlayLabel,
     handleToggleCardPlay,
-    handleTogglePlaylistPlay,
     handleToggleStyleSongs,
     handleToggleHomeSongs,
     handlePlayStyleSongs,
     handlePlayHomeSongs,
-    handleOpenPlaylist,
+    handleOpenCard,
     handleOpenChart,
     handleShowAll,
   }

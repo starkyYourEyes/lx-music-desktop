@@ -29,9 +29,9 @@ body:
 - type: input
   id: version
   attributes:
-    label: LX Music 版本
-    description: 你使用什么版本的 LX Music？
-    placeholder: 例如 2.9.0
+    label: Nyatune 版本
+    description: 你使用什么版本的 Nyatune？
+    placeholder: 例如 3.1.0
   validations:
     required: true
 - type: input
@@ -39,7 +39,7 @@ body:
   attributes:
     label: 最后正常的版本
     description: 如果有，请在此处填写最后正常的版本。
-    placeholder: 例如 2.8.0
+    placeholder: 例如 3.0.0
 - type: input
   id: operating-system-version
   attributes:

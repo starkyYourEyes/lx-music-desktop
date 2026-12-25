@@ -1,20 +1,29 @@
 <template>
-  <material-modal :show="show" teleport="#view" @close="handleClose" @after-enter="$refs.input.focus()">
-    <main :class="$style.main">
-      <h2>{{ $t('user_api_import_online__title') }}</h2>
+  <material-modal :show="show" :title="$t('user_api_import_online__title')" width="30rem" teleport="#view" @close="handleClose" @after-enter="$refs.input.focus()">
+    <main class="modal-body">
       <base-input
         ref="input"
         v-model="url"
         :class="$style.input"
         type="url"
+        :disabled="disabled"
         :placeholder="$t('user_api_import_online__input_tip')"
-        @submit="handleSubmit" @blur="verify"
+        :aria-label="$t('user_api_import_online__input_tip')"
+        ignore-tip
+        :aria-invalid="isInvalid || undefined"
+        @submit="handleSubmit"
       />
-      <div :class="$style.footer">
-        <base-btn :class="$style.btn" @click="handleClose">{{ $t('btn_close') }}</base-btn>
-        <base-btn :class="$style.btn" :disabled="disabled" @click="handleSubmit">{{ btnText }}</base-btn>
-      </div>
+      <p v-if="isInvalid" :class="$style.invalid" role="alert">
+        <svg-icon name="ui-warning" />
+        <span>{{ $t('user_api_import_online__invalid') }}</span>
+      </p>
     </main>
+    <template #footer>
+      <button type="button" class="pill-btn" @click="handleClose">{{ $t('btn_cancel') }}</button>
+      <button type="button" class="pill-btn primary" :disabled="disabled" @click="handleSubmit">
+        {{ $t(disabled ? 'user_api_import_online__input_loading' : 'user_api_import_online__input_confirm') }}
+      </button>
+    </template>
   </material-modal>
 </template>
 
@@ -33,47 +42,49 @@ export default {
   data() {
     return {
       url: '',
+      isInvalid: false,
       disabled: false,
-      btnText: '',
+      requestId: 0,
     }
   },
   watch: {
     show(n) {
+      // Closing the dialog also drops the script that is still on its way.
+      this.requestId++
       if (n) {
         this.url = ''
+        this.isInvalid = false
         this.disabled = false
-        this.btnText = this.$t('user_api_import_online__input_confirm')
       }
+    },
+    url() {
+      this.isInvalid = false
     },
   },
   methods: {
     handleClose() {
       this.$emit('update:show', false)
     },
-    verify() {
-      if (!/^https?:\/\//.test(this.url)) this.url = ''
-      return this.url
-    },
     async handleSubmit() {
-      let url = this.verify()
-      if (!url) return
+      if (this.disabled) return
+      if (!/^https?:\/\/./.test(this.url)) {
+        this.isInvalid = true
+        return
+      }
+      const requestId = ++this.requestId
       this.disabled = true
-      this.btnText = this.$t('user_api_import_online__input_loading')
       let script
       try {
-        script = await httpFetch(url, { follow_max: 3 }).promise.then(resp => resp.body)
+        script = await httpFetch(this.url, { follow_max: 3 }).promise.then(resp => resp.body)
       } catch (err) {
-        void dialog(this.$t('user_api_import__failed', { message: err.message }))
+        if (requestId == this.requestId) void dialog(this.$t('user_api_import__failed', { message: err.message }))
         return
       } finally {
-        this.disabled = false
-        this.btnText = this.$t('user_api_import_online__input_confirm')
+        if (requestId == this.requestId) this.disabled = false
       }
+      if (requestId != this.requestId) return
       if (script.length > 9_000_000) {
-        void dialog(this.$t('user_api_import__failed', {
-          message: 'Too large script',
-          confirm: this.$t('ok'),
-        }))
+        void dialog(this.$t('user_api_import__failed', { message: this.$t('user_api_import__too_large') }))
         return
       }
       this.$emit('import', script)
@@ -83,51 +94,22 @@ export default {
 }
 </script>
 
-
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
-.main {
-  padding: 0 15px;
-  width: 450px;
-  min-width: 280px;
-  display: flex;
-  flex-flow: column nowrap;
-  min-height: 0;
-  // max-height: 100%;
-  // overflow: hidden;
-  h2 {
-    font-size: 13px;
-    color: var(--color-font);
-    line-height: 1.3;
-    word-break: break-all;
-    // text-align: center;
-    padding: 15px 0 8px;
-  }
-}
-
 .input {
-  // width: 100%;
-  // height: 26px;
-  padding: 8px 8px;
-}
-.footer {
-  margin: 20px 0 15px auto;
-}
-.btn {
-  // box-sizing: border-box;
-  // margin-left: 15px;
-  // margin-bottom: 15px;
-  // height: 36px;
-  // line-height: 36px;
-  // padding: 0 10px !important;
-  min-width: 70px;
-  // .mixin-ellipsis-1();
-
-  +.btn {
-    margin-left: 10px;
-  }
+  box-sizing: border-box;
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  font-size: 14px;
 }
 
-
+.invalid {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 13px;
+}
 </style>

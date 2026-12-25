@@ -1,7 +1,7 @@
 import { WIN_MAIN_RENDERER_EVENT_NAME } from '@common/ipcNames'
-import { rendererInvoke } from '@common/rendererIpc'
+import { rendererInvoke, rendererOff, rendererOn } from '@common/rendererIpc'
 import type {
-  ListeningStatsV1,
+  ListeningOverviewV1,
   PlaybackCheckpointAckV1,
   PlaybackCommitRequestV1,
   PlaybackPreplayFailureV1,
@@ -39,7 +39,13 @@ export const getRecentPlayback = (limit: number) => rendererInvoke<{ version: 1,
   { version: 1, limit },
 )
 
-export const getListeningPlayback = () => rendererInvoke<ListeningStatsV1>(WIN_MAIN_RENDERER_EVENT_NAME.playback_listening_get)
+export const getListeningPlayback = () => rendererInvoke<ListeningOverviewV1>(WIN_MAIN_RENDERER_EVENT_NAME.playback_listening_get)
+
+/** 其他设备的听歌时间变了 */
+export const onListeningPlaybackChanged = (listener: () => void) => {
+  rendererOn(WIN_MAIN_RENDERER_EVENT_NAME.playback_listening_changed, listener)
+  return () => { rendererOff(WIN_MAIN_RENDERER_EVENT_NAME.playback_listening_changed, listener) }
+}
 
 export const getPlaybackResume = () => rendererInvoke<PlaybackResumeV1 | null>(WIN_MAIN_RENDERER_EVENT_NAME.playback_resume_get)
 

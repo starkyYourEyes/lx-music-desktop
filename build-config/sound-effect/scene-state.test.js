@@ -203,6 +203,20 @@ test('new devices copy lastUsed and the first device before load is applied afte
   assert.equal(s.correction, null)
 })
 
+// Device ids are different ones in every installation, so after restoring backups a device can have
+// entries under several old ids. Fails when an older one is used, or when devices without a name are mixed up.
+test('a device with a new id gets the state last used under its name', async() => {
+  const device = (label, sceneId, lastSeen) => ({ ...emptyDevice(), label, sceneId, lastSeen })
+  const { mod, s } = await setup(baseState({
+    devices: { old: device('HD 600', 'builtin:pop', 1), recent: device('HD 600', 'builtin:rock', 2), unnamed: device('', 'builtin:soft', 3) },
+  }))
+  mod.setActiveDevice('new', 'HD 600')
+  assert.equal(s.activeSceneId, 'builtin:rock')
+  mod.selectScene('builtin:slow')
+  mod.setActiveDevice('other', '')
+  assert.equal(s.activeSceneId, 'builtin:slow')
+})
+
 test('removing a correction detaches it from devices', async() => {
   const { mod, s, saves } = await setup()
   mod.setActiveDevice('A', 'A')

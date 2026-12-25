@@ -1,30 +1,34 @@
 <template>
-  <material-modal :show="sync.isShowAuthCodeModal" :bg-close="false" @close="handleClose" @after-enter="$refs.input.focus()">
-    <main :class="$style.main">
-      <h2>{{ $t('sync__auth_code_title') }}</h2>
-      <base-input
-        ref="input"
-        v-model="authCode"
-        :class="$style.input"
-        :placeholder="$t('sync__auth_code_input_tip')"
-        @submit="handleSubmit" @blur="verify"
-      />
-      <div :class="$style.footer">
-        <base-btn :class="$style.btn" @click="handleSubmit">{{ $t('btn_confirm') }}</base-btn>
-      </div>
+  <material-modal :show="sync.isShowAuthCodeModal" :title="$t('sync__auth_code_title')" width="28rem" @close="handleClose" @after-enter="$refs.input.focus()">
+    <main class="modal-body" :class="$style.main">
+      <p v-if="failure" :class="$style.failure" role="alert"><svg-icon name="ui-warning" />{{ failure }}</p>
+      <p class="tip">{{ $t('sync__auth_code_tip') }}</p>
+      <base-input ref="input" v-model="authCode" :class="$style.input" :placeholder="$t('sync__auth_code_input_tip')" @submit="handleSubmit" @blur="verify" />
     </main>
+    <template #footer>
+      <button type="button" class="pill-btn primary" :disabled="!authCode" @click="handleSubmit">{{ $t('btn_confirm') }}</button>
+    </template>
   </material-modal>
 </template>
 
 <script>
-import { ref } from '@common/utils/vueTools'
+import { computed, ref } from '@common/utils/vueTools'
+import { SYNC_CODE } from '@common/constants_sync'
+import { useI18n } from '@renderer/plugins/i18n'
 import { sync } from '@renderer/store'
 import { appSetting } from '@renderer/store/setting'
 import { sendSyncAction } from '@renderer/utils/ipc'
+import { getSyncClientStatusText } from '@renderer/views/Setting/components/SettingSync/clientStatus'
 
 export default {
   setup() {
+    const t = useI18n()
     const authCode = ref('')
+    // Why it has to be entered again
+    const failure = computed(() => {
+      const { status } = sync.client
+      return status.unavailableReason != null || status.message == SYNC_CODE.authFailed ? getSyncClientStatusText(status, t) : ''
+    })
     const handleClose = () => {
       sync.isShowAuthCodeModal = false
     }
@@ -51,6 +55,7 @@ export default {
     return {
       sync,
       authCode,
+      failure,
       handleClose,
       verify,
       handleSubmit,
@@ -59,51 +64,30 @@ export default {
 }
 </script>
 
-
 <style lang="less" module>
-@import '@renderer/assets/styles/layout.less';
-
 .main {
-  padding: 0 15px;
-  max-width: 530px;
-  min-width: 280px;
+  font-size: 14px;
+}
+
+.failure {
   display: flex;
-  flex-flow: column nowrap;
-  min-height: 0;
-  // max-height: 100%;
-  // overflow: hidden;
-  h2 {
-    font-size: 13px;
-    color: var(--color-font);
-    line-height: 1.3;
-    word-break: break-all;
-    // text-align: center;
-    padding: 15px 0 8px;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+
+  :global(.svg-icon) {
+    flex: none;
+    width: 18px;
+    height: 18px;
   }
 }
 
 .input {
-  // width: 100%;
-  // height: 26px;
-  padding: 8px 8px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 40px;
+  margin-top: 14px;
+  padding: 0 12px;
+  font-size: 15px;
 }
-.footer {
-  margin: 20px 0 15px auto;
-}
-.btn {
-  // box-sizing: border-box;
-  // margin-left: 15px;
-  // margin-bottom: 15px;
-  // height: 36px;
-  // line-height: 36px;
-  // padding: 0 10px !important;
-  min-width: 70px;
-  // .mixin-ellipsis-1();
-
-  +.btn {
-    margin-left: 10px;
-  }
-}
-
-
 </style>

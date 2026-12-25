@@ -25,6 +25,7 @@ const createVueTools = (cleanups = []) => ({
   onBeforeUnmount: callback => cleanups.push(callback),
   ref: value => ({ value }),
   shallowRef: value => ({ value }),
+  reactive: value => value,
   toRaw: value => value,
 })
 
@@ -247,12 +248,11 @@ test('clearing private data does not invalidate an in-flight guest public load',
   assert.equal(state.isLoadingPublic.value, false)
 })
 
-test('Kugou playback routes playlists and installs a MusicInfo_kg temporary list', async() => {
-  const calls = { push: [], setTempList: [], playList: [], playSongListDetail: [] }
-  const router = { push: async location => calls.push.push(location) }
+test('Kugou playback installs a MusicInfo_kg temporary list', async() => {
+  const calls = { setTempList: [], playList: [] }
   const playback = loadTsModule(playbackPath, {
     '@common/constants': { LIST_IDS: { TEMP: 'temp' } },
-    '@common/utils/vueRouter': { useRoute: () => ({ name: 'KugouRecommend' }), useRouter: () => router },
+    '@common/utils/vueTools': createVueTools(),
     '@renderer/core/player': { pause: () => {}, play: () => {}, playList: (...args) => calls.playList.push(args) },
     '@renderer/store/list/action': { setTempList: async(...args) => calls.setTempList.push(args) },
     '@renderer/store/list/state': { tempListMeta: { id: '' } },
@@ -262,7 +262,6 @@ test('Kugou playback routes playlists and installs a MusicInfo_kg temporary list
       playMusicInfo: { musicInfo: null },
     },
     '@renderer/views/Recommend/utils': { toCloneable: value => value },
-    '@renderer/views/songList/Detail/action': { playSongListDetail: async(...args) => calls.playSongListDetail.push(args) },
     '@root/lang': i18nMock,
   })
   const publicSongs = { value: [song('rank')] }
@@ -273,15 +272,9 @@ test('Kugou playback routes playlists and installs a MusicInfo_kg temporary list
     fmSongs: { value: [] },
     setError: message => { throw new Error(message) },
   })
-  const playlist = publicRecommendation().playlists[0]
 
-  await usePlayback.openPlaylist(playlist)
   await usePlayback.playSection('public')
 
-  assert.deepEqual(calls.push[0], {
-    path: '/songList/detail',
-    query: { source: 'kg', id: 'playlist-1', picUrl: 'cover.jpg', fromName: 'KugouRecommend' },
-  })
   assert.equal(calls.setTempList[0][0], 'kg__recommend_rank')
   assert.equal(calls.setTempList[0][1][0].source, 'kg')
   assert.deepEqual(calls.playList[0], ['temp', 0])
@@ -293,7 +286,7 @@ test('Kugou playback retries a failed temporary-list installation', async() => {
   const playerState = { playerListId: null }
   const playback = loadTsModule(playbackPath, {
     '@common/constants': { LIST_IDS: { TEMP: 'temp' } },
-    '@common/utils/vueRouter': { useRoute: () => ({ name: 'KugouRecommend' }), useRouter: () => ({ push: async() => {} }) },
+    '@common/utils/vueTools': createVueTools(),
     '@renderer/core/player': { pause: () => {}, play: () => {}, playList: (...args) => calls.playList.push(args) },
     '@renderer/store/list/action': {
       setTempList: async() => {
@@ -312,7 +305,6 @@ test('Kugou playback retries a failed temporary-list installation', async() => {
       playMusicInfo: { musicInfo: null },
     },
     '@renderer/views/Recommend/utils': { toCloneable: value => value },
-    '@renderer/views/songList/Detail/action': { playSongListDetail: async() => {} },
     '@root/lang': i18nMock,
   })
   const usePlayback = playback.useKugouRecommendPlayback({
@@ -359,9 +351,9 @@ test('Kugou account action initializes the provider and routes login requests', 
 
 test('Kugou page keeps public content outside the account guard and private content inside it', () => {
   const page = readSource('src/renderer/views/KugouRecommend/index.vue')
-  const publicSection = page.indexOf('<kugou-playlist-section')
+  const publicSection = page.indexOf('<common-cover-shelf')
   const loginGuard = page.indexOf('<template v-if="accountKey">')
-  const privateSection = page.indexOf('<kugou-songs-section', loginGuard)
+  const privateSection = page.indexOf('<song-section', loginGuard)
 
   assert.ok(publicSection >= 0, 'expected a public playlist section')
   assert.ok(loginGuard > publicSection, 'expected public content before the account guard')
@@ -381,24 +373,13 @@ test('Kugou page starts public loading before account initialization and uses fo
   assert.ok(mounted.indexOf('void data.loadPublic()') < mounted.indexOf('void initializeAccount()'))
   assert.match(page, /await data\.loadPrivate\(\)/)
   assert.match(page, /if \(!isInitializingAccount\) void data\.loadPrivate\(\)/)
-  assert.match(page, /@retry="data\.loadPublicRecommendation\(true\)"/)
-  assert.match(page, /@retry="data\.loadRankRecommendation\(true\)"/)
-  assert.match(page, /@retry="data\.loadDailySongs\(true\)"/)
-  assert.match(page, /@retry="data\.loadStyleSongs\(true\)"/)
-  assert.match(page, /@retry="data\.loadFmSongs\(true\)"/)
-  assert.match(page, /SectionRefreshButton/)
+  assert.match(page, /@refresh="data\.loadPublicRecommendation\(true\)"/)
+  assert.match(page, /@refresh="data\.loadRankRecommendation\(true\)"/)
+  assert.match(page, /@refresh="data\.loadDailySongs\(true\)"/)
+  assert.match(page, /@refresh="data\.loadStyleSongs\(true\)"/)
+  assert.match(page, /@refresh="data\.loadFmSongs\(true\)"/)
   assert.match(page, /const handleRefresh = data\.handleRefresh/)
-  assert.match(page, /@click="handleRefresh"/)
-})
-
-test('Kugou section templates render loading, error, empty, and content exclusively', () => {
-  for (const name of ['KugouPlaylistSection', 'KugouSongsSection', 'KugouFeaturedSection']) {
-    const source = readSource(`src/renderer/views/KugouRecommend/components/${name}.vue`)
-    assert.match(source, /v-if="loading[^"]*"/)
-    assert.match(source, /v-else-if="error"/)
-    assert.match(source, /v-else-if="![a-zA-Z]+\.length"/)
-    assert.doesNotMatch(source, /v-if="error"[\s\S]*v-if="loading/)
-  }
+  assert.match(page, /@refresh="handleRefresh"/)
 })
 
 test('Kugou login and playback composables contain no hardcoded Chinese UI text', () => {

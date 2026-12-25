@@ -8,33 +8,42 @@ import { playMusicInfo, musicInfo } from '@renderer/store/player/state'
 import { throttle } from '@common/utils'
 import { pause, play, playNext, playPrev } from '@renderer/core/player'
 import { playProgress } from '@renderer/store/player/playProgress'
-import { appSetting } from '@renderer/store/setting'
+import { playbackRate } from '@renderer/store/player/playbackRate'
 import { lyric } from '@renderer/store/player/lyric'
 
 export default () => {
   // const setVisibleDesktopLyric = useCommit('setVisibleDesktopLyric')
   // const setLockDesktopLyric = useCommit('setLockDesktopLyric')
   let collect = false
+  let lastStatus: LX.Player.Status['status'] = 'stoped'
 
   const updateCollectStatus = async() => {
-    let status = !!playMusicInfo.musicInfo && await checkListExistMusic(loveList.id, playMusicInfo.musicInfo.id)
+    const id = playMusicInfo.musicInfo?.id
+    let status = id != null && await checkListExistMusic(loveList.id, id)
+    // The answer is about a song that is gone by now
+    if (id != playMusicInfo.musicInfo?.id) return false
     if (collect == status) return false
     collect = status
     return true
   }
 
+  const sendStatus = (status: LX.Player.Status['status']) => {
+    lastStatus = status
+    sendPlayerStatus({ status })
+  }
   const handlePlay = () => {
-    sendPlayerStatus({ status: 'playing' })
+    sendStatus('playing')
   }
   const handlePause = () => {
-    sendPlayerStatus({ status: 'paused' })
+    sendStatus('paused')
   }
   const handleStop = () => {
-    if (playMusicInfo.musicInfo != null) return
-    sendPlayerStatus({ status: 'stoped' })
+    // 'stoped' takes the buttons away outside, but a song that is still there can be played again
+    if (playMusicInfo.musicInfo == null) sendStatus('stoped')
+    else if (lastStatus == 'playing') sendStatus('paused')
   }
   const handleError = () => {
-    sendPlayerStatus({ status: 'error' })
+    sendStatus('error')
   }
   const handleSetPlayInfo = async() => {
     await updateCollectStatus()
@@ -139,6 +148,13 @@ export default () => {
       //   break
     }
   })
+  // The player lets go of its song after it has stopped, and no event tells about that
+  watch(() => playMusicInfo.musicInfo, song => {
+    if (song) return
+    handleStop()
+    void handleSetPlayInfo()
+    handleSetLyric()
+  })
   watch(() => playProgress.nowPlayTime, (newValue, oldValue) => {
     // console.log(playProgress.nowPlayTime, newValue, oldValue)
     // if (newValue.toFixed(2) === oldValue.toFixed(2)) return
@@ -148,7 +164,7 @@ export default () => {
   watch(() => playProgress.maxPlayTime, (newValue) => {
     sendPlayerStatus({ duration: newValue })
   })
-  watch(() => appSetting['player.playbackRate'], rate => {
+  watch(playbackRate, rate => {
     sendPlayerStatus({ playbackRate: rate })
   })
 
@@ -188,7 +204,7 @@ export default () => {
       name: musicInfo.name,
       singer: musicInfo.singer,
       albumName: musicInfo.album,
-      playbackRate: appSetting['player.playbackRate'],
+      playbackRate: playbackRate.value,
       picUrl: musicInfo.pic ?? '',
       lyric: musicInfo.lrc ?? '',
       tlyric: musicInfo.tlrc ?? '',

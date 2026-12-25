@@ -25,8 +25,8 @@ export default () => {
     return buildLyricConfig(global.lx.appSetting) as LX.DesktopLyric.Config
   })
 
-  mainOn<LX.DesktopLyric.NewBounds>(WIN_LYRIC_RENDERER_EVENT_NAME.set_win_bounds, ({ params: options }) => {
-    updateBounds(options)
+  mainOn<LX.DesktopLyric.BoundsRequest>(WIN_LYRIC_RENDERER_EVENT_NAME.set_win_bounds, ({ params: request }) => {
+    updateBounds(request)
   })
 
   mainOn<boolean>(WIN_LYRIC_RENDERER_EVENT_NAME.set_win_resizeable, ({ params: resizable }) => {

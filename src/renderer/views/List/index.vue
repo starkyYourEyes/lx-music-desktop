@@ -7,6 +7,7 @@
 <script>
 import { getListPrevSelectId } from '@renderer/utils/data'
 import { LIST_IDS } from '@common/constants'
+import { unlessOutdated } from '@renderer/router'
 
 import MusicList from './MusicList/index.vue'
 
@@ -15,7 +16,7 @@ export default {
   components: {
     MusicList,
   },
-  async beforeRouteEnter(to, from, next) {
+  beforeRouteEnter: unlessOutdated(async(to, from, next) => {
     let id = to.query.id
     if (!id || id == LIST_IDS.DEFAULT || id == LIST_IDS.WEBDAV) {
       id = await getListPrevSelectId()
@@ -25,7 +26,7 @@ export default {
         query: { ...to.query, id },
       })
     } else next()
-  },
+  }),
   beforeRouteUpdate(to, from) {
     // console.log(to, from)
     if (to.query.updated) return

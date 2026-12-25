@@ -1,43 +1,79 @@
 <template>
   <div :class="$style.cloudDisk" @click="handleContainerClick">
-    <div :class="$style.header">
-      <div :class="$style.heading">
-        <h2>{{ webDAVList.name }}</h2>
-        <p>{{ musicCount }} 首歌曲</p>
-      </div>
-      <button
-        type="button"
-        :class="$style.refreshBtn"
-        :disabled="fetchingListStatus[webDAVList.id]"
-        :aria-label="$t('list_update_modal__title')"
-        @click="handleRefresh"
-      >
-        <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24" space="preserve">
-          <use xlink:href="#icon-refresh" />
-        </svg>
+    <common-page-header :title="$t('cloud_disk')" :note="musicCount ? $t('local_music__count', { count: musicCount }) : ''">
+      <common-play-all-button v-if="musicCount" :state="playState" @click="handlePlayAll" />
+      <button type="button" class="icon-btn" :disabled="isRefreshing" :aria-label="$t('lists__refresh_webdav')" @click="handleRefresh">
+        <svg-icon name="ui-sync" :class="{ turning: isRefreshing }" />
       </button>
-    </div>
-    <MusicList ref="musicList" :list-id="webDAVList.id" @show-menu="handleShowMenu" />
+      <button type="button" class="icon-btn" :aria-label="$t('cloud_disk__settings')" @click="handleOpenSetting">
+        <svg-icon name="ui-settings" />
+      </button>
+    </common-page-header>
+    <!-- Until the songs are counted the list stands for itself. -->
+    <MusicList v-if="musicCount !== 0" ref="musicList" :list-id="webDAVList.id" @show-menu="handleShowMenu" />
+    <common-empty-state v-else-if="isRefreshing" :class="$style.empty" loading :message="$t('list__loading')" />
+    <common-empty-state v-else-if="!isConfigured" :class="$style.empty" icon="ui-cloud" :message="$t('cloud_disk__not_connected')" :detail="$t('cloud_disk__not_connected_detail')">
+      <button type="button" class="pill-btn" @click="handleOpenSetting"><svg-icon name="ui-settings" /><span>{{ $t('cloud_disk__connect') }}</span></button>
+    </common-empty-state>
+    <common-empty-state v-else-if="refreshError" :class="$style.empty" icon="ui-warning" :message="$t('cloud_disk__refresh_error')" :detail="refreshError">
+      <button type="button" class="pill-btn" @click="handleRefresh"><svg-icon name="ui-sync" /><span>{{ $t('retry') }}</span></button>
+    </common-empty-state>
+    <common-empty-state v-else :class="$style.empty" icon="ui-cloud" :message="$t('cloud_disk__empty')" :detail="$t('cloud_disk__empty_detail')" />
   </div>
 </template>
 
 <script setup>
-import { ref, onBeforeUnmount, onMounted } from '@common/utils/vueTools'
+import { computed, onBeforeUnmount, onMounted, ref } from '@common/utils/vueTools'
+import { useRouter } from '@common/utils/vueRouter'
+import { useI18n } from '@renderer/plugins/i18n'
+import { dialog } from '@renderer/plugins/Dialog'
+import { playList, togglePlay } from '@renderer/core/player'
 import { getListMusics, refreshWebDAVList } from '@renderer/store/list/action'
 import { fetchingListStatus, webDAVList } from '@renderer/store/list/state'
+import { getListPlayState } from '@renderer/store/player/listState'
+import { getWebDAVCredentialStatus } from '@renderer/utils/ipc'
+import { getErrorMessage } from '@renderer/utils/errorMessage'
 import MusicList from '@renderer/views/List/MusicList/index.vue'
+
+const router = useRouter()
+const t = useI18n()
 
 const musicList = ref(null)
 // Only the count is shown here; MusicList renders the songs, so no second copy of the list is kept.
-const musicCount = ref(0)
+const musicCount = ref(null)
+const isConfigured = ref(true)
+const refreshError = ref('')
+const isRefreshing = computed(() => !!fetchingListStatus[webDAVList.id])
 
 const updateList = async() => {
-  musicCount.value = (await getListMusics(webDAVList.id)).length
+  const { length } = await getListMusics(webDAVList.id)
+  if (!length) isConfigured.value = await getWebDAVCredentialStatus().then(({ configured }) => configured, () => true)
+  musicCount.value = length
 }
 
 // The refresh announces the new list through myListUpdate, which updates the count.
 const handleRefresh = async() => {
-  await refreshWebDAVList()
+  refreshError.value = ''
+  try {
+    await refreshWebDAVList()
+  } catch (error) {
+    refreshError.value = getErrorMessage(error)
+    // Without songs the page itself says it.
+    if (musicCount.value) void dialog(t('cloud_disk__refresh_failed', { message: refreshError.value }))
+  }
+}
+
+const playState = computed(() => getListPlayState(webDAVList.id))
+const handlePlayAll = () => {
+  if (playState.value == 'none') playList(webDAVList.id, 0)
+  else togglePlay()
+}
+
+const handleOpenSetting = () => {
+  void router.push({
+    path: '/setting',
+    query: { name: 'SettingLocalMusic' },
+  })
 }
 
 const handleShowMenu = () => {}
@@ -62,8 +98,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style lang="less" module>
-@import '@renderer/assets/styles/layout.less';
-
 .cloudDisk {
   position: relative;
   height: 100%;
@@ -72,69 +106,7 @@ onBeforeUnmount(() => {
   flex-flow: column nowrap;
 }
 
-.header {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 22px 24px 8px;
-}
-
-.heading {
-  min-width: 0;
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-
-  h2 {
-    margin: 0;
-    font-size: 30px;
-    line-height: 1.2;
-    color: var(--color-font);
-    font-weight: 800;
-  }
-
-  p {
-    margin: 0 0 4px;
-    font-size: 13px;
-    color: var(--color-font-label);
-  }
-}
-
-.refreshBtn {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  padding: 7px;
-  border: 0;
-  border-radius: 10px;
-  color: var(--color-button-font);
-  background-color: transparent;
-  outline: none;
-  cursor: pointer;
-  transition: @transition-fast;
-  transition-property: background-color, opacity, transform;
-
-  svg {
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
-
-  &:hover {
-    background-color: var(--color-button-background-hover);
-  }
-
-  &:active {
-    transform: scale(.96);
-    background-color: var(--color-button-background-active);
-  }
-
-  &:disabled {
-    opacity: .5;
-    cursor: default;
-    transform: none;
-  }
+.empty {
+  flex: auto;
 }
 </style>

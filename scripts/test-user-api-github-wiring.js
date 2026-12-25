@@ -46,6 +46,7 @@ const mainHandler = readSource('src/main/modules/winMain/rendererEvent/userApi.t
 const rendererIpc = readSource('src/renderer/utils/ipc.ts')
 const userApiModal = readSource('src/renderer/views/Setting/components/UserApiModal.vue')
 const settingSource = readSource('src/renderer/views/Setting/components/SettingSource.vue')
+const modal = readSource('src/renderer/components/material/Modal.vue')
 const baseCheckbox = readSource('src/renderer/components/base/Checkbox.vue')
 const locales = ['zh-cn', 'zh-tw', 'en-us'].map(locale => ({
   locale,
@@ -79,7 +80,7 @@ const groupTemplate = extractBetween(
 )
 const footerTemplate = extractBetween(
   template,
-  'div(:class="$style.footer")',
+  'template(#footer)',
   'UserApiOnlineImportModal',
   'footer template',
 )
@@ -221,7 +222,7 @@ assertInOrder(removeMethod, [
   'removeUserApi([api.id], apiList =>',
 ], 'custom source removal')
 assert.match(groupTemplate, /@click\.stop="handleRemove\(api\)"/)
-assert.match(groupTemplate, /base-btn\([^\r\n]*:disabled="!!githubAction"[^\r\n]*@click\.stop="handleRemove\(api\)"/)
+assert.match(groupTemplate, /button\.icon-btn\([^\r\n]*:disabled="!!githubAction"[^\r\n]*:aria-label="\$t\('user_api__btn_remove'\)"[^\r\n]*@click\.stop="handleRemove\(api\)"/)
 assert.match(groupTemplate, /base-checkbox\([^\r\n]*:disabled="!!githubAction"/)
 assertInOrder(changeAlertMethod, [
   'if (this.githubAction) return',
@@ -250,18 +251,18 @@ assert.doesNotMatch(groupTemplate, /role="button"/)
   const actionsIndex = lines.findIndex(line => line.includes('$style.sectionActions'))
   const toggleIndent = lines[toggleIndex].search(/\S/)
   assert.equal(lines[actionsIndex].search(/\S/), toggleIndent, 'section actions must be siblings of the toggle')
-  for (let i = toggleIndex + 1; i < actionsIndex; i++) assert.doesNotMatch(lines[i], /base-btn\(/, 'action buttons must not be inside the toggle')
+  for (let i = toggleIndex + 1; i < actionsIndex; i++) assert.doesNotMatch(lines[i], /(?:base-btn|button[.\w-]*)\(/, 'action buttons must not be inside the toggle')
 }
 assert.match(groupTemplate, /div\(v-show="!collapsedGroups\.has\(section\.key\)"/)
 assert.match(groupTemplate, /section\(v-for="group in section\.groups" :key="group\.key"/)
 assert.match(groupTemplate, /ul\(v-show="!section\.repo \|\| !collapsedGroups\.has\(group\.key\)"\)/)
-assert.match(groupTemplate, /button\(v-if="section\.repo" type="button" :class="\$style\.groupHeader"/)
+assert.match(groupTemplate, /button\(v-if="section\.repo && section\.repo\.layout != 'latest'" type="button" :class="\$style\.groupHeader"/)
 assert.match(groupTemplate, /li\(v-for="api in group\.apis"/)
 assert.equal(template.match(/li\(v-for=/g).length, 1, 'source rows must be rendered by a single template')
 assert.match(groupTemplate, /\$t\('user_api__github_local_group'\)/)
 assert.match(groupTemplate, /:aria-expanded="!collapsedGroups\.has\(group\.key\)"/)
 assert.match(groupTemplate, /user_api__github_repo_empty/)
-assert.match(groupTemplate, /#icon-down/)
+assert.equal(groupTemplate.match(/svg-icon\(name="ui-chevron-down" :class="\[\$style\.groupIcon, /g).length, 2, 'repositories and folders must show whether they are folded')
 for (const [method, idleKey, busyKey, actionPrefix] of [
   ['handleGitHubTest', 'user_api__github_repo_test', 'user_api__github_testing', 'test:'],
   ['handleGitHubImport', 'user_api__github_repo_update', 'user_api__github_importing', 'import:'],
@@ -279,7 +280,7 @@ assertInOrder(footerTemplate, [
 ], 'footer actions')
 const footerButtonLines = footerTemplate
   .split(/\r?\n/)
-  .filter(line => line.trimStart().startsWith('base-btn('))
+  .filter(line => /^\s*(?:base-btn|button[.\w-]*)\(/.test(line))
 assert.equal(footerButtonLines.length, 2, 'Footer must contain only the two import buttons')
 for (const line of footerButtonLines) {
   assert.match(line, /:disabled="!!githubAction"/, 'Footer action is not guarded')
@@ -289,16 +290,9 @@ assert.match(
   /role="status"\s+aria-live="polite"|aria-live="polite"\s+role="status"/,
 )
 
-const footerCss = extractBracedBlock(style, '.footer', 'footer CSS')
-assert.match(footerCss, /display:\s*grid\s*;/)
-assert.match(footerCss, /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)\s*;/)
-assert.match(footerCss, /gap:\s*10px\s*;/)
-const responsiveCss = extractBracedBlock(
-  style,
-  '@media (max-width: 420px)',
-  'responsive footer CSS',
-)
-assert.match(responsiveCss, /\.footer\s*{[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*;/)
+// The buttons are in the footer that every dialog has. It wraps in a narrow window.
+const footerCss = extractBracedBlock(extractBetween(modal, '<style', '</style>', 'dialog style'), '.footer', 'dialog footer CSS')
+assert.match(footerCss, /flex-flow:\s*row wrap\s*;/)
 const groupHeaderCss = extractBracedBlock(style, '.groupHeader', 'group header CSS')
 assert.match(groupHeaderCss, /width:\s*100%\s*;/)
 assert.match(groupHeaderCss, /min-width:\s*0\s*;/)
@@ -309,10 +303,6 @@ assert.match(groupIconCss, /\.collapsed\s*{[\s\S]*transform:\s*rotate\(-90deg\)\
 const statusCss = extractBracedBlock(style, '.githubStatus', 'GitHub status CSS')
 assert.match(statusCss, /min-width:\s*0\s*;/)
 assert.match(statusCss, /overflow-wrap:\s*anywhere\s*;/)
-const footerButtonCss = extractBracedBlock(style, '.footerBtn', 'footer button CSS')
-assert.match(footerButtonCss, /min-width:\s*0\s*;/)
-assert.match(footerButtonCss, /white-space:\s*normal\s*;/)
-assert.match(footerButtonCss, /overflow-wrap:\s*anywhere\s*;/)
 
 assert.doesNotMatch(userApiModal, /this\.userApi\.list\.length\s*>\s*20/)
 

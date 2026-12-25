@@ -31,6 +31,8 @@ export interface PlayerResourceController {
   setResource: (url: string, options: SetResourceOptions) => PlayerResourceContext
   fadeOut: () => { promise: Promise<void> } | null
   setPlaybackIntent: (play: boolean) => boolean
+  /** Whether the current song is meant to sound, or is only loaded ahead or paused */
+  getPlaybackIntent: () => boolean
   setStop: () => void
   getResourceContext: () => PlayerResourceContext | null
   replaceResourceContext: (expected: PlayerResourceContext, resource: PlaybackResource) => boolean
@@ -1366,6 +1368,7 @@ export const createPlayerResourceController: CreatePlayerResourceController = de
       shouldPlay = play
       return pendingOutput != null
     },
+    getPlaybackIntent: () => shouldPlay,
     setResource(url, options) {
       deps.cancelMix?.()
       removePendingSeek?.()
@@ -1480,6 +1483,7 @@ export const playerResourceController: PlayerResourceController = {
   setResource: (...args) => requireResourceController().setResource(...args),
   fadeOut: () => requireResourceController().fadeOut(),
   setPlaybackIntent: play => requireResourceController().setPlaybackIntent(play),
+  getPlaybackIntent: () => requireResourceController().getPlaybackIntent(),
   setStop: () => { requireResourceController().setStop() },
   getResourceContext: () => requireResourceController().getResourceContext(),
   replaceResourceContext: (...args) => requireResourceController().replaceResourceContext(...args),
@@ -1520,6 +1524,7 @@ export const setPause = () => {
 
 export const pausing = () => transitions?.pausing() ?? false
 export const isEmpty = (): boolean => !audio?.src || !!transitions?.changing()
+export const getPlaybackIntent = () => playerResourceController.getPlaybackIntent()
 
 export const setLoopPlay = (isLoop: boolean) => {
   if (audio) audio.loop = isLoop

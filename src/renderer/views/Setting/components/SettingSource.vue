@@ -1,58 +1,53 @@
 <template lang="pug">
 dt#source {{ $t('setting__source') }}
 
-SettingGroup(:title="$t('mf__framework')" title-id="source_framework")
-  .setting-block
-    div(:class="$style.sourceGroups" role="group" :aria-label="$t('mf__framework')")
-      base-btn(
-        v-for="mode in ['lx', 'mf', 'dual']" :key="mode" min
-        :outline="framework != mode" :aria-pressed="framework == mode"
-        @click="updateSetting({ 'common.sourceFramework': mode })") {{ mode == 'dual' ? $t('mf__dual') : mode.toUpperCase() }}
-    p.gap-top(:class="$style.platformHint") {{ $t('mf__mode_' + framework) }}
+SettingGroup
+  SettingRow(:label="$t('mf__framework')" :description="$t('mf__mode_' + framework)" label-id="source_framework")
+    template(#control)
+      SettingSegmented(
+        name="setting_source_framework" aria-labelledby="source_framework" :options="frameworkOptions"
+        :model-value="framework" @update:model-value="updateSetting({ 'common.sourceFramework': $event })")
 
 SettingGroup(v-if="framework != 'lx'" :title="$t('mf__plugins')" title-id="mf_plugins")
   .setting-block
     MusicFreePlugins
-    details.gap-top(:class="[$style.platformHint, $style.proxyHosts]")
+    details(:class="$style.proxyHosts")
       summary {{ $t('mf__proxy_hosts') }}
       p {{ $t('mf__proxy_hosts_tip') }}
-      input(
-        type="text" maxlength="2048" placeholder="api.example.com, media.example.com"
-        :aria-label="$t('mf__proxy_hosts')" :value="appSetting['common.mfFakeIpHosts']"
-        @change="updateSetting({ 'common.mfFakeIpHosts': $event.target.value.trim() })")
+      base-input(
+        :class="$style.hosts" maxlength="2048" placeholder="api.example.com, media.example.com"
+        :aria-label="$t('mf__proxy_hosts')" :model-value="appSetting['common.mfFakeIpHosts']"
+        @change="updateSetting({ 'common.mfFakeIpHosts': $event.trim() })")
 
-SettingGroup(v-if="framework != 'mf'" :title="$t('setting__basic_source')" title-id="basic_source_user_api")
-  .setting-block
-    h4(:class="$style.subTitle")
-      | {{ $t('setting__basic_source_user_api_local') }}
-      span(:class="$style.help" tabindex="0" role="note" :aria-label="$t('setting__basic_source_user_api_local_tip')") ?
-    .p
-      base-btn.btn(min @click="isShowUserApiModal = true") {{ $t('setting__basic_source_user_api_btn') }}
+SettingGroup(v-if="framework != 'mf'")
+  SettingRow(:label="$t('setting__basic_source')" :description="$t('setting__basic_source_user_api_local_tip')" label-id="basic_source_user_api")
+    template(#control)
+      base-btn(min @click="isShowUserApiModal = true") {{ $t('setting__basic_source_user_api_btn') }}
 
 SettingGroup(v-if="framework != 'mf'" :title="$t('setting__basic_source_primary')" title-id="basic_source")
   .setting-block
     div.gap-top(:class="$style.sourceGroups" role="group" :aria-label="$t('setting__basic_source_primary')")
-      base-btn(
-        v-for="group in sourceGroups" :key="group.id"
-        min :outline="group.id != activeSourceGroup" :aria-pressed="group.id == activeSourceGroup"
+      button(
+        v-for="group in sourceGroups" :key="group.id" type="button"
+        :class="$style.sourceGroup" :aria-pressed="group.id == activeSourceGroup"
         @click="selectSourceGroup(group.id)") {{ group.label }}
-    p.gap-top(v-if="!visibleApiSources.length" :class="$style.platformHint") {{ $t('setting__basic_source_group_empty') }}
+    p.gap-top.tip(v-if="!visibleApiSources.length") {{ $t('setting__basic_source_group_empty') }}
     template(v-for="section in visibleSourceSections" :key="section.key")
       button.gap-top(
         v-if="section.name" type="button" :class="$style.subGroupHeader"
         :aria-expanded="!collapsedSourceSections.has(section.key)" @click="toggleSourceSection(section.key)")
-        svg(:class="[$style.subGroupIcon, { [$style.collapsed]: collapsedSourceSections.has(section.key) }]" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024")
-          use(xlink:href="#icon-down")
+        svg-icon(name="ui-chevron-down" :class="[$style.subGroupIcon, { [$style.collapsed]: collapsedSourceSections.has(section.key) }]")
         span(:class="$style.subGroupName") {{ section.current ? `${section.name} ✓` : section.name }}
         span(:class="$style.subGroupCount") {{ section.items.length }}
       template(v-if="!section.name || !collapsedSourceSections.has(section.key)")
-        .gap-top(v-for="item in section.items" :key="item.id" :class="{ [$style.subGroupItem]: section.name }")
-          base-checkbox(
-            :id="`setting_api_source_${item.id}`" name="setting_api_source"
-            need :model-value="appSetting['common.apiSource']" :disabled="item.disabled" :value="item.id" :aria-label="item.label" @update:model-value="setApiSource($event)")
-            span(:class="$style.sourceLabel")
-              | {{ item.shortName }}
-              span(v-if="item.desc" :class="$style.desc") {{ item.desc }}
+        ul(:class="[$style.sources, { [$style.nested]: section.name }]")
+          li(v-for="item in section.items" :key="item.id")
+            base-checkbox(
+              :id="`setting_api_source_${item.id}`" name="setting_api_source" :class="$style.source"
+              need :model-value="appSetting['common.apiSource']" :disabled="item.disabled" :value="item.id" :aria-label="item.label" @update:model-value="setApiSource($event)")
+              span(:class="$style.sourceLabel")
+                | {{ item.shortName }}
+                span(v-if="item.desc" :class="$style.desc") {{ item.desc }}
               span(v-if="item.statusLabel" :class="$style.status") {{ item.statusLabel }}
 
 SettingGroup(v-if="framework != 'mf'" :title="$t('setting__basic_source_fallback')" title-id="basic_source_fallback")
@@ -66,17 +61,15 @@ SettingGroup(v-if="framework != 'mf'" :title="$t('setting__basic_source_fallback
     )
 
 SettingGroup(v-if="framework != 'mf'" :title="$t('setting__source_platform')" title-id="basic_source_platform")
-  .setting-block
-    p(:class="$style.platformHint") {{ $t('setting__source_platform_tip') }}
-    div(:class="$style.platformList")
-      div(v-for="platform in playbackPlatforms" :key="platform" :class="$style.platformRow")
-        label(:for="`setting_api_source_platform_${platform}`") {{ sourceNames[platform] }}
-        select(
-          :id="`setting_api_source_platform_${platform}`"
-          :value="appSetting['common.apiSourceByPlatform'][platform] || ''"
-          @change="setPlatformSource(platform, $event.target.value)")
-          option(value="") {{ $t('setting__source_platform_default') }}
-          option(v-for="item in platformOptions(platform)" :key="item.id" :value="item.id") {{ item.label }}
+  p.tip(:class="$style.platformTip") {{ $t('setting__source_platform_tip') }}
+  SettingRow(v-for="platform in playbackPlatforms" :key="platform" :label="sourceNames[platform]" :label-for="`setting_api_source_platform_${platform}`")
+    template(#control)
+      select.select-box(
+        :id="`setting_api_source_platform_${platform}`" :class="$style.platformSelect"
+        :value="appSetting['common.apiSourceByPlatform'][platform] || ''"
+        @change="setPlatformSource(platform, $event.target.value)")
+        option(value="") {{ $t('setting__source_platform_default') }}
+        option(v-for="item in platformOptions(platform)" :key="item.id" :value="item.id") {{ item.label }}
 user-api-modal(v-if="framework != 'mf'" v-model="isShowUserApiModal")
 </template>
 
@@ -91,6 +84,8 @@ import { appSetting, updateSetting, setApiSource } from '@renderer/store/setting
 import UserApiModal from './UserApiModal.vue'
 import ApiFallbackSources from './ApiFallbackSources.vue'
 import SettingGroup from './common/SettingGroup.vue'
+import SettingRow from './common/SettingRow.vue'
+import SettingSegmented from './common/SettingSegmented.vue'
 import { splitSourceSections } from './sourceSections'
 
 const OTHER_SOURCE_GROUP = 'other'
@@ -102,6 +97,8 @@ export default {
     UserApiModal,
     ApiFallbackSources,
     SettingGroup,
+    SettingRow,
+    SettingSegmented,
   },
   setup() {
     const t = useI18n()
@@ -140,7 +137,7 @@ export default {
             subGroup: repo && repo.layout != 'latest' ? api.remote.group ?? '' : '',
             label: `${displayName}${api.id == appSetting['common.apiSource'] ? `[${getApiStatus()}]` : ''}`,
             desc: [/^\d/.test(api.version) ? `v${api.version}` : api.version].filter(Boolean).join(', '),
-            statusLabel: api.id == appSetting['common.apiSource'] ? `[${getApiStatus()}]` : '',
+            statusLabel: api.id == appSetting['common.apiSource'] ? getApiStatus() : '',
             status: api.status,
             message: api.message,
             disabled: false,
@@ -207,8 +204,15 @@ export default {
       updateSetting({ 'common.apiSourceByPlatform': sources })
     }
 
+    const frameworkOptions = computed(() => ['lx', 'mf', 'dual'].map(mode => ({
+      id: `setting_source_framework_${mode}`,
+      value: mode,
+      label: mode == 'dual' ? t('mf__dual') : mode.toUpperCase(),
+    })))
+
     return {
       framework: computed(() => appSetting['common.sourceFramework'] || 'lx'),
+      frameworkOptions,
       sourceNames,
       playbackPlatforms: PLAYBACK_PLATFORMS,
       platformOptions,
@@ -231,165 +235,153 @@ export default {
 </script>
 
 <style lang="less" module>
-.platformHint {
-  color: var(--color-500);
-  line-height: 1.5;
-  margin-bottom: 12px;
-}
+@import '@renderer/assets/styles/layout.less';
 
 .proxyHosts {
-  summary { cursor: pointer; }
-  input {
-    box-sizing: border-box;
-    margin-top: 6px;
-    width: 100%;
-    max-width: 520px;
-    padding: 5px 8px;
-    border: 1px solid var(--color-300);
-    border-radius: 4px;
-    color: var(--color-900);
-    background: transparent;
+  margin-top: 14px;
+  color: var(--color-font-label);
+  line-height: 1.5;
+
+  summary {
+    cursor: pointer;
+  }
+  p {
+    margin: 4px 0 8px;
+    font-size: 12.5px;
   }
 }
-
-.platformList {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.hosts {
+  width: 100%;
   max-width: 520px;
+  box-sizing: border-box;
 }
 
-.platformRow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-
-  label {
-    flex: 0 0 90px;
-  }
-
-  select {
-    flex: 1;
-    min-width: 0;
-    height: 32px;
-    padding: 0 8px;
-    border: 1px solid var(--color-300);
-    border-radius: 3px;
-    background: var(--color-button-background);
-    color: var(--color-font);
-    font: inherit;
-
-    &:focus-visible {
-      outline: 2px solid var(--color-primary);
-      outline-offset: 2px;
-    }
-  }
+.platformTip {
+  padding: 2px 20px 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
+.platformSelect {
+  width: 260px;
+  max-width: 100%;
+}
+
+// Looks like the segmented control. Here it only changes which list is shown, it chooses no source.
 .sourceGroups {
-  display: flex;
+  display: inline-flex;
   flex-flow: row wrap;
-  gap: 8px;
+  gap: 2px;
+  padding: 3px;
+  border-radius: @radius-control;
+  background-color: var(--color-fill);
+}
+.sourceGroup {
+  min-height: 26px;
+  padding: 3px 12px;
+  border: none;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-font-label);
+  background: none;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-font);
+  }
+  &[aria-pressed="true"] {
+    font-weight: 550;
+    color: var(--color-font);
+    background-color: var(--color-raised-background);
+    box-shadow: 0 0 0 1px var(--color-line-strong);
+    cursor: default;
+  }
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 0;
+  }
 }
 
 .subGroupHeader {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 28px;
-  padding: 2px 6px 2px 0;
+  min-height: 30px;
+  margin-left: -4px;
+  padding: 2px 8px 2px 4px;
   border: 0;
-  border-radius: 4px;
-  color: var(--color-font);
+  border-radius: @radius-control;
   background: transparent;
-  font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color .2s ease;
 
-  &:hover,
+  &:hover {
+    background-color: var(--color-fill);
+  }
   &:focus-visible {
-    background-color: var(--color-primary-background-hover);
-    outline: none;
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
   }
 }
-
 .subGroupIcon {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   flex: none;
   color: var(--color-font-label);
-  fill: currentColor;
-  transition: transform .2s ease;
+  transition: transform @transition-fast;
 
   &.collapsed {
     transform: rotate(-90deg);
   }
 }
-
 .subGroupName {
-  font-weight: bold;
+  font-weight: 600;
 }
-
 .subGroupCount {
   color: var(--color-font-label);
   font-size: 12px;
 }
 
-.subGroupItem {
-  padding-left: 20px;
-}
+.sources {
+  margin: 8px -10px 0;
 
+  &.nested {
+    margin-top: 2px;
+    padding-left: 18px;
+  }
+
+  + .subGroupHeader {
+    margin-top: 8px;
+  }
+}
+.sources .source {
+  display: block;
+  border-radius: @radius-control;
+
+  &:hover {
+    background-color: var(--color-fill);
+  }
+
+  > label {
+    min-height: 34px;
+    padding: 0 10px;
+    cursor: pointer;
+  }
+}
 .sourceLabel {
   flex: auto;
-  margin-left: 5px;
+  margin-left: 10px;
   line-height: 1.5;
-  cursor: pointer;
-
-  .desc {
-    color: var(--color-500);
-    font-size: 12px;
-    margin-left: 5px;
-  }
-
-  .status {
-    margin-left: 5px;
-  }
 }
-
-.subTitle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 14px 0 8px;
-  font-size: 13px;
-  font-weight: normal;
-  color: var(--color-500);
-
-  &:first-child {
-    margin-top: 4px;
-  }
+.desc {
+  margin-left: 8px;
+  color: var(--color-font-label);
+  font-size: 12px;
 }
-
-.help {
-  width: 16px;
-  height: 16px;
+.status {
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid currentColor;
-  border-radius: 50%;
-  font-size: 11px;
-  line-height: 1;
-  cursor: help;
-  opacity: .8;
-
-  &:hover,
-  &:focus-visible {
-    color: var(--color-primary);
-    opacity: 1;
-    outline: none;
-  }
+  color: var(--color-font-label);
+  font-size: 12.5px;
 }
 </style>

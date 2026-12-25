@@ -11,13 +11,7 @@ const root = path.resolve(__dirname, '..')
 const componentPath = path.join(root, 'src/renderer/components/common/SoundEffectBtn/SoundEffectMode.vue')
 const soundEffectButtonPath = path.join(root, 'src/renderer/components/common/SoundEffectBtn/index.vue')
 const styleProxy = new Proxy({}, { get: (_, property) => String(property) })
-
-const BaseBtn = defineComponent({
-  inheritAttrs: false,
-  setup(_, { attrs, slots }) {
-    return () => h('button', attrs, slots.default?.())
-  },
-})
+const BaseTab = loadVueSfc(path.join(root, 'src/renderer/components/base/Tab.vue'), { '@common/utils/vueTools': require('vue') }).default
 
 const createNode = type => ({ type, props: {}, children: [], parent: null })
 const findAll = (node, predicate, matches = []) => {
@@ -68,7 +62,7 @@ const mountMode = ({ mode = 'effects', mediaDeviceId = 'default', hz31 = 7 } = {
   const app = renderer.createApp({ render: () => h(SoundEffectMode) })
   app.config.globalProperties.$style = styleProxy
   app.config.globalProperties.$t = key => key
-  app.component('BaseBtn', BaseBtn)
+  app.component('BaseTab', BaseTab)
   const container = createNode('#root')
   app.mount(container)
   return { app, appSetting, container, saveDeviceCalls, setDeviceCalls, updates }
@@ -77,8 +71,8 @@ const mountMode = ({ mode = 'effects', mediaDeviceId = 'default', hz31 = 7 } = {
 test('mode selection persists only the mode and preserves effect settings across a round trip', async() => {
   const mounted = mountMode({ hz31: 7 })
   let buttons = findAll(mounted.container, node => node.type == 'button')
-  assert.equal(buttons[0].props['aria-pressed'], false)
-  assert.equal(buttons[1].props['aria-pressed'], true)
+  assert.equal(buttons[0].props['aria-selected'], false)
+  assert.equal(buttons[1].props['aria-selected'], true)
 
   await buttons[0].props.onClick()
   await nextTick()
@@ -86,7 +80,7 @@ test('mode selection persists only the mode and preserves effect settings across
   assert.equal(mounted.appSetting['player.soundEffect.biquadFilter.hz31'], 7)
 
   buttons = findAll(mounted.container, node => node.type == 'button')
-  assert.equal(buttons[0].props['aria-pressed'], true)
+  assert.equal(buttons[0].props['aria-selected'], true)
   await buttons[1].props.onClick()
   await nextTick()
   assert.deepEqual(mounted.updates[1], { 'player.soundEffect.mode': 'effects' })
@@ -171,29 +165,29 @@ test('toolbar icon reflects audible effects from the effective params', async() 
   const button = html => html.match(/<button[^>]*>/)[0]
 
   let tag = button(await render())
-  assert.doesNotMatch(tag, /active/)
+  assert.doesNotMatch(tag, /active|audible/)
 
   sceneState.correction = { id: 'c', name: 'c', source: 'import', bands: [{ type: 'peaking', freq: 3000, gain: -3, q: 2 }] }
   tag = button(await render())
-  assert.doesNotMatch(tag, /active/, 'a disabled correction is not audible')
+  assert.doesNotMatch(tag, /active|audible/, 'a disabled correction is not audible')
   sceneState.correctionEnabled = true
   tag = button(await render())
-  assert.match(tag, /class="btn active"/)
+  assert.match(tag, /class="icon-btn audible"/)
   assert.match(tag, /aria-label="player__sound_effect[^"]*player__sound_effect_active/)
   sceneState.correctionEnabled = false
 
   sceneState.params.space.reverb = 'bright-hall.wav'
   tag = button(await render())
-  assert.match(tag, /class="btn active"/)
+  assert.match(tag, /class="icon-btn audible"/)
 
   appSetting['player.soundEffect.mode'] = 'original'
   tag = button(await render())
-  assert.doesNotMatch(tag, /active/)
+  assert.doesNotMatch(tag, /active|audible/)
   appSetting['player.soundEffect.mode'] = 'effects'
   sceneState.params.space.reverb = ''
   appSetting['player.soundEffect.pitchShifter.playbackRate'] = 1.2
   tag = button(await render())
-  assert.match(tag, /class="btn active"/)
+  assert.match(tag, /class="icon-btn audible"/)
 })
 
 test('original mode conceals effect editors and shows the switch-to-effects message', async() => {

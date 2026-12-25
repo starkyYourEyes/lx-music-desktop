@@ -1,21 +1,26 @@
 <template>
   <div :class="$style.container">
     <music-free-search v-if="showMF" :dual="dual" @lx="useMusicFreeSearch = false" />
-    <div v-if="!showMF" :class="$style.header">
-      <base-tab v-model="source" :list="sources" @change="handleSourceChange" />
-      <base-btn v-if="dual" min :aria-label="$t('mf__switch')" @click="useMusicFreeSearch = true">MF</base-btn>
-      <base-tab v-model="searchType" :list="searchTypes" @change="handleTypeChange" />
-    </div>
-    <div v-if="!showMF" :class="$style.main">
-      <song-list-list v-if="searchType == 'songlist'" v-show="searchText" :page="page" :source-id="source" />
-      <music-list v-else v-show="searchText" :page="page" :source-id="source" />
-      <blank-view :visible="!searchText" :source="source" />
-    </div>
+    <template v-else>
+      <div :class="$style.toolbar">
+        <base-tab v-model="source" :list="sources" @change="handleSourceChange" />
+        <div :class="$style.options">
+          <button v-if="dual" type="button" class="tool-btn" :aria-label="$t('mf__switch')" @click="useMusicFreeSearch = true">MF</button>
+          <base-tab v-model="searchType" segmented :list="searchTypes" @change="handleTypeChange" />
+        </div>
+      </div>
+      <div :class="$style.main">
+        <song-list-list v-if="searchType == 'songlist'" v-show="searchText" :page="page" :source-id="source" />
+        <music-list v-else v-show="searchText" :page="page" :source-id="source" />
+        <blank-view :visible="!searchText" :source="source" />
+      </div>
+    </template>
   </div>
 </template>
 
 <script>
 import { useRoute, useRouter } from '@common/utils/vueRouter'
+import { unlessOutdated } from '@renderer/router'
 import { appSetting } from '@renderer/store/setting'
 import { searchText, useMusicFreeSearch } from '@renderer/store/search/state'
 import { getSearchSetting, setSearchSetting } from '@renderer/utils/data'
@@ -67,8 +72,8 @@ export default {
     SongListList,
     BlankView,
   },
-  beforeRouteEnter: verifyQueryParams,
-  beforeRouteUpdate: verifyQueryParams,
+  beforeRouteEnter: unlessOutdated(verifyQueryParams),
+  beforeRouteUpdate: unlessOutdated(verifyQueryParams),
   setup() {
     const route = useRoute()
     const router = useRouter()
@@ -130,23 +135,38 @@ export default {
 </script>
 
 <style lang="less" module>
+@import '@renderer/assets/styles/layout.less';
+
 .container {
   display: flex;
   flex-flow: column nowrap;
 }
 
-.header {
-  // padding: 5px 0;
+.toolbar {
   flex: none;
   display: flex;
   flex-flow: row wrap;
   align-items: center;
-  justify-content: space-between;
+  gap: 4px 22px;
+  padding: 4px @page-padding 8px;
+}
+
+.options {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .main {
   position: relative;
   flex: auto;
-  // min-height: 0;
+}
+
+@media (max-height: 640px) {
+  .toolbar {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
 }
 </style>

@@ -99,8 +99,7 @@ export default {
   overflow: hidden;
   transition: @transition-normal;
   transition-property: background-color;
-  background-color: var(--color-primary-light-100-alpha-800);
-  // background-color: #f5f5f5;
+  background-color: var(--color-button-background);
   position: relative;
   border-radius: 40px;
 }
@@ -121,18 +120,17 @@ export default {
   transform-origin: 0;
 }
 .progressBar1 {
-  background-color: var(--color-primary-light-100-alpha-600);
+  background-color: var(--color-fill-strong);
 }
 
 .progressBar2 {
-  background-color: var(--color-primary-light-100-alpha-400);
+  background-color: var(--color-accent);
   will-change: transform;
 }
 
 .progressBar3 {
-  background-color: var(--color-primary-light-100-alpha-200);
-  box-shadow: 0 0 2px rgba(0, 0, 0, 0.3);
-  opacity: 0.5;
+  background-color: var(--color-accent);
+  opacity: 0.4;
 }
 
 .barTransition {

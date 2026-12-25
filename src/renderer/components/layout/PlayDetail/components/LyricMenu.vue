@@ -1,45 +1,26 @@
 <template>
   <teleport to="#root">
-    <div ref="dom_menu" :class="$style.container" :style="menuStyles" :aria-hidden="!modelValue">
-      <!-- <div :class="$style.group">
-      <div :class="$style.title">{{ $t('lyric_menu__align') }}</div>
-      <div :class="$style.subGroup">
-        <div :class="[$style.btn, { [$style.active]: appSetting['playDetail.style.align'] == 'left' }]" role="button" @click="setFontAlign('left')" ignore-tip :aria-label="$t('lyric_menu__align_left')">{{ $t('lyric_menu__align_left') }}</div>
-        <div :class="[$style.btn, { [$style.active]: appSetting['playDetail.style.align'] == 'center' }]" role="button" @click="setFontAlign('center')" ignore-tip :aria-label="$t('lyric_menu__align_center')">{{ $t('lyric_menu__align_center') }}</div>
-      </div>
-    </div> -->
-      <div :class="$style.group">
-        <div :class="$style.subGroup">
-          <div :class="$style.title">{{ $t('lyric_menu__lrc_size', { size: appSetting['playDetail.style.fontSize'] }) }}</div>
-          <button :class="[$style.btn, $style.titleBtn]" :disabled="appSetting['playDetail.style.fontSize'] == 100" ignore-tip :aria-label="$t('lyric_menu__size_reset')" @click="fontSizeReset">{{ $t('lyric_menu__size_reset') }}</button>
+    <div ref="dom_menu" :class="$style.menu" :style="menuStyles" :aria-hidden="!modelValue">
+      <section :class="$style.group">
+        <div :class="$style.head">
+          <svg-icon name="ui-text-size" />
+          <span>{{ $t('lyric_menu__size') }}</span>
+          <output>{{ fontSize }}%</output>
+          <button type="button" :disabled="fontSize == 100" @click="setFontSize(100)">{{ $t('lyric_menu__size_reset') }}</button>
         </div>
-        <div :class="$style.subGroup">
-          <button :class="$style.btn" :aria-label="$t('lyric_menu__size_add')" @click="fontSizeUp(5)" @contextmenu="fontSizeUp(1)">
-            <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" height="18px" viewBox="0 0 24 24" space="preserve">
-              <use xlink:href="#icon-font-increase" />
-            </svg>
-          </button>
-          <button :class="$style.btn" :aria-label="$t('lyric_menu__size_dec')" @click="fontSizeDown(5)" @contextmenu="fontSizeDown(1)">
-            <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" height="18px" viewBox="0 0 24 24" space="preserve">
-              <use xlink:href="#icon-font-decrease" />
-            </svg>
-          </button>
+        <base-slider-bar :class="$style.slider" keyboard :aria-label="$t('lyric_menu__size')" :value="fontSize" :min="70" :max="200" :origin="100" :default-value="100" @change="setFontSize" />
+      </section>
+      <section :class="$style.group">
+        <div :class="$style.head">
+          <svg-icon name="ui-clock" />
+          <span>{{ $t('lyric_menu__delay') }}</span>
+          <output>{{ offset > 0 ? `+${offset}` : offset }} ms</output>
+          <button type="button" :disabled="offsetDisabled || offset == originOffset" @click="offsetReset">{{ $t('lyric_menu__offset_reset') }}</button>
         </div>
-      </div>
-      <div :class="$style.group">
-        <div :class="$style.subGroup">
-          <div :class="$style.title">{{ $t('lyric_menu__offset', { offset }) }}</div>
-          <button :class="[$style.btn, $style.titleBtn]" :disabled="offsetDisabled || offset == originOffset" @click="offsetReset">{{ $t('lyric_menu__offset_reset') }}</button>
+        <div :class="$style.steps">
+          <button v-for="step in OFFSET_STEPS" :key="step.value" type="button" :disabled="offsetDisabled" :aria-label="$t(step.label)" @click="setOffset(step.value)">{{ step.value > 0 ? `+${step.value}` : step.value }}</button>
         </div>
-        <div :class="$style.subGroup">
-          <button :class="$style.btn" :disabled="offsetDisabled" ignore-tip :aria-label="$t('lyric_menu__offset_add_10')" @click="setOffset(10)">+ 10ms</button>
-          <button :class="$style.btn" :disabled="offsetDisabled" ignore-tip :aria-label="$t('lyric_menu__offset_dec_10')" @click="setOffset(-10)">- 10ms</button>
-        </div>
-        <div :class="$style.subGroup">
-          <button :class="$style.btn" :disabled="offsetDisabled" ignore-tip :aria-label="$t('lyric_menu__offset_add_100')" @click="setOffset(100)">+ 100ms</button>
-          <button :class="$style.btn" :disabled="offsetDisabled" ignore-tip :aria-label="$t('lyric_menu__offset_dec_100')" @click="setOffset(-100)">- 100ms</button>
-        </div>
-      </div>
+      </section>
     </div>
   </teleport>
 </template>
@@ -49,7 +30,14 @@ import { computed, ref, watch } from '@common/utils/vueTools'
 import useMenuLocation from '@renderer/utils/compositions/useMenuLocation'
 import { debounce } from '@common/utils/common'
 import { saveLyricEdited, removeLyricEdited } from '@renderer/utils/ipc'
-import { appSetting, setPlayDetailLyricFont, setPlayDetailLyricAlign } from '@renderer/store/setting'
+import { appSetting, setPlayDetailLyricFont } from '@renderer/store/setting'
+
+const OFFSET_STEPS = [
+  { value: -100, label: 'lyric_menu__offset_dec_100' },
+  { value: -10, label: 'lyric_menu__offset_dec_10' },
+  { value: 10, label: 'lyric_menu__offset_add_10' },
+  { value: 100, label: 'lyric_menu__offset_add_100' },
+]
 
 const offsetTagRxp = /(?:^|\n)\s*\[offset:\s*(\S+(?:\d+)*)\s*\]/
 const offsetTagAllRxp = /(^|\n)\s*\[offset:\s*(\S+(?:\d+)*)\s*\]/g
@@ -85,11 +73,6 @@ export default {
   },
   emits: ['updateLyric', 'update:modelValue'],
   setup(props, { emit }) {
-    // const appSetting = useRefGetter('appSetting')
-    // const playDetailSetting = useRefGetter('playDetailSetting')
-    // const setPlayDetailLyricAlign = useCommit('setPlayDetailLyricAlign')
-    // const setPlayDetailLyricFont = useCommit('setPlayDetailLyricFont')
-
     const offset = ref(0)
     const offsetDisabled = ref(true)
     const originOffset = ref(0)
@@ -101,21 +84,9 @@ export default {
       emit('update:modelValue', false)
     }
 
-    const setFontAlign = val => {
-      if (appSetting['playDetail.style.align'] == val) return
-      setPlayDetailLyricAlign(val)
-    }
-
-    const fontSizeUp = step => {
-      if (appSetting['playDetail.style.fontSize'] >= 200) return
-      setPlayDetailLyricFont(Math.min(appSetting['playDetail.style.fontSize'] + step, 200))
-    }
-    const fontSizeDown = step => {
-      if (appSetting['playDetail.style.fontSize'] <= 70) return
-      setPlayDetailLyricFont(Math.max(appSetting['playDetail.style.fontSize'] - step, 70))
-    }
-    const fontSizeReset = () => {
-      setPlayDetailLyricFont(100)
+    const fontSize = computed(() => appSetting['playDetail.style.fontSize'])
+    const setFontSize = size => {
+      if (size != fontSize.value) setPlayDetailLyricFont(size)
     }
 
     const updateLyric = offset => {
@@ -189,17 +160,15 @@ export default {
     })
 
     return {
-      appSetting,
+      OFFSET_STEPS,
       dom_menu,
       menuStyles,
+      fontSize,
+      setFontSize,
       offset,
       originOffset,
-      fontSizeUp,
-      fontSizeDown,
-      fontSizeReset,
       setOffset,
       offsetReset,
-      setFontAlign,
       offsetDisabled,
     }
   },
@@ -209,88 +178,89 @@ export default {
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
-.container {
-  font-size: 12px;
+.menu {
   position: absolute;
-  opacity: 0;
-  transform: scale(0);
-  transform-origin: 0 0 0;
-  transition: .14s ease;
-  transition-property: transform, opacity;
-  border-radius: @radius-border;
-  background-color: var(--color-content-background);
-  box-shadow: 0 1px 8px 0 rgba(0,0,0,.2);
   z-index: 10;
-  overflow: hidden;
+  width: 280px;
+  padding: 6px 0;
+  border-radius: 10px;
+  color: var(--color-font);
+  background-color: var(--color-raised-background);
+  box-shadow: var(--shadow-pop);
+  font-size: 13px;
+  transform-origin: 0 0;
+  transition: .14s ease; // the properties are set in useMenuLocation
+
+  button {
+    border: none;
+    border-radius: 6px;
+    color: var(--color-font);
+    background-color: var(--color-fill);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+
+    &:hover {
+      background-color: var(--color-fill-strong);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-accent);
+    }
+
+    &:disabled {
+      opacity: .4;
+      background-color: var(--color-fill);
+      cursor: default;
+    }
+  }
 }
 
 .group {
   display: flex;
   flex-direction: column;
-}
-.title {
-  flex: auto;
-  padding: 10px 0 10px 10px;
-  color: var(--color-font-label);
-  white-space: nowrap;
-  min-width: 120px;
+  gap: 10px;
+  padding: 10px 14px 12px;
+
+  + .group {
+    border-top: 1px solid var(--color-line);
+  }
 }
 
-.subGroup {
-  display: flex;
-  flex-flow: row nowrap;
-}
-
-.btn {
-  flex: auto;
-  white-space: nowrap;
-  cursor: pointer;
-  min-width: 60px;
-  height: 34px;
+.head {
   display: flex;
   align-items: center;
-  justify-content: center;
-  // color: @color-btn;
-  padding: 0 10px;
-  outline: none;
-  transition: @transition-normal;
-  transition-property: background-color, opacity;
-  box-sizing: border-box;
-  .mixin-ellipsis-1();
-  background-color: var(--color-content-background);
-  border: none;
+  gap: 10px;
 
-  &:hover {
-    background-color: var(--color-primary-background-hover);
-  }
-  &:active {
-    background-color: var(--color-primary-background-active);
-  }
-  &.active {
-    background-color: var(--color-content-background);
-    color: var(--color-button-font-selected);
-    cursor: default;
-    opacity: 1;
+  > :global(.svg-icon) {
+    width: 18px;
+    height: 18px;
   }
 
-  &[disabled] {
-    cursor: default;
-    opacity: .4;
-    &:hover {
-      background: none !important;
-    }
+  output {
+    margin-left: auto;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
   }
-}
-.titleBtn {
-  flex: none;
-  padding: 0 10;
-  min-width: 40px;
-  opacity: .7;
 
-  &[disabled] {
-    opacity: .3;
+  button {
+    height: 24px;
+    padding: 0 9px;
   }
 }
 
+.slider {
+  width: 100%;
+}
+
+.steps {
+  display: flex;
+  gap: 4px;
+
+  button {
+    flex: 1 1 0;
+    height: 28px;
+    padding: 0;
+  }
+}
 </style>
-

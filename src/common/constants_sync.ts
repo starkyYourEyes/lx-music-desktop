@@ -68,6 +68,7 @@ export const File = {
   dislikeSnapshotInfoJSON: 'snapshotInfo.json',
 
   syncAuthKeysJSON: 'servers.v1.json',
+  listeningTimeJSON: 'listeningTime.v1.json',
 } as const
 
 export const FeaturesList = [

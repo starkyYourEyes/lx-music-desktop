@@ -53,12 +53,8 @@ export const setLrcConfig = (keys: Array<keyof LX.AppSetting>, setting: Partial<
     if (keys.includes('desktopLyric.isLockScreen') && isLockScreen != global.lx.appSetting['desktopLyric.isLockScreen']) {
       isLockScreen = global.lx.appSetting['desktopLyric.isLockScreen']
       if (global.lx.appSetting['desktopLyric.isLockScreen']) {
-        setBounds(getLyricWindowBounds(getBounds(), {
-          x: 0,
-          y: 0,
-          w: global.lx.appSetting['desktopLyric.width'],
-          h: global.lx.appSetting['desktopLyric.height'],
-        }))
+        const bounds = getBounds()
+        setBounds(getLyricWindowBounds(bounds, { x: 0, y: 0, w: bounds.width, h: bounds.height }))
       }
     }
     if (keys.includes('desktopLyric.x') && setting['desktopLyric.x'] == null) {

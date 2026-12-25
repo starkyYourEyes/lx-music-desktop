@@ -118,6 +118,7 @@ const loadSourceModule = (modulePath, stubs = {}) => {
   Module._load = function(request, parent, isMain) {
     if (Object.hasOwn(stubs, request)) return stubs[request]
     if (request == '@common/mainIpc') return { mainHandle: () => {} }
+    if (request == '@main/modules/sync/listeningTime') return {}
     if (request.startsWith('@common/')) {
       return originalLoad.call(this, path.join(commonRoot, `${request.slice('@common/'.length)}.ts`), parent, isMain)
     }

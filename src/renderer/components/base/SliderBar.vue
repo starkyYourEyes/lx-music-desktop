@@ -1,6 +1,6 @@
 <template>
   <div
-    :class="[$style.sliderContent, { [$style.disabled]: disabled }, className]"
+    :class="[$style.sliderContent, { [$style.disabled]: disabled, [$style.centered]: origin != null }, className]"
     :role="keyboard ? 'slider' : undefined"
     :tabindex="keyboard ? (disabled ? -1 : 0) : undefined"
     :aria-valuemin="keyboard ? min : undefined"
@@ -10,9 +10,10 @@
     @keydown="handleKeydown"
     @dblclick="handleDblclick"
   >
-    <div :class="[$style.slider]">
-      <div ref="dom_sliderBar" :class="$style.sliderBar" :style="barStyle" />
+    <div ref="dom_slider" :class="$style.slider">
+      <div :class="$style.sliderBar" :style="barStyle" />
     </div>
+    <span :class="$style.thumb" :style="{ left: `${toPercent(value)}%` }" aria-hidden="true" />
     <div :class="$style.sliderMask" @mousedown="handleSliderMsDown" />
   </div>
 </template>
@@ -67,7 +68,7 @@ export default {
       msDownX: 0,
       msDownRatio: 0,
     }
-    const dom_sliderBar = ref(null)
+    const dom_slider = ref(null)
 
     const clampValue = val => {
       if (val < props.min) return props.min
@@ -79,7 +80,7 @@ export default {
       const stepped = Math.round((val - props.min) / step) * step + props.min
       return clampValue(Number(stepped.toFixed(10)))
     }
-    const getSliderWidth = () => dom_sliderBar.value?.clientWidth || 0
+    const getSliderWidth = () => dom_slider.value?.clientWidth || 0
     const getRange = () => props.max - props.min
     const emitSteppedValue = rawValue => {
       const value = getSteppedValue(rawValue)
@@ -148,16 +149,15 @@ export default {
       emitCommitted(props.defaultValue)
     }
 
+    const toPercent = val => Number(((clampValue(val) - props.min) / getRange() * 100 || 0).toFixed(6))
     const barStyle = computed(() => {
-      const range = props.max - props.min
       if (props.origin == null) {
-        return { transform: `scaleX(${(props.value - props.min) / range || 0})` }
+        return { transform: `scaleX(${(props.value - props.min) / getRange() || 0})` }
       }
-      const toPercent = val => (clampValue(val) - props.min) / range * 100 || 0
       const a = toPercent(props.origin)
       const b = toPercent(props.value)
       return {
-        left: `${Number(Math.min(a, b).toFixed(6))}%`,
+        left: `${Math.min(a, b)}%`,
         width: `${Number(Math.abs(b - a).toFixed(6))}%`,
         transform: 'none',
       }
@@ -175,7 +175,8 @@ export default {
       handleKeydown,
       handleDblclick,
       barStyle,
-      dom_sliderBar,
+      toPercent,
+      dom_slider,
     }
   },
 }
@@ -187,18 +188,33 @@ export default {
 .sliderContent {
   flex: none;
   position: relative;
+  box-sizing: border-box;
   width: 100px;
-  padding: 5px 0;
-  // margin-right: 10px;
+  height: 18px;
   display: flex;
   align-items: center;
-  opacity: .5;
-  transition: opacity @transition-normal;
-  &:hover {
+  outline: none;
+
+  &:hover .thumb,
+  &:focus-visible .thumb,
+  &:active .thumb {
     opacity: 1;
   }
+  // The bar starts in the middle, so it does not tell which of its ends is the value.
+  &.centered .thumb {
+    opacity: 1;
+  }
+  &:focus-visible .thumb {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
   &.disabled {
-    opacity: .3;
+    opacity: .4;
+
+    &:not(.centered) .thumb {
+      opacity: 0;
+    }
     .sliderMask {
       cursor: default;
     }
@@ -206,22 +222,13 @@ export default {
 }
 
 .slider {
-  // cursor: pointer;
   width: 100%;
-  height: 5px;
-  border-radius: 20px;
+  height: 4px;
+  border-radius: 2px;
   overflow: hidden;
-  transition: @transition-normal;
-  transition-property: background-color, opacity;
-  background-color: var(--color-primary-alpha-700);
-  // background-color: #f5f5f5;
+  background-color: var(--color-button-background-active);
   position: relative;
-  // border-radius: @radius-progress-border;
 }
-
-// .muted {
-//   opacity: .5;
-// }
 
 .sliderBar {
   position: absolute;
@@ -229,14 +236,21 @@ export default {
   top: 0;
   transform: scaleX(0);
   transform-origin: 0;
-  transition-property: transform;
-  transition-timing-function: ease;
   width: 100%;
   height: 100%;
-  // border-radius: @radius-progress-border;
-  transition-duration: 0.2s;
-  background-color: var(--color-button-font);
-  box-shadow: 0 0 2px rgba(0, 0, 0, 0.2);
+  background-color: var(--color-font);
+}
+
+.thumb {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background-color: var(--color-font);
+  opacity: 0;
+  transition: opacity @transition-fast;
 }
 
 .sliderMask {

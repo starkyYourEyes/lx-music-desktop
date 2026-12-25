@@ -825,6 +825,7 @@ test('main window construction waits for readiness and releases its matching tok
     '@common/mainIpc': { mainSend() {} },
     './rendererEvent': { sendFocus() {}, sendTaskbarButtonClick() {} },
     '@common/utils/electron': { encodePath: value => value },
+    '@main/utils/x11WindowState': { shrinkX11Window: async() => null },
     '@main/services/hiddenWindowMemory': loadTsModule(path.join(__dirname, '../../src/main/services/hiddenWindowMemory.ts')),
   })
 
@@ -906,6 +907,7 @@ test('main load rollback failure retains ownership until a later successful clos
     '@common/mainIpc': { mainSend() {} },
     './rendererEvent': { sendFocus() {}, sendTaskbarButtonClick() {} },
     '@common/utils/electron': { encodePath: value => value },
+    '@main/utils/x11WindowState': { shrinkX11Window: async() => null },
     '@main/services/hiddenWindowMemory': loadTsModule(path.join(__dirname, '../../src/main/services/hiddenWindowMemory.ts')),
   })
 

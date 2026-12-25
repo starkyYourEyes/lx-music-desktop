@@ -1,5 +1,6 @@
 import { addTempPlayList } from '@renderer/store/player/action'
 import { playList } from '@renderer/core/player'
+import { addToPartyQueue } from '@renderer/core/party'
 import { LIST_IDS } from '@common/constants'
 
 export default ({ selectedList, list, listAll, removeAllSelect }) => {
@@ -16,8 +17,14 @@ export default ({ selectedList, list, listAll, removeAllSelect }) => {
     }
   }
 
+  const handleAddToPartyQueue = index => {
+    addToPartyQueue(selectedList.value.length ? selectedList.value : [list.value[index]])
+    removeAllSelect()
+  }
+
   return {
     handlePlayMusic,
     handlePlayMusicLater,
+    handleAddToPartyQueue,
   }
 }

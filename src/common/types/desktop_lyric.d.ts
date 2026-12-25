@@ -88,13 +88,26 @@ declare namespace LX {
     | LyricAction<'set_analyser_available', boolean>
 
 
+    /** How far the window moves, and the size that it gets. */
     interface NewBounds {
       x: number
       y: number
       w: number
       h: number
-      /** 'center': change the height around a fixed vertical centre; y is then ignored. */
-      anchor?: 'center'
     }
+
+    /** How far the window moves, and how much wider and higher it gets. */
+    interface BoundsChange {
+      x: number
+      y: number
+      w: number
+      h: number
+    }
+
+    /**
+     * What the page asks for: a change, or the height that its lines need. Never a size that it measured, which
+     * under fractional scaling is not the size that its window was given, and is late as well.
+     */
+    type BoundsRequest = BoundsChange | { height: number }
   }
 }

@@ -7,6 +7,9 @@ import musicSdk from '@renderer/utils/musicSdk'
 import { addLocalFile, addWebDAVMusics, refreshWebDAVMusics } from './actions'
 import { moveUserList } from './groupActions'
 
+// What a list can never do is left out of its menu.
+const offer = isPossible => ({ disabled: !isPossible, hide: !isPossible })
+
 export default ({
   emit,
 
@@ -38,72 +41,31 @@ export default ({
   const moveGroup = ref(null)
 
   const menus = computed(() => {
-    const items = [
-      {
-        name: t('lists__rename'),
-        action: 'rename',
-        disabled: !menuControl.rename,
-      },
-      {
-        name: t('lists__sort_list'),
-        action: 'sort',
-        disabled: !menuControl.sort,
-      },
-      {
-        name: t('lists__duplicate'),
-        action: 'duplicate',
-        disabled: !menuControl.duplicate,
-      },
-      {
-        name: t('lists__select_local_file'),
-        action: 'local_file',
-        disabled: !menuControl.local_file,
-      },
-      {
-        name: '添加 WebDAV 音乐',
-        action: 'webdav_file',
-        disabled: !menuControl.webdav_file,
-      },
-      {
-        name: '刷新云盘',
-        action: 'webdav_refresh',
-        disabled: !menuControl.webdav_refresh,
-      },
-      {
-        name: t('lists__sync'),
-        action: 'sync',
-        disabled: !menuControl.sync,
-      },
-      {
-        name: t('lists__source_detail'),
-        action: 'sourceDetail',
-        disabled: !menuControl.sourceDetail,
-      },
-      {
-        name: t('lists__import'),
-        action: 'import',
-        disabled: !menuControl.export,
-      },
-      {
-        name: t('lists__export'),
-        action: 'export',
-        disabled: !menuControl.export,
-      },
-      {
-        name: t('lists__remove'),
-        action: 'remove',
-        disabled: !menuControl.remove,
-      },
+    return [
+      { name: t('lists__rename'), action: 'rename', ...offer(menuControl.rename) },
+      ...(moveGroup.value
+        ? [{
+            name: t('lists__move_to_group', { name: t(`lists__group_${moveGroup.value}`) }),
+            action: 'move_group',
+            group: moveGroup.value,
+            disabled: false,
+          }]
+        : []),
+      { name: t('lists__sync'), action: 'sync', ...offer(menuControl.sync) },
+
+      { name: t('lists__sort_list'), action: 'sort', ...offer(menuControl.sort) },
+      { name: t('lists__duplicate'), action: 'duplicate', ...offer(menuControl.duplicate) },
+
+      { name: t('lists__select_local_file'), action: 'local_file', ...offer(menuControl.local_file) },
+      { name: t('lists__select_webdav_file'), action: 'webdav_file', ...offer(menuControl.webdav_file) },
+      { name: t('lists__refresh_webdav'), action: 'webdav_refresh', ...offer(menuControl.webdav_refresh) },
+
+      { name: t('lists__source_detail'), action: 'sourceDetail', ...offer(menuControl.sourceDetail) },
+      { name: t('lists__import'), action: 'import', ...offer(menuControl.import) },
+      { name: t('lists__export'), action: 'export', ...offer(menuControl.export) },
+
+      { name: t('lists__remove'), action: 'remove', ...offer(menuControl.remove) },
     ]
-    if (moveGroup.value) {
-      items.push({
-        name: t('lists__move_to_group', { name: t(`lists__group_${moveGroup.value}`) }),
-        action: 'move_group',
-        group: moveGroup.value,
-        disabled: false,
-      })
-    }
-    return items
   })
 
   const assertSupportDetail = (listInfo) => {

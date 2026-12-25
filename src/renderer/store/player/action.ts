@@ -6,8 +6,10 @@ import {
   status,
   statusText,
   isShowPlayerDetail,
+  isPlayerDetailCovering,
   isShowPlayComment,
   isShowLrcSelectContent,
+  isShowPlayQueue,
   playInfo,
   playMusicInfo,
   playedList,
@@ -74,12 +76,20 @@ export const setShowPlayerDetail = (val: boolean) => {
   isShowPlayerDetail.value = val
 }
 
+export const setPlayerDetailCovering = (val: boolean) => {
+  isPlayerDetailCovering.value = val
+}
+
 export const setShowPlayComment = (val: boolean) => {
   isShowPlayComment.value = val
 }
 
 export const setShowPlayLrcSelectContentLrc = (val: boolean) => {
   isShowLrcSelectContent.value = val
+}
+
+export const setShowPlayQueue = (val: boolean) => {
+  isShowPlayQueue.value = val
 }
 
 export const setPlayListId = (listId: string | null) => {

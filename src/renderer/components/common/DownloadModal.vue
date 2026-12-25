@@ -1,13 +1,13 @@
 <template>
-  <material-modal :show="show" :bg-close="bgClose" :teleport="teleport" @close="handleClose">
-    <main :class="$style.main">
-      <h2>{{ info.name }}<br>{{ info.singer }}</h2>
-      <div v-if="sourceState == 'loading'" :class="$style.status">{{ $t('download__source_loading') }}</div>
-      <div v-else-if="sourceState == 'unsupported'" :class="$style.status">{{ $t('download__source_unsupported') }}</div>
-      <div v-else-if="sourceState == 'failed'" :class="$style.status">{{ $t('download__source_init_failed') }}</div>
-      <base-btn v-for="quality in qualitys" v-else :key="quality.type" :class="$style.btn" @click="handleClick(quality.type)">
-        {{ getTypeName(quality.type) }}{{ quality.size && ` - ${quality.size.toUpperCase()}` }}
-      </base-btn>
+  <material-modal :show="show" :title="$t('download__choose_quality')" width="24rem" max-height="96%" :bg-close="bgClose" :teleport="teleport" @close="handleClose">
+    <main class="modal-body" :class="$style.main">
+      <p class="tip" :class="$style.subject">{{ info.name }}{{ info.singer && ` - ${info.singer}` }}</p>
+      <common-empty-state v-if="sourceState == 'loading'" :class="$style.state" compact loading :message="$t('download__source_loading')" />
+      <common-empty-state v-else-if="sourceState == 'unsupported'" :class="$style.state" compact icon="ui-ban" :message="$t('download__source_unsupported')" :detail="$t('download__source_hint')" />
+      <common-empty-state v-else-if="sourceState == 'failed'" :class="$style.state" compact icon="ui-warning" :message="$t('download__source_init_failed')" :detail="$t('download__source_hint')">
+        <button type="button" class="tool-btn" @click="loadSourceCapabilities">{{ $t('retry') }}</button>
+      </common-empty-state>
+      <common-quality-list v-else :items="items" @select="handleClick" />
     </main>
   </material-modal>
 </template>
@@ -18,6 +18,7 @@ import { createDownloadTasks } from '@renderer/store/download/action'
 import { ensurePrimarySourceCapabilities } from '@renderer/core/music/primarySource'
 import { appSetting } from '@renderer/store/setting'
 import { getPlaybackPrimarySource } from '@common/utils/playbackSourceSetting'
+import { getQualityName } from './qualityName'
 
 export default {
   props: {
@@ -59,6 +60,9 @@ export default {
       return this.info.meta?.qualitys?.filter(({ type }) =>
         this.availableQualitys.includes(type) && hasQuality(this.info.meta._qualitys, type),
       ) || []
+    },
+    items() {
+      return this.qualitys.map(({ type, size }) => ({ id: type, name: getQualityName(this.$t, type), detail: size?.toUpperCase() }))
     },
   },
   watch: {
@@ -109,64 +113,23 @@ export default {
     handleClose() {
       this.$emit('update:show', false)
     },
-    getTypeName(quality) {
-      switch (quality) {
-        case 'master':
-        case 'atmos_plus':
-        case 'atmos':
-        case 'flac24bit':
-          return this.$t('quality__' + quality)
-        case 'flac':
-        case 'ape':
-        case 'wav':
-          return this.$t('download__lossless') + ' ' + quality.toUpperCase()
-        case '320k':
-          return this.$t('download__high_quality') + ' ' + quality.toUpperCase()
-        case '192k':
-        case '128k':
-          return this.$t('download__normal') + ' ' + quality.toUpperCase()
-      }
-    },
   },
 }
 </script>
 
-
 <style lang="less" module>
-@import '@renderer/assets/styles/layout.less';
-
 .main {
-  padding: 15px;
-  max-width: 400px;
-  min-width: 200px;
   display: flex;
   flex-flow: column nowrap;
-  max-height: 80vh;
-  overflow-y: auto;
-  h2 {
-    font-size: 13px;
-    color: var(--color-font);
-    line-height: 1.3;
-    text-align: center;
-    margin-bottom: 15px;
-  }
 }
 
-.btn {
-  display: block;
-  flex-shrink: 0;
-  margin-bottom: 15px;
-  &:last-child {
-    margin-bottom: 0;
-  }
+.subject {
+  flex: none;
+  font-size: 14px;
 }
 
-.status {
-  color: var(--color-font-label);
-  font-size: 12px;
-  line-height: 1.5;
-  padding: 4px 0;
-  text-align: center;
+.state {
+  flex: none;
+  margin-top: 12px;
 }
-
 </style>

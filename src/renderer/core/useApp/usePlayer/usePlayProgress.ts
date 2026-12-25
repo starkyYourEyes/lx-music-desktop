@@ -61,7 +61,7 @@ export default () => {
     const interactive = origin == 'bar' || origin == 'lyric' || origin == 'hotkey' || origin == 'media_session'
     // A live seek can generate another playing event. Replaying the target
     // there would interrupt the fade-in or rewind a later resume.
-    restorePlayTime = interactive && getDuration() ? 0 : time
+    restorePlayTime = (interactive || origin == 'party') && getDuration() ? 0 : time
     if (mediaBuffer.playTime) {
       clearBufferTimeout()
       mediaBuffer.playTime = time
@@ -132,6 +132,8 @@ export default () => {
   const handleSetPlayInfo = () => {
     // musicToggled fires while the outgoing track may still be audible.
     restorePlayTime = playProgress.nowPlayTime
+    // Without media, the element would keep an earlier seek as the start position of the next song.
+    if (!getDuration()) setCurrentTime(0)
     handlePause()
   }
 

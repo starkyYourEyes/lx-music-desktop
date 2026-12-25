@@ -49,15 +49,15 @@ export default {
 
 <style lang="less" module>
 .row {
-  padding: 12px 24px;
+  padding: 11px 20px;
 
   + .row {
-    border-top: 1px solid var(--color-primary-alpha-900);
+    border-top: 1px solid var(--color-line);
   }
 }
 
 .indent {
-  padding-left: 48px;
+  padding-left: 40px;
 }
 
 // Disabled rows dim only their text; the control slot keeps its own disabled style.
@@ -70,12 +70,16 @@ export default {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 6px 20px;
+  min-height: 32px; // rows with a switch are as high as those with a select box
 }
 
+// Never wider than its words. Long ones break their lines beside the control,
+// which only moves below when less than this is left for them.
 .text {
+  flex: 1 1 180px;
   min-width: 0;
-  flex: 1 1 220px;
+  max-width: max-content;
 }
 
 .label {
@@ -86,7 +90,7 @@ export default {
 .description {
   margin: 2px 0 0;
   color: var(--color-font-label);
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.5;
 }
 

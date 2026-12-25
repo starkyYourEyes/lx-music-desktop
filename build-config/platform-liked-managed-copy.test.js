@@ -5,6 +5,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const loadTsModule = require('../scripts/test-utils/load-ts-module')
 const likedModules = require('../scripts/test-utils/platform-liked')
+const createPartyStore = require('./test-utils/party-store')
 
 const root = path.resolve(__dirname, '..')
 const read = relativePath => fs.readFileSync(path.join(root, relativePath), 'utf8')
@@ -203,6 +204,7 @@ const createMenu = (r, props) => {
     '@renderer/utils/musicSdk': {},
     '@renderer/plugins/i18n': { useI18n: () => value => value },
     '@renderer/core/dislikeList': { hasDislike: () => false },
+    '@renderer/store/party': createPartyStore(),
     '@common/constants': { LIST_IDS: { WEBDAV: 'webdav' } },
   }).default
   const calls = []

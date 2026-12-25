@@ -32,29 +32,11 @@ SettingGroup(:title="$t('setting__hot_key_global_title')" title-id="hot_key_glob
 <script>
 import { ref, onBeforeUnmount, toRaw, shallowReactive } from '@common/utils/vueTools'
 import { allHotKeys, hotKeySetEnable, hotKeySetConfig, hotKeyGetStatus } from '@renderer/utils/ipc'
-import { isMac } from '@common/utils'
+import { formatHotKeyName } from '@renderer/utils/compositions/useHotKeyName'
 import { useI18n } from '@renderer/plugins/i18n'
 import SettingGroup from './common/SettingGroup.vue'
 import SettingRow from './common/SettingRow.vue'
 import SettingSwitch from './common/SettingSwitch.vue'
-
-
-const formatHotKeyName = (name) => {
-  if (name.includes('arrow')) {
-    name = name.replace(/arrow(left|right|up|down)/, s => {
-      switch (s) {
-        case 'arrowleft': return '←'
-        case 'arrowright': return '→'
-        case 'arrowup': return '↑'
-        case 'arrowdown': return '↓'
-      }
-    })
-  }
-  if (name.includes('mod')) name = name.replace('mod', isMac ? 'Command' : 'Ctrl')
-  name = name.replace(/(\+|^)[a-z]/g, l => l.toUpperCase())
-  if (name.length > 1) name = name.replace(/\+/g, ' + ')
-  return name
-}
 
 export default {
   name: 'SettingHotKey',
@@ -253,68 +235,28 @@ export default {
 @import '@renderer/assets/styles/layout.less';
 
 .hotKeyContainer {
-  display: flex;
-  flex-flow: row wrap;
-  // margin-top: -15px;
-  margin-bottom: 15px;
-  transition: opacity @transition-normal;
-}
-.hotKeyItem {
-  width: 30%;
-  padding-right: 35px;
-  margin-top: 15px;
-  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 14px 20px;
+  padding: 2px 0 6px;
 }
 .hotKeyItemTitle {
   .mixin-ellipsis-1();
   padding-bottom: 5px;
   color: var(--color-font-label);
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 400;
 }
 .hotKeyItemInput {
   width: 100%;
   box-sizing: border-box;
-  // font-family: monospace;
+
   &:focus {
-    background-color: var(--color-primary-background-active);
+    background-color: var(--color-fill-strong);
     text-decoration: none;
-  }
-  &::placeholder {
-    color: var(--color-200) !important;
   }
 }
 .hotKeyFailed {
   text-decoration: line-through;
 }
-
-// .delLine {
-//   position: relative;
-//   &:before {
-//     display: block;
-//     height: 1px;
-//     position: absolute;
-//     width: 110%;
-//     content: ' ';
-//     left: 0;
-//     background-color: #000;
-//     transform: rotate(-24deg);
-//     transform-origin: 0;
-//     top: 83%;
-//     z-index: 1;
-//   }
-//   &:after {
-//     display: block;
-//     height: 1px;
-//     position: absolute;
-//     width: 110%;
-//     content: ' ';
-//     left: 0;
-//     background-color: #000;
-//     transform: rotate(23deg);
-//     transform-origin: 0px;
-//     top: 2px;
-//     z-index: 1;
-//   }
-// }
-
 </style>

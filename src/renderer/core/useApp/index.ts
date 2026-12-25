@@ -1,4 +1,4 @@
-import { getEnvParams, getViewPrevState, sendInited } from '@renderer/utils/ipc'
+import { getEnvParams, sendInited } from '@renderer/utils/ipc'
 
 import { proxy, isFullscreen, themeId } from '@renderer/store'
 import { appSetting } from '@renderer/store/setting'
@@ -13,7 +13,7 @@ import useDeeplink from './useDeeplink'
 import usePlayer from './usePlayer'
 import useParty from './useParty'
 import useSettingSync from './useSettingSync'
-import { useRouter } from '@common/utils/vueRouter'
+import useLastPage from './useLastPage'
 import handleListAutoUpdate from './listAutoUpdate'
 
 
@@ -25,7 +25,7 @@ export default () => {
   isFullscreen.value = appSetting['common.startInFullscreen']
   themeId.value = appSetting['theme.id']
 
-  const router = useRouter()
+  const openLastPage = useLastPage()
   const initSyncService = useSync()
   const initOpenAPI = useOpenAPI()
   const initStatusbarLyric = useStatusbarLyric()
@@ -56,9 +56,7 @@ export default () => {
       }
     }
 
-    void getViewPrevState().then(state => {
-      void router.push({ path: state.url, query: state.query })
-    })
+    void openLastPage()
 
     // 初始化我的列表、下载列表等数据
     void initData().then(() => {

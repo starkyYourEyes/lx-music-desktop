@@ -1,5 +1,5 @@
 <template>
-  <div :class="['right', $style.right]" :style="lrcFontSize">
+  <div ref="dom_player" :class="['right', $style.right]" :style="lrcFontSize">
     <transition enter-active-class="animated fadeIn" leave-active-class="animated fadeOut">
       <div
         v-show="!isShowLrcSelectContent"
@@ -13,19 +13,18 @@
         <div :class="$style.lyricSpace" />
       </div>
     </transition>
+    <div ref="dom_stage" :class="$style.stage" />
     <transition enter-active-class="animated fadeIn" leave-active-class="animated fadeOut">
       <div v-if="isShowLyricProgressSetting" v-show="isStopScroll && !isShowLrcSelectContent" :class="$style.skip">
         <div ref="dom_skip_line" :class="$style.line" />
         <span :class="$style.label">{{ timeStr }}</span>
         <base-btn :class="$style.skipBtn" @mouseenter="handleSkipMouseEnter" @mouseleave="handleSkipMouseLeave" @click="handleSkipPlay">
-          <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" height="50%" viewBox="0 0 1024 1024" space="preserve">
-            <use xlink:href="#icon-play" />
-          </svg>
+          <svg-icon name="ui-play" />
         </base-btn>
       </div>
     </transition>
     <transition enter-active-class="animated fadeIn" leave-active-class="animated fadeOut">
-      <div v-if="isShowLrcSelectContent" ref="dom_lrc_select_content" tabindex="-1" :class="[$style.lyricSelectContent, 'select', 'scroll', 'lyricSelectContent']" @contextmenu="handleCopySelectText">
+      <div v-if="isShowLrcSelectContent" ref="dom_lrc_select_content" tabindex="-1" :class="[$style.lyricSelectContent, 'select', 'scroll', 'lyricSelectContent']" :style="lrcStyles" @contextmenu="handleCopySelectText">
         <div v-for="(info, index) in lyric.lines" :key="index" :class="[$style.lyricSelectline, { [$style.lrcActive]: lyric.line == index }]">
           <span>{{ info.text }}</span>
           <template v-for="(lrc, i) in info.extendedLyrics" :key="i">
@@ -58,7 +57,7 @@ import { onMounted, onBeforeUnmount, computed, reactive, ref, nextTick, watch } 
 import useLyric from '@renderer/utils/compositions/useLyric'
 import LyricMenu from './components/LyricMenu.vue'
 import { appSetting } from '@renderer/store/setting'
-import { setLyricOffset } from '@renderer/core/lyric'
+import { refreshLyric, setLyricOffset, setLyricStage } from '@renderer/core/lyric'
 import useSelectAllLrc from './useSelectAllLrc'
 
 export default {
@@ -87,6 +86,17 @@ export default {
     } = useLyric({ isPlay, lyric, playProgress, isShowLyricProgressSetting })
 
     const dom_lrc_select_content = useSelectAllLrc()
+
+    // The copies of the line that is sung are beside the lyrics: below the mask of these each of them would need
+    // pictures of the size of the page. It lets everything through between 28% and 56% of the height, see .lyric.
+    const dom_stage = ref(null)
+    setLyricStage(() => {
+      if (!dom_stage.value || isShowLrcSelectContent.value) return null
+      const { top, height } = dom_stage.value.getBoundingClientRect()
+      return { element: dom_stage.value, top: top + height * 0.28, bottom: top + height * 0.56 }
+    })
+    onMounted(refreshLyric)
+    watch(isShowLrcSelectContent, refreshLyric)
 
     watch([isFullscreen, isShowPlayComment], () => {
       setTimeout(handleScrollLrc, 400)
@@ -122,6 +132,12 @@ export default {
         lyricMenuVisible.value = true
       })
     }
+    const dom_player = ref(null)
+    // In the lower corner, where it leaves the current line free to be looked at.
+    const showLyricSettings = () => {
+      const { right, bottom } = dom_player.value.getBoundingClientRect()
+      handleShowLyricMenu({ pageX: right, pageY: bottom })
+    }
     const handleUpdateLyric = ({ lyric, tlyric, rlyric, lxlyric, offset }) => {
       setMusicInfo({
         lrc: lyric,
@@ -129,7 +145,6 @@ export default {
         rlrc: rlyric,
         lxlrc: lxlyric,
       })
-      console.log(offset)
       setLyricOffset(offset)
     }
 
@@ -156,8 +171,10 @@ export default {
     })
 
     return {
+      dom_player,
       dom_lyric,
       dom_lyric_text,
+      dom_stage,
       dom_skip_line,
       dom_lrc_select_content,
       isMsDown,
@@ -180,6 +197,7 @@ export default {
       lyricMenuVisible,
       lyricMenuXY,
       handleShowLyricMenu,
+      showLyricSettings,
       handleUpdateLyric,
       lyricInfo,
     }
@@ -199,6 +217,14 @@ export default {
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
+// The strength of a line as a number of its own. An opacity in a transition gets each line a picture
+// of its own in the graphics memory, for every line that is sung.
+@property --pd-lrc-fade {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+
 .right {
   flex: auto;
   min-height: 0;
@@ -209,7 +235,9 @@ export default {
   height: 100%;
   overflow: hidden;
   font-size: var(--playDetail-lrc-font-size, 16px);
-  -webkit-mask-image: linear-gradient(transparent 0%, #fff 12%, #fff 88%, transparent 100%);
+  // The further from the current line, the fainter. It stands at 38% of the height. The stage has to know from where to
+  // where it is not fainter.
+  -webkit-mask-image: linear-gradient(transparent 0%, rgba(0, 0, 0, .45) 12%, #000 28%, #000 56%, rgba(0, 0, 0, .45) 86%, transparent 100%);
   cursor: grab;
   &.seekable:not(.draging) :global(.font-lrc) {
     cursor: pointer;
@@ -219,15 +247,16 @@ export default {
   }
   :global {
     .font-lrc {
-      color: var(--pd-lrc-color, var(--color-450));
+      color: var(--pd-lrc-color);
     }
     .line-content {
       line-height: 1.28;
       padding: calc(var(--playDetail-lrc-font-size, 16px) * .56) 1px;
       overflow-wrap: break-word;
-      color: var(--pd-lrc-color, var(--color-450));
+      color: var(--pd-lrc-color);
+      opacity: var(--pd-lrc-fade);
       transition: @transition-normal;
-      transition-property: padding, opacity;
+      transition-property: padding, --pd-lrc-fade;
 
       .extended {
         font-size: 0.78em;
@@ -251,11 +280,11 @@ export default {
         }
       }
       &.active > .line > .font-lrc {
-        font-weight: 600;
+        font-weight: 700;
       }
       &.line-mode.active .font-lrc,
       &.font-mode.active .extended .font-lrc {
-        color: var(--pd-lrc-active, var(--color-primary-dark-200));
+        color: var(--pd-lrc-active);
       }
       &.active .extended {
         opacity: .88;
@@ -270,13 +299,14 @@ export default {
       }
 
       &.font-mode > .line > .font-lrc {
+        // A kind of property that is new here has to be added to those that sweep.js copies.
         > span {
           transition: @transition-normal;
           transition-property: font-size;
           font-size: 1em;
           background-repeat: no-repeat;
-          background-color: var(--pd-lrc-color, var(--color-450));
-          background-image: -webkit-linear-gradient(top, var(--pd-lrc-active, var(--color-primary-dark-200)), var(--pd-lrc-active, var(--color-primary-dark-200)));
+          background-color: var(--pd-lrc-color);
+          background-image: -webkit-linear-gradient(top, var(--pd-lrc-active), var(--pd-lrc-active));
           -webkit-text-fill-color: transparent;
           -webkit-background-clip: text;
           background-size: 0 100%;
@@ -286,12 +316,12 @@ export default {
       // Already-played lines in karaoke mode recede softly instead of staying
       // lit in the active colour and competing with the current line.
       &.font-mode.played:not(.active) {
-        opacity: .72;
+        --pd-lrc-fade: .72;
 
         > .line > .font-lrc > span {
           background-image: none;
           background-color: transparent;
-          -webkit-text-fill-color: var(--pd-lrc-color, var(--color-450));
+          -webkit-text-fill-color: var(--pd-lrc-color);
         }
       }
     }
@@ -337,7 +367,7 @@ export default {
           }
         }
         .line {
-          font-size: 1.14em;
+          font-size: 1.3em;
         }
       }
     }
@@ -356,6 +386,11 @@ export default {
   }
 }
 
+.stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 .skip {
   position: absolute;
   top: calc(38% + var(--playDetail-lrc-font-size, 16px) + 4px);
@@ -365,7 +400,7 @@ export default {
   pointer-events: none;
   // opacity: .5;
   .line {
-    border-top: 2px dotted var(--pd-lrc-active, var(--color-primary-dark-100));
+    border-top: 2px dotted var(--pd-lrc-active);
     opacity: .15;
     margin-right: 30px;
     -webkit-mask-image: linear-gradient(90deg, transparent 0%, transparent 15%, #fff 100%);
@@ -376,7 +411,7 @@ export default {
     top: -14px;
     line-height: 1.2;
     font-size: 12px;
-    color: var(--pd-lrc-active, var(--color-primary-dark-100));
+    color: var(--pd-lrc-active);
     opacity: .7;
   }
   .skipBtn {
@@ -404,12 +439,10 @@ export default {
   position: absolute;
   left: 0;
   top: 0;
-  // text-align: center;
   height: 100%;
   width: 100%;
   font-size: var(--playDetail-lrc-font-size, 16px);
-  z-index: 10;
-  color: var(--pd-lrc-color, var(--color-400));
+  color: var(--pd-lrc-color);
 
   .lyricSelectline {
     padding: calc(var(--playDetail-lrc-font-size, 16px) / 2) 1px;
@@ -422,7 +455,7 @@ export default {
     font-size: 14px;
   }
   .lrcActive {
-    color: var(--pd-lrc-active, var(--color-primary));
+    color: var(--pd-lrc-active);
   }
 }
 

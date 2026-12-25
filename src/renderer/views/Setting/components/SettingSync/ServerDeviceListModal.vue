@@ -1,21 +1,26 @@
-<template lang="pug">
-material-modal(:show="modelValue" bg-close teleport="#view" @close="$emit('update:modelValue', false)")
-  main(:class="$style.main")
-    h2 {{ $t('setting__sync_server_device_list_title') }}
-    ul.scroll(v-if="historyDeviceList.length" :class="$style.content")
-      li(v-for="(device, index) in historyDeviceList" :key="device.id" :class="$style.listItem")
-        div(:class="$style.listLeft")
-          span(:class="$style.name")
-            svg-icon(v-if="device.isMobile" name="phone" style="margin-right: 0.2rem; vertical-align: -0.2em;")
-            | {{ device.name }}
-          span(:class="$style.desc") {{ $t('setting__sync_server_device_list_time', { time: device.lastConnectDate }) }}
-        base-btn(:class="$style.listBtn" outline :aria-label="$t('setting__sync_server_device_list_btn_remove')" @click.stop="handleRemove(index)")
-          svg(v-once version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 212.982 212.982" space="preserve")
-            use(xlink:href="#icon-delete")
-    div(v-else :class="$style.content")
-      div(:class="$style.noitem") {{ $t('setting__sync_server_device_list_noitem') }}
-  div(:class="$style.footer")
-    div(:class="$style.tips") {{ $t('setting__sync_server_device_list_tips') }}
+<template>
+  <material-modal :show="modelValue" :title="$t('setting__sync_server_device_list_title')" width="32rem" bg-close teleport="#view" @close="$emit('update:modelValue', false)">
+    <main class="modal-body scroll" :class="$style.main">
+      <common-empty-state v-if="!historyDeviceList.length" compact icon="ui-computer" :message="$t('setting__sync_server_device_list_noitem')" />
+      <template v-else>
+        <ul>
+          <li v-for="device in historyDeviceList" :key="device.id" :class="$style.item">
+            <svg-icon :name="device.isMobile ? 'ui-phone' : 'ui-computer'" />
+            <div :class="$style.text">
+              <p :class="$style.name">{{ device.name }}</p>
+              <p :class="$style.time">
+                {{ device.lastConnectDate ? $t('setting__sync_server_device_list_time', { time: device.lastConnectDate }) : $t('setting__sync_server_device_list_never') }}
+              </p>
+            </div>
+            <button type="button" class="icon-btn" :aria-label="$t('setting__sync_server_device_list_btn_remove')" @click="handleRemove(device.id)">
+              <svg-icon name="ui-trash" />
+            </button>
+          </li>
+        </ul>
+        <p class="tip" :class="$style.tip">{{ $t('setting__sync_server_device_list_tips') }}</p>
+      </template>
+    </main>
+  </material-modal>
 </template>
 
 <script>
@@ -41,7 +46,7 @@ export default {
           return {
             id: d.clientId,
             name: d.deviceName,
-            lastConnectDate: d.lastConnectDate ? dateFormat(d.lastConnectDate) : '-',
+            lastConnectDate: d.lastConnectDate ? dateFormat(d.lastConnectDate) : '',
             isMobile: d.isMobile,
           }
         })
@@ -57,8 +62,8 @@ export default {
       getList()
     })
 
-    const handleRemove = (index) => {
-      void removeSyncServerDevice(historyDeviceList.value[index].id).then(getList)
+    const handleRemove = (id) => {
+      void removeSyncServerDevice(id).then(getList)
     }
 
     return {
@@ -73,91 +78,50 @@ export default {
 @import '@renderer/assets/styles/layout.less';
 
 .main {
-  // padding: 15px;
-  // max-width: 400px;
-  min-width: 460px;
-  min-height: 200px;
+  min-height: 60px;
+}
+.main > ul {
+  margin: 0 -12px;
+}
+
+.item {
   display: flex;
-  flex-flow: column nowrap;
-  justify-content: center;
-  // min-height: 0;
-  // max-height: 100%;
-  // overflow: hidden;
-  h2 {
-    margin: 15px;
-    font-size: 16px;
-    color: var(--color-font);
-    line-height: 1.3;
-    text-align: center;
-  }
-}
-
-.name {
-  color: var(--color-font);
-  font-size: 14px;
-  word-break: break-all;
-  line-height: 1.2;
-}
-
-.desc {
-  color: var(--color-font-label);
-  margin-top: 8px;
-  font-size: 12px;
-  word-break: break-all;
-}
-
-.content {
-  flex: auto;
-  min-height: 100px;
-  max-height: 100%;
-}
-.listItem {
-  display: flex;
-  flex-flow: row nowrap;
   align-items: center;
-  transition: background-color 0.2s ease;
-  padding: 10px;
-  // border-radius: @radius-border;
+  gap: 14px;
+  min-height: 56px;
+  padding: 0 8px 0 12px;
+  border-radius: @radius-control;
+
   &:hover {
-    background-color: var(--color-primary-background-hover);
+    background-color: var(--color-fill);
+  }
+
+  > :global(.svg-icon) {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    color: var(--color-font-label);
   }
 }
-.noitem {
-  height: 100px;
-  font-size: 18px;
-  color: var(--color-font-label);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-}
-.listLeft {
+
+.text {
   flex: auto;
   min-width: 0;
-  display: flex;
-  flex-flow: column nowrap;
-  justify-content: center;
+  padding: 7px 0;
+  line-height: 1.45;
 }
-.listBtn {
-  flex: none;
-  height: 30px;
-  width: 30px;
-  padding: 0;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  svg {
-    width: 60%;
-  }
+.name {
+  font-size: 14.5px;
+  overflow-wrap: anywhere;
+}
+.time {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-font-label);
 }
 
-// .footer {
-//   width: @width;
-// }
-.tips {
-  padding: 8px 15px;
+.tip {
+  margin-top: 12px;
   font-size: 13px;
-  line-height: 1.25;
-  color: var(--color-font);
 }
-
 </style>

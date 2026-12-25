@@ -542,6 +542,36 @@ test('the picker is a region, and removing an imported correction asks first', a
   tab.app.unmount()
 })
 
+test('the saved list starts with the way back to no correction', async() => {
+  const saved = { id: 'import:a', name: 'My file', source: 'import', bands: [peak(1000, -1)] }
+  const tab = mountTab({ corrections: [saved], correction: saved, correctionEnabled: true })
+  byAttr(tab.container, 'data-action', 'open-correction').props.onClick()
+  await settle()
+  const detach = byAttr(tab.container, 'data-action', 'detach-correction')
+  assert.equal(detach.props['aria-pressed'], false)
+  assert.equal(findAll(tab.container, n => n.type == 'button' && n.props['aria-pressed'] === true).map(textOf).join(), 'My file')
+  detach.props.onClick()
+  await nextTick()
+  assert.deepEqual(tab.calls.setCorrection, [null])
+  assert.equal(byAttr(tab.container, 'data-field', 'search'), undefined, 'the list closes')
+  tab.app.unmount()
+})
+
+test('Escape in the headphone search closes the list and nothing else', async() => {
+  const tab = mountTab()
+  const open = () => byAttr(tab.container, 'data-action', 'open-correction')
+  open().props.onClick()
+  await settle()
+  assert.equal(open().props['aria-expanded'], true)
+  const event = { key: 'Escape' }
+  byAttr(tab.container, 'data-field', 'search').props.onKeydown(event)
+  await nextTick()
+  assert.equal(event.lx_handled, true, 'the panel around it stays open')
+  assert.equal(byAttr(tab.container, 'data-field', 'search'), undefined)
+  assert.equal(open().props['aria-expanded'], false)
+  tab.app.unmount()
+})
+
 test('a full correction list is reported instead of adding', async() => {
   let tab = mountTab({ readText: VALID_AUTOEQ, correctionFull: true })
   byAttr(tab.container, 'data-action', 'import-autoeq').props.onClick()
@@ -581,7 +611,7 @@ test('filled switches and scene chips use the theme contrast colour for text', (
   for (const [file, selector] of [['EqualizerTab.vue', '&.on'], ['SceneBar.vue', '&.active']]) {
     const source = fs.readFileSync(path.join(dir, file), 'utf8')
     const rule = source.slice(source.indexOf(`${selector} {`)).match(/\{([^}]*)\}/)[1]
-    assert.match(rule, /background-color:\s*var\(--color-primary\)/, file)
-    assert.match(rule, /color:\s*var\(--color-primary-light-1000\)/, file)
+    assert.match(rule, /background-color:\s*var\(--color-accent\)/, file)
+    assert.match(rule, /(?:^|\s)color:\s*var\(--color-on-accent\)/, file)
   }
 })

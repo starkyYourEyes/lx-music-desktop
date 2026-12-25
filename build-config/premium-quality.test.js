@@ -101,13 +101,15 @@ test('premium detail refresh happens only for a higher supported missing tier', 
   assert.deepEqual(calls, [['master']])
 })
 
+const loadDownloadUtils = () => loadSrc('renderer/worker/download/utils.ts', {
+  '@common/constants': { DOWNLOAD_STATUS: { WAITING: 'waiting', ERROR: 'error' } },
+  '@common/utils/common': { filterFileName: value => value },
+  '@common/utils/tools': loadSrc('common/utils/tools.ts'),
+  './lrcTool': {},
+})
+
 test('batch download selection respects the intersection, order and strict mode', () => {
-  const utils = loadSrc('renderer/worker/download/utils.ts', {
-    '@common/constants': { DOWNLOAD_STATUS: { WAITING: 'waiting' } },
-    '@common/utils/common': { filterFileName: value => value },
-    '@common/utils/tools': loadSrc('common/utils/tools.ts'),
-    './lrcTool': {},
-  })
+  const utils = loadDownloadUtils()
   assert.equal(utils.getMusicType(song, 'atmos_plus', { wy: ['320k', 'flac24bit', 'master'] }), 'flac24bit')
   assert.equal(utils.getMusicType(song, 'atmos_plus', { wy: ['320k', 'master'] }, true), null)
   assert.equal(utils.getMusicType(song, '320k', { wy: ['master'] }), null)
@@ -118,6 +120,24 @@ test('batch download selection respects the intersection, order and strict mode'
   assert.equal(utils.getExt('master'), 'flac')
   assert.equal(utils.getExt('atmos_plus'), 'flac')
   assert.equal(utils.getExt('atmos'), 'flac')
+})
+
+test('batch download requests a song even when its stored quality info is missing or stale, except in strict mode', () => {
+  const { createDownloadInfo } = loadDownloadUtils()
+  const create = (stored, requested, supported, strict = false) => {
+    const musicInfo = { ...song, meta: { ...song.meta, _qualitys: stored } }
+    const info = createDownloadInfo(musicInfo, requested, '歌名', { wy: supported }, 'list', strict, 'unavailable')
+    return [info.status, info.metadata.quality]
+  }
+  assert.deepEqual(create({}, '320k', ['128k', '320k', 'flac']), ['waiting', '128k'])
+  assert.deepEqual(create({ '320k': {} }, '128k', ['128k', '320k', 'flac']), ['waiting', '128k'])
+  assert.deepEqual(create({}, 'flac', ['flac', '320k']), ['waiting', '320k'], 'the source has no 128k')
+  // A platform the primary source does not offer can still be served by another source.
+  assert.deepEqual(create({ flac: {} }, 'flac', undefined), ['waiting', '128k'])
+
+  assert.deepEqual(create({}, '128k', ['320k', 'flac']), ['error', '128k'], 'the source only has better tiers')
+  assert.deepEqual(create({}, '320k', ['128k', '320k'], true), ['error', '320k'])
+  assert.deepEqual(create({ flac: {} }, 'flac', undefined, true), ['error', 'flac'])
 })
 
 test('custom API bridge negotiates hires aliases and never infers reported quality from a plain URL', async() => {
@@ -197,20 +217,20 @@ test('download quality confirmation survives restart without leaking into music 
   assert.deepEqual(downloaded.metadata.musicInfo, song)
 })
 
-test('MF download lookup after restart reads only the four possible task ids, with no full list cached', () => {
+test('download lookup after restart reads only the tasks of that song, with no full list cached', () => {
   const id = 'mf_' + 'c'.repeat(32) + '_track'
   const calls = []
   const repository = loadSrc('main/worker/dbService/modules/download/index.ts', {
     '@common/utils/common': {},
     './dbHelper': {
-      queryDownloadList: ids => {
-        calls.push(ids)
+      queryDownloadList: musicId => {
+        calls.push(musicId)
         return [{ id: id + '_320k_mp3', musicInfo: JSON.stringify({ id, source: 'mf' }), quality: '320k', isComplate: 1 }]
       },
     },
   })
   assert.equal(repository.getDownloadList(id)[0].metadata.musicInfo.source, 'mf')
-  assert.deepEqual(calls[0], ['flac24bit_flac', 'flac_flac', '320k_mp3', '128k_mp3'].map(tier => id + '_' + tier))
+  assert.equal(calls[0], id)
   repository.getDownloadList()
   assert.equal(calls.length, 2)
   assert.equal(calls[1], undefined)

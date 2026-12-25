@@ -10,10 +10,13 @@ import {
 
 /**
  * 查询下载歌曲列表
+ * @param musicId 只查询这首歌的任务
  */
-export const queryDownloadList = (ids: string[] = []) => {
-  const queryStatement = createQueryStatement(ids.length)
-  return queryStatement.all(...ids) as LX.DBService.DownloadMusicInfo[]
+export const queryDownloadList = (musicId?: string) => {
+  const queryStatement = createQueryStatement(musicId != null)
+  // Task ids are `${musicId}_${quality}_${ext}`. '`' is the character after '_', so the range holds
+  // every quality and file type of the song and is read through the primary key.
+  return queryStatement.all(...(musicId == null ? [] : [`${musicId}_`, `${musicId}\``])) as LX.DBService.DownloadMusicInfo[]
 }
 
 /**

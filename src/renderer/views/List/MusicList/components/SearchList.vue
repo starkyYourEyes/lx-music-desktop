@@ -1,36 +1,29 @@
 <template>
   <teleport to="#view">
-    <div v-show="isShow" ref="dom_container" :class="$style.container">
+    <div v-show="isShow" :class="$style.container">
       <transition enter-active-class="animated-fast zoomIn" leave-active-class="animated zoomOut" @after-leave="handleAnimated">
         <div v-show="visible" :class="$style.search">
           <div :class="$style.form">
+            <svg-icon name="ui-search" />
             <input
-              ref="dom_input" v-model.trim="text" class="ignore-esc" :placeholder="placeholder || $t('list_profile__filter_placeholder')" @input="handleDelaySearch"
-              @keydown.arrow-down.arrow-up.prevent @keyup.arrow-down.prevent.exact="handleKeyDown" @keyup.arrow-up.prevent.exact="handleKeyUp"
-              @keyup.enter="handleTemplistClick(selectIndex)"
-              @keyup.escape.prevent.exact="handleKeyEsc" @keydown.control.prevent="handle_key_mod_down" @keydown.meta.prevent="handle_key_mod_down"
-              @keyup.control.prevent="handle_key_mod_up" @keyup.meta.prevent="handle_key_mod_up" @contextmenu="handleContextMenu"
+              ref="dom_input" v-model.trim="text" class="ignore-esc" :placeholder="placeholder || $t('list_profile__filter_placeholder')"
+              @input="handleDelaySearch" @keydown="handleKey" @contextmenu="handleContextMenu"
             >
-            <button type="button" @click="handleHide">
-              <slot>
-                <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" height="70%" viewBox="0 0 212.982 212.982" space="preserve">
-                  <use xlink:href="#icon-delete" />
-                </svg>
-              </slot>
+            <button type="button" class="icon-btn" :aria-label="$t('close')" @click="handleHide">
+              <svg-icon name="ui-close" />
             </button>
           </div>
-          <div v-if="resultList" ref="dom_scrollContainer" class="scroll" :class="$style.list" :style="listStyle">
-            <ul ref="dom_list">
-              <li v-for="(item, index) in resultList" :key="item.id" :class="selectIndex === index ? $style.select : null" @mouseenter="selectIndex = index" @click="handleTemplistClick(index)">
-                <div :class="$style.img" />
-                <div :class="$style.text">
-                  <h3 :class="$style.text">{{ item.name }} - {{ item.singer }}</h3>
-                  <h3 v-if="item.meta.albumName" :class="[$style.text, $style.albumName]">{{ item.meta.albumName }}</h3>
-                </div>
-                <div :class="$style.source">{{ item.source }}</div>
-              </li>
-            </ul>
+          <div v-if="resultList?.length" :class="$style.results" :style="{ height: `${resultList.length * songItemHeight}px` }">
+            <base-virtualized-list
+              ref="dom_list" v-slot="{ item, index }" :list="resultList" key-name="id" :class="$style.list"
+              :item-height="songItemHeight" container-class="scroll" content-class="list"
+            >
+              <div :class="[$style.row, { [$style.select]: selectIndex === index }]" @mousemove="handleMouseMove(index, $event)" @click="handleTemplistClick(index, $event)">
+                <song-item :music-info="item" show-source />
+              </div>
+            </base-virtualized-list>
           </div>
+          <common-empty-state v-else-if="resultList" :class="$style.empty" compact icon="ui-search" :message="$t('list_profile__filter_empty')" />
         </div>
       </transition>
     </div>
@@ -40,9 +33,14 @@
 <script>
 import { debounce } from '@common/utils'
 import { clipboardReadText } from '@common/utils/electron'
-import { toRaw } from '@common/utils/vueTools'
+import { markRawList, toRaw } from '@common/utils/vueTools'
+import SongItem from '../../components/SongItem.vue'
+import { songItemHeight } from '../../components/songItemMetrics'
 
 export default {
+  components: {
+    SongItem,
+  },
   props: {
     placeholder: {
       type: String,
@@ -60,35 +58,21 @@ export default {
     },
   },
   emits: ['action'],
+  setup() {
+    return { songItemHeight }
+  },
   data() {
     return {
       text: '',
       selectIndex: -1,
-      listStyle: {
-        height: 0,
-        maxHeight: 0,
-        overflow: 'hidden',
-      },
-      maxHeight: 0,
-      resultList: [],
-      isModDown: false,
+      /** The best match first. `null` as long as there is nothing to look for. */
+      resultList: null,
+      /** What these were found with. */
+      resultText: '',
       isShow: false,
     }
   },
   watch: {
-    resultList(n) {
-      if (this.selectIndex > -1) this.selectIndex = -1
-      this.$nextTick(() => {
-        const height = this.$refs.dom_list.scrollHeight
-        if (height > this.maxHeight) {
-          this.listStyle.height = this.maxHeight + 'px'
-          this.listStyle.overflow = 'auto'
-        } else {
-          this.listStyle.height = height + 'px'
-          this.listStyle.overflow = 'hidden'
-        }
-      })
-    },
     list(n) {
       if (!this.visible) return
       this.handleDelaySearch()
@@ -107,41 +91,39 @@ export default {
   },
   mounted() {
     this.init()
-    // window.key_event.on('key_mod_down', this.handle_key_mod_down)
-    // window.key_event.on('key_mod_up', this.handle_key_mod_up)
     window.key_event.on('key_mod+f_down', this.handle_key_mod_f_down)
   },
   beforeUnmount() {
-    // window.key_event.off('key_mod_down', this.handle_key_mod_down)
-    // window.key_event.off('key_mod_up', this.handle_key_mod_up)
     window.key_event.off('key_mod+f_down', this.handle_key_mod_f_down)
   },
   methods: {
     init() {
       if (!this.visible) return
-      this.handleSearch()
+      void this.handleSearch()
       this.$nextTick(() => {
-        if (!this.listStyle.maxHeight) {
-          this.maxHeight = this.$refs.dom_container.offsetParent.clientHeight - this.$refs.dom_list.offsetTop - 70
-          this.listStyle.maxHeight = this.maxHeight + 'px'
-        }
         this.$refs.dom_input.focus()
       })
+    },
+    handleKey(event) {
+      // An input method uses these keys as well, for the word that is being typed.
+      if (event.isComposing || !['Enter', 'ArrowDown', 'ArrowUp', 'Escape'].includes(event.key)) return
+      event.preventDefault()
+      if (event.key == 'Enter') {
+        if (!event.repeat) void this.handleEnter(event)
+        return
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+      if (event.key == 'ArrowDown') this.handleKeyDown()
+      else if (event.key == 'ArrowUp') this.handleKeyUp()
+      else if (!event.repeat) this.handleKeyEsc()
     },
     handleKeyEsc() {
       if (this.text.length > 0) {
         this.text = ''
-        this.resultList = []
+        this.setResult(null)
       } else {
         this.handleHide()
       }
-    },
-    handle_key_mod_down() {
-      console.log('handle_key_mod_down')
-      this.isModDown ||= true
-    },
-    handle_key_mod_up() {
-      this.isModDown &&= false
     },
     handle_key_mod_f_down() {
       if (this.visible) this.$refs.dom_input.focus()
@@ -149,13 +131,20 @@ export default {
     handleAnimated() {
       if (this.visible) return
       this.isShow = false
+      this.setResult(null)
     },
-    handleTemplistClick(index) {
+    // The search waits for a pause in the typing, Enter does not.
+    async handleEnter(event) {
+      if (this.text != this.resultText) await this.handleSearch()
+      if (this.text == this.resultText) this.handleTemplistClick(this.selectIndex, event)
+    },
+    // With Ctrl or Command held down the song is played as well.
+    handleTemplistClick(index, event) {
       if (index < 0) return
       const id = this.resultList[index].id
       this.sendEvent('listClick', {
         index: this.list.findIndex(m => m.id == id),
-        isPlay: this.isModDown,
+        isPlay: event.ctrlKey || event.metaKey,
       })
     },
     handleHide() {
@@ -167,53 +156,51 @@ export default {
         data,
       })
     },
+    // A list that appears or scrolls below a resting mouse must not change the selection.
+    handleMouseMove(index, event) {
+      if (event.movementX || event.movementY) this.selectIndex = index
+    },
     handleKeyDown() {
-      if (this.resultList.length) {
-        this.selectIndex = this.selectIndex + 1 < this.resultList.length ? this.selectIndex + 1 : 0
-        this.handleScrollList()
-      } else if (this.selectIndex > -1) {
-        this.selectIndex = -1
-      }
+      if (!this.resultList?.length) return
+      this.selectIndex = this.selectIndex + 1 < this.resultList.length ? this.selectIndex + 1 : 0
+      this.handleScrollList()
     },
     handleKeyUp() {
-      if (this.resultList.length) {
-        this.selectIndex = this.selectIndex - 1 < -1 ? this.resultList.length - 1 : this.selectIndex - 1
-        this.handleScrollList()
-      } else if (this.selectIndex > -1) {
-        this.selectIndex = -1
-      }
+      if (!this.resultList?.length) return
+      this.selectIndex = this.selectIndex > 0 ? this.selectIndex - 1 : this.resultList.length - 1
+      this.handleScrollList()
     },
     handleScrollList() {
-      if (this.selectIndex < 0) return
-      let dom = this.$refs.dom_list.children[this.selectIndex]
-      let offsetTop = dom.offsetTop
-      let scrollTop = this.$refs.dom_scrollContainer.scrollTop
-      let top
-      if (offsetTop < scrollTop) {
-        top = offsetTop
-      } else if (offsetTop + dom.clientHeight > this.$refs.dom_scrollContainer.clientHeight + scrollTop) {
-        top = offsetTop + dom.clientHeight - this.$refs.dom_scrollContainer.clientHeight
-      } else return
-      this.$refs.dom_scrollContainer.scrollTo(0, top)
+      const list = this.$refs.dom_list
+      const top = this.selectIndex * this.songItemHeight
+      const bottom = top + this.songItemHeight - list.getClientHeight()
+      if (top < list.getScrollTop()) list.scrollTo(top)
+      else if (bottom > list.getScrollTop()) list.scrollTo(bottom)
     },
     handleContextMenu() {
       let str = clipboardReadText()
       str = str.trim()
       str = str.replace(/\t|\r\n|\n|\r/g, ' ')
       str = str.replace(/\s+/g, ' ')
-      let dom_input = this.$refs.dom_input
+      const dom_input = this.$refs.dom_input
       const text = dom_input.value
-      // if (dom_input.selectionStart == dom_input.selectionEnd) {
-      const value = text.substring(0, dom_input.selectionStart) + str + text.substring(dom_input.selectionEnd, text.length)
-      // event.target.value = value
-      this.text = value
-      // } else {
-      //   clipboardWriteText(text.substring(dom_input.selectionStart, dom_input.selectionEnd))
-      // }
+      this.text = text.substring(0, dom_input.selectionStart) + str + text.substring(dom_input.selectionEnd, text.length)
+      this.handleDelaySearch()
     },
     async handleSearch() {
-      if (!this.text.length) return this.resultList = []
-      this.resultList = await window.lx.worker.main.searchListMusic(toRaw(this.list), this.text)
+      const text = this.text
+      if (!text.length) {
+        this.setResult(null)
+        return
+      }
+      const list = await window.lx.worker.main.searchListMusic(toRaw(this.list), text)
+      if (text == this.text) this.setResult(markRawList(list), text)
+    },
+    setResult(list, text = '') {
+      this.resultList = list
+      this.resultText = text
+      // Enter goes to the best match right away.
+      this.selectIndex = list?.length ? 0 : -1
     },
   },
 }
@@ -225,140 +212,72 @@ export default {
 
 .container {
   position: absolute;
+  top: 14px;
   left: 50%;
-  transform: translateX(-50%);
-  top: 20px;
-  width: 45%;
-  height: @height-toolbar * 0.52;
   z-index: 99;
+  transform: translateX(-50%);
+  width: 34rem;
+  max-width: calc(100% - 2rem);
 }
 
+// Lies over the page as it grows with the songs that were found.
 .search {
   position: absolute;
   width: 100%;
-  border-radius: 4px;
-  transition: box-shadow .4s ease, background-color @transition-normal;
-  display: flex;
-  flex-flow: column nowrap;
-  background-color: var(--color-primary-light-600-alpha-100);
-  box-shadow: 0 1px 2px rgba(0,0,0,0.07),
-                0 2px 4px rgba(0,0,0,0.07),
-                0 4px 8px rgba(0,0,0,0.07),
-                0 8px 16px rgba(0,0,0,0.07),
-                0 16px 32px rgba(0,0,0,0.07),
-                0 32px 64px rgba(0,0,0,0.07);
-
-  &.active {
-    .form {
-      input {
-        border-bottom-left-radius: 0;
-
-      }
-      button {
-        border-bottom-right-radius: 0;
-      }
-    }
-  }
-  .form {
-    display: flex;
-    height: @height-toolbar * 0.52;
-    position: relative;
-    input {
-      flex: auto;
-      // border: 1px solid;
-      border-top-left-radius: 4px;
-      border-bottom-left-radius: 4px;
-      background-color: transparent;
-      // border-bottom: 2px solid var(--color-primary);
-      // border-color: var(--color-primary);
-      border: none;
-
-      outline: none;
-      // height: @height-toolbar * .7;
-      padding: 0 5px;
-      overflow: hidden;
-      font-size: 13.5px;
-      line-height: @height-toolbar * 0.52 + 5px;
-      &::placeholder {
-        color: var(--color-button-font);
-        font-size: .98em;
-      }
-    }
-    button {
-      flex: none;
-      border: none;
-      // background-color: @color-search-form-background;
-      background-color: transparent;
-      outline: none;
-      border-top-right-radius: 4px;
-      border-bottom-right-radius: 4px;
-      cursor: pointer;
-      height: 100%;
-      padding: 6px 9px;
-      color: var(--color-button-font);
-      transition: background-color .2s ease;
-      opacity: 0.8;
-
-      &:hover {
-        background-color: var(--color-button-background-hover);
-      }
-      &:active {
-        background-color: var(--color-button-background-active);
-      }
-    }
-  }
-  .list {
-    // background-color: @color-search-form-background;
-    font-size: 13px;
-    transition: .3s ease;
-    height: 0;
-    transition-property: height;
-    position: relative;
-    scroll-behavior: smooth;
-
-    li {
-      position: relative;
-      cursor: pointer;
-      padding: 8px 5px;
-      transition: background-color .2s ease;
-      line-height: 1.3;
-      // overflow: hidden;
-      display: flex;
-      flex-flow: row nowrap;
-
-      &.select {
-        background-color: var(--color-primary-dark-100-alpha-700);
-      }
-      border-radius: 4px;
-      // &:last-child {
-      //   border-bottom-left-radius: 4px;
-      //   border-bottom-right-radius: 4px;
-      // }
-    }
-  }
+  border-radius: @radius-panel;
+  background-color: var(--color-raised-background);
+  box-shadow: var(--shadow-pop);
 }
 
-.img {
-  flex: none;
-}
-.text {
-  flex: auto;
-  .mixin-ellipsis-1();
-}
-.albumName {
-  font-size: 12px;
-  opacity: 0.6;
-  .mixin-ellipsis-1();
-}
-.source {
-  flex: none;
-  font-size: 12px;
-  opacity: 0.5;
-  padding: 0 5px;
+.form {
   display: flex;
   align-items: center;
-  // transform: rotate(45deg);
-  // background-color:
+  height: 48px;
+  padding: 0 8px 0 16px;
+
+  > :global(.svg-icon) {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--color-font-label);
+  }
+
+  input {
+    flex: auto;
+    min-width: 0;
+    height: 100%;
+    padding: 0 10px;
+    border: none;
+    outline: none;
+    font-size: 14px;
+    background-color: transparent;
+  }
 }
 
+.results {
+  box-sizing: content-box;
+  max-height: min(60vh, 26rem);
+  padding-bottom: 8px;
+}
+
+.list {
+  padding: 0 2px 0 8px;
+  scrollbar-gutter: stable;
+}
+
+.row {
+  display: flex;
+  height: 100%;
+  padding: 0 12px 0 10px;
+  border-radius: @radius-control;
+  cursor: pointer;
+
+  &.select {
+    background-color: var(--color-fill-strong);
+  }
+}
+
+.search .empty {
+  padding: 0 18px 4px;
+}
 </style>

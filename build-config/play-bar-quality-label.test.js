@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const test = require('node:test')
 const { compileStyleAsync, parse } = require('@vue/compiler-sfc')
-const { createRenderer, createSSRApp, h, ref } = require('vue')
+const { createRenderer, createSSRApp, h, nextTick, ref } = require('vue')
 const { renderToString } = require('@vue/server-renderer')
 const less = require('less')
 const postcss = require('postcss')
@@ -17,37 +17,34 @@ const styleProxy = new Proxy({}, { get: (_, property) => String(property) })
 const emptyComponent = { render: () => null }
 const loadPlayBarLayout = () => loadTsModule(path.join(root, 'src/common/utils/playBarLayout.ts'))
 
-const createState = ({ quality = null } = {}) => ({
+const createState = ({ quality = null, notice = '', status = '' } = {}) => ({
   musicInfo: ref({ name: 'Copyable Song', singer: 'Copyable Singer', pic: null }),
   currentPlaybackQuality: ref(quality),
+  playbackNotice: ref(notice),
+  status: ref(status),
   isShowPlayerDetail: ref(false),
-  isPlay: ref(false),
-  playInfo: { playIndex: -1 },
+  isShowPlayQueue: ref(false),
   playMusicInfo: { listId: null, musicInfo: null },
-  statusText: ref(''),
 })
 
 const loadModernBar = (state, clipboardCalls) => loadVueSfc(modernBarPath, {
   '@common/utils/vueTools': require('vue'),
   '@common/utils/vueRouter': { useRouter: () => ({ push() {} }) },
   '@common/utils/electron': { clipboardWriteText: value => clipboardCalls.push(value) },
-  './ControlBtns.vue': emptyComponent,
+  './ControlBtns.vue': { render: () => h('control-btns') },
+  './PartyBtn.vue': emptyComponent,
   './PlayProgress.vue': emptyComponent,
-  '../PlayQueue.vue': emptyComponent,
+  './SeekLine.vue': { props: ['inline'], render: () => h('seek-line') },
+  './TransportControls.vue': (_, { slots }) => h('transport-controls', [slots.before(), slots.after()]),
+  '@renderer/utils/compositions/useLocatePlaying': { __esModule: true, default: () => ({ locatePlaying() {} }) },
   '@renderer/utils/compositions/usePlayProgress': () => ({
     nowPlayTimeStr: ref('00:00'),
     maxPlayTimeStr: ref('00:00'),
-    progress: ref(0),
-    isActiveTransition: ref(false),
-    handleTransitionEnd() {},
   }),
   '@renderer/store/player/state': state,
   '@renderer/store/setting': { appSetting: { 'common.playBarHeight': 74 } },
-  '@renderer/store/player/action': { setMusicInfo() {}, setShowPlayerDetail() {} },
-  '@renderer/core/player': { togglePlay() {}, playNext() {}, playPrev() {} },
-  '@renderer/core/player/playButtonEvents': { playButtonEvents: { prev: {}, next: {} } },
-  '@common/constants': { LIST_IDS: { DOWNLOAD: 'download' } },
-  '@renderer/store/party': { party: { room: null, isShowModal: false } },
+  '@renderer/store/player/action': { setMusicInfo() {}, setShowPlayerDetail() {}, setShowPlayQueue() {} },
+  '@renderer/core/player': { playNext() {} },
   '@renderer/store/privateFm/state': { isPrivateFmMode: ref(false) },
   '@renderer/utils/ipc': { trashNeteasePrivateFmMusic: async() => {} },
   '@common/utils/playBarLayout': loadPlayBarLayout(),
@@ -56,10 +53,8 @@ const loadModernBar = (state, clipboardCalls) => loadVueSfc(modernBarPath, {
 const configureApp = app => {
   app.config.globalProperties.$style = styleProxy
   app.config.globalProperties.$t = key => key
-  app.component('CommonProgressBar', emptyComponent)
-  app.component('ControlBtns', emptyComponent)
-  app.component('PlayProgress', emptyComponent)
-  app.component('PlayQueue', emptyComponent)
+  app.component('SvgIcon', emptyComponent)
+  app.component('CommonPlayTime', emptyComponent)
   return app
 }
 
@@ -72,9 +67,9 @@ const renderPlayBar = async({ quality, progressStyle }) => {
 }
 
 const createNode = type => ({ type, props: {}, children: [], parent: null })
-const createPlayBarMount = ({ quality = 'flac', progressStyle = 'full' } = {}) => {
+const createPlayBarMount = ({ quality = 'flac', notice, status, progressStyle = 'full' } = {}) => {
   const clipboardCalls = []
-  const state = createState({ quality })
+  const state = createState({ quality, notice, status })
   const ModernBar = loadModernBar(state, clipboardCalls)
   const renderer = createRenderer({
     createElement: createNode,
@@ -95,9 +90,10 @@ const createPlayBarMount = ({ quality = 'flac', progressStyle = 'full' } = {}) =
   const app = configureApp(renderer.createApp({ render: () => h(ModernBar, { progressStyle }) }))
   const container = createNode('#root')
   app.mount(container)
-  return { app, clipboardCalls, container }
+  return { app, clipboardCalls, container, state }
 }
 
+const textOf = node => node.type == '#comment' ? '' : node.text ?? (node.children ?? []).map(textOf).join('')
 const findNode = (node, predicate) => {
   if (predicate(node)) return node
   for (const child of node.children ?? []) {
@@ -194,7 +190,7 @@ test('play bar compiles flex title and passive quality label styling', async() =
   assertDeclarations(stylesheet, `.${modules.titleRow}`, {
     display: 'flex',
     'align-items': 'center',
-    gap: '6px',
+    gap: '2px',
     width: '100%',
     'min-width': '0',
   })
@@ -233,22 +229,55 @@ test('play bar compiles flex title and passive quality label styling', async() =
 })
 
 test('the favourite heart sits right after the title at the song title size', async() => {
-  // The heart paths span 0 0 444.85 391.2; a larger viewBox shrinks the heart into its top-left.
-  const controlBtns = fs.readFileSync(path.join(root, 'src/renderer/components/layout/PlayBar/ControlBtns.vue'), 'utf8')
-  const favoriteSvg = controlBtns.match(/<button\s+v-if="showFavorite"[\s\S]*?<svg([^>]*)>/)
-  assert.ok(favoriteSvg, 'missing favourite heart svg')
-  assert.match(favoriteSvg[1], /viewBox="0 0 444\.85 391\.2"/)
-
-  const source = fs.readFileSync(modernBarPath, 'utf8')
-  const titleRow = source.match(/<div :class="\$style\.titleRow">([\s\S]*?)\n {8}<\/div>/)
-  assert.ok(titleRow, 'missing title row')
-  assert.match(titleRow[1], /\$style\.title"[\s\S]*\$style\.favoriteControls"/)
-  assert.doesNotMatch(titleRow[1], /\$style\.quality"/)
+  const mounted = createPlayBarMount()
+  const titleRow = findNode(mounted.container, node => node.props?.class == 'titleRow')
+  assert.deepEqual(titleRow.children.map(node => node.props.class), ['title', 'favoriteControls'])
+  mounted.app.unmount()
 
   const { modules, stylesheet } = await compilePlayBarStyle()
-  const title = assertDeclarations(stylesheet, `.${modules.title}`, {})
-  assertDeclarations(stylesheet, `.${modules.favoriteControls} button svg`, { height: title['font-size'], width: 'auto' })
   assertDeclarations(stylesheet, `.${modules.favoriteControls}`, { 'align-self': 'center' })
+  // The heart fills 15.6 of the 24 units of its icon.
+  const title = assertDeclarations(stylesheet, `.${modules.title}`, {})
+  const icon = assertDeclarations(await compileGlobalStyles(), '.icon-btn .svg-icon', {})
+  const heart = parseFloat(icon.height) * 15.6 / 24
+  assert.ok(Math.abs(heart - parseFloat(title['font-size'])) < 2, `heart ${heart}px, title ${title['font-size']}`)
+})
+
+test('a playback notice shows above the bar until it is closed, and the singer stays', async() => {
+  const notice = '连续 5 首无法播放，请检查音源；当前歌曲结束后停止续播'
+  const mounted = createPlayBarMount({ notice })
+  const area = findNode(mounted.container, node => node.props?.class == 'noticeArea')
+  assert.equal(area.props['aria-live'], 'polite')
+  assert.match(textOf(area), new RegExp(notice))
+  assert.equal(textOf(findNode(mounted.container, node => node.props?.class == 'singer')).trim(), 'Copyable Singer')
+
+  findNode(area, node => node.type == 'button').props.onClick()
+  await nextTick()
+  assert.equal(mounted.state.playbackNotice.value, '')
+  assert.equal(textOf(area), '')
+  mounted.app.unmount()
+})
+
+test('the loading status takes the place of the singer and is not copied', () => {
+  const mounted = createPlayBarMount({ status: 'Loading' })
+  const singer = findNode(mounted.container, node => node.props?.class == 'singer')
+  assert.equal(textOf(singer).trim(), 'Loading')
+  singer.props.onClick()
+  assert.deepEqual(mounted.clipboardCalls, [])
+  mounted.app.unmount()
+})
+
+test('every progress style shows one seek line at most, and always the time', () => {
+  for (const [progressStyle, lines, inline] of [['full', 1, false], ['middle', 1, true], ['mini', 0]]) {
+    const mounted = createPlayBarMount({ progressStyle })
+    const seekLines = []
+    findNode(mounted.container, node => { if (node.type == 'seek-line') seekLines.push(node); return false })
+    assert.equal(seekLines.length, lines, progressStyle)
+    if (lines) assert.equal(seekLines[0].parent.props.class == 'middleProgress', inline, progressStyle)
+    const time = findNode(mounted.container, node => node.type == 'span' && node.props.class?.split(' ').includes('time'))
+    assert.equal(!!time, progressStyle != 'mini', progressStyle)
+    mounted.app.unmount()
+  }
 })
 
 test('measured playback shows a compact label with the actual stream details on hover', async() => {

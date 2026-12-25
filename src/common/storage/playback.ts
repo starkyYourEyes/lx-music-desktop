@@ -161,6 +161,17 @@ export interface ListeningStatsV1 {
   updatedAtMs: number
 }
 
+/** 听歌时间页面要用的内容。和其他设备同步过时是所有设备的合计 */
+export interface ListeningOverviewV1 {
+  version: 1
+  total: Pick<ListeningBucketV1, 'playedMs'>
+  daily: Array<Pick<ListeningBucketV1, 'playedMs'> & { localDay: string }>
+  tracks: Array<Pick<ListeningBucketV1, 'playedMs'> & Pick<PlaybackTrackV1, 'source' | 'sourceTrackId' | 'name' | 'singer'> & { playCount: number }>
+  updatedAtMs: number
+  /** 其他设备各听了多久 */
+  devices: Array<{ name: string, playedMs: number }>
+}
+
 export interface PlaybackResumeV1 {
   version: 1
   source: string

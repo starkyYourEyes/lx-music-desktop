@@ -44,6 +44,12 @@ export const requestUserListReveal = (id: string) => {
   userListRevealRequest.value = { id, token: ++revealToken }
 }
 
+/** The page of a playlist asks the sidebar for the playlist's menu, to open at this place in the window. */
+export const userListMenuRequest = ref<{ id: string, x: number, y: number } | null>(null)
+export const requestUserListMenu = (id: string, position: { x: number, y: number }) => {
+  userListMenuRequest.value = { id, ...position }
+}
+
 export const consumeUserListRevealRequest = (request: { id: string, token: number }) => {
   if (userListRevealRequest.value?.token != request.token) return false
   userListRevealRequest.value = null

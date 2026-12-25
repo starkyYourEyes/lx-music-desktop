@@ -1,25 +1,17 @@
-import { getNow, TimeoutTools } from './utils'
+import { animate, getNow } from './utils'
+import sweep from './sweep'
 
 // const fontFormateRxp = /(?=<\d+,\d+>).*?/g
 const fontSplitRxp = /(?=<\d+,\d+>).*?/g
 const timeRxpAll = /<(\d+),(\d+)>/g
 const timeRxp = /<(\d+),(\d+)>/
 
+// How much later than the clock of the lines the words fill (ms). A song is heard 150 to 200 ms later than that clock says.
+// With a timer that started each word, and a page that drew it, about 60 of them went by. Without both they are waited for.
+const LATE_TIME = 60
 
-// Create animation
-const createAnimation = (dom, duration, isVertical) => new window.Animation(new window.KeyframeEffect(dom, isVertical
-  ? [
-      { backgroundSize: '100% 0' },
-      { backgroundSize: '100% 100%' },
-    ]
-  : [
-      { backgroundSize: '0 100%' },
-      { backgroundSize: '100% 100%' },
-    ], {
-  duration,
-  easing: 'linear',
-},
-), document.timeline)
+/** The size of the colour of a word that is sung up to a part of it. */
+const getSize = (part, isVertical) => isVertical ? `100% ${part * 100}%` : `${part * 100}% 100%`
 
 
 // https://jsfiddle.net/ceqpnbky/
@@ -40,6 +32,7 @@ export default class FontPlayer {
     shadowContent = false,
     extendedLyrics = [],
     isVertical = false,
+    getStage,
   }) {
     this.time = time
     this.lyric = lyric
@@ -60,17 +53,17 @@ export default class FontPlayer {
     this.extendedLrcClassName = extendedLrcClassName
     this.lineModeClassName = lineModeClassName
 
+    this.getStage = getStage
 
     this.isPlay = false
-    this.curFontNum = 0
-    this.maxFontNum = 0
     this._performanceTime = 0
     this._startTime = 0
 
     this.lineContent = null
 
-    this.timeoutTools = new TimeoutTools(50)
-    this.waitPlayTimeout = new TimeoutTools(50)
+    this._animations = []
+    this._frame = null
+    this._stopSweep = null
 
     this._init()
   }
@@ -127,7 +120,6 @@ export default class FontPlayer {
     const fonts = this.lyric.split(fontSplitRxp)
     // console.log(fonts)
 
-    this.maxFontNum = fonts.length - 1
     this.fonts = []
     let text
     // let lineText = ''
@@ -139,7 +131,6 @@ export default class FontPlayer {
 
       const dom = document.createElement('span')
       dom.textContent = text
-      const animation = createAnimation(dom, time / this._rate, this.isVertical)
       this.lrcContent.appendChild(dom)
       // lineText += text
 
@@ -157,7 +148,6 @@ export default class FontPlayer {
         startTime: parseInt(RegExp.$1),
         time,
         dom,
-        animation,
       })
     }
 
@@ -168,10 +158,7 @@ export default class FontPlayer {
     }
 
     this.line.appendChild(this.lrcContent)
-    this.fonts.at(-1)?.animation.addEventListener('finish', () => {
-      this.lineContent.classList.add('played')
-      this.isPlay = false
-    })
+    this.endTime = Math.max(...this.fonts.map(({ startTime, time }) => startTime + time))
     this.lineContent.classList.add(this.fontModeClassName)
     // if (this.shadowContent) this.lrcShadowContent.textContent = lineText
     // console.log(this.fonts)
@@ -183,184 +170,98 @@ export default class FontPlayer {
     this.lrcContent.textContent = this.lyric
 
     // if (this.shadowContent) this.lrcShadowContent.textContent = this.lyric
-    this.fonts.push({
-      text: this.lyric,
-    })
   }
 
   _currentTime() {
-    return (getNow() - this._performanceTime) * this._rate + this._startTime
+    return this.isPlay ? (getNow() - this._performanceTime) * this._rate + this._startTime : this._startTime
   }
 
-  _findcurFontNum(curTime, startIndex = 0) {
-    const length = this.fonts.length
-    for (let index = startIndex; index < length; index++) if (curTime < this.fonts[index].startTime) return index == 0 ? 0 : index - 1
-    return length - 1
+  /** How long the line is still sung, in real time. */
+  getTimeLeft() {
+    return (this.endTime - this._currentTime()) / this._rate
   }
 
-  _handlePlayMaxFontNum() {
-    let curFont = this.fonts[this.curFontNum]
-    // console.log(curFont.text)
-    const currentTime = this._currentTime()
-    const driftTime = currentTime - curFont.startTime
-    if (currentTime > curFont.startTime + curFont.time) {
-      this._handlePlayFont(curFont, driftTime / this._rate, true)
-      this.lineContent.classList.add('played')
-      this.isPlay = false
-      this.pause()
-    } else {
-      this._handlePlayFont(curFont, driftTime)
+  /** Starts an animation that goes from one time of the line to another one. */
+  _animate(dom, keyframes, from, to) {
+    const animation = animate(dom, keyframes, (to - from) / this._rate, this._performanceTime + (from - this._startTime) / this._rate)
+    this._animations.push(animation)
+    if (to == this.endTime) animation.onfinish = () => { this.finish() }
+  }
+
+  _cancelAnimations() {
+    for (const animation of this._animations) {
+      // Its end may be on the way already.
+      animation.onfinish = null
+      animation.cancel()
+    }
+    this._animations = []
+  }
+
+  /** Colours the words as they are at a time. Nothing moves any more. */
+  _paint(time) {
+    window.cancelAnimationFrame(this._frame)
+    this._stopSweep?.()
+    this._stopSweep = null
+    this._cancelAnimations()
+    for (const { dom, startTime, time: duration } of this.fonts) {
+      const part = time >= startTime + duration ? 1 : time <= startTime ? 0 : (time - startTime) / duration
+      dom.style.backgroundSize = getSize(part, this.isVertical)
+      dom.style.visibility = ''
     }
   }
 
-  _handlePlayFont(font, currentTime, toFinishe) {
-    switch (font.animation.playState) {
-      case 'finished':
-        break
-      case 'idle':
-        font.dom.style.backgroundSize = '100% 100%'
-        if (!toFinishe) font.animation.play()
-        break
-      default:
-        if (toFinishe) {
-          font.animation.cancel()
-        } else {
-          font.animation.currentTime = currentTime
-          font.animation.play()
-        }
-        break
-    }
-  }
-
-  _handlePlayLine(isPlayed) {
+  /** Stands still at a time of the line. */
+  _stop(time) {
     this.isPlay = false
-    if (isPlayed) {
-      this.lineContent.classList.add('played')
-    } else {
-      this.lineContent.classList.remove('played')
-    }
-    // this.fonts[0].dom.style.backgroundSize = isPlayed ? '100% 100%' : '100% 0'
+    this._startTime = time
+    if (this.isLineMode ? time > 0 : time >= this.endTime) this.lineContent.classList.add('played')
+    else this.lineContent.classList.remove('played')
+    this._paint(time)
   }
 
-  _handlePauseFont(font) {
-    if (font.animation.playState == 'running') font.animation.pause()
+  /** For a line that a page shows now, or shows in another way: it goes on from where it is. */
+  refresh() {
+    if (!this.isPlay) return
+    const time = this._currentTime()
+    if (time >= this.endTime) return this.finish()
+    this._paint(time)
+    // There may be no page for it. No need to keep the browser busy with it then.
+    if (!this.lineContent.isConnected) return
+    for (const { dom, startTime, time: duration } of this.fonts) {
+      if (time >= startTime + duration) continue
+      this._animate(dom, [0, 1].map(part => ({ backgroundSize: getSize(part, this.isVertical) })), startTime, startTime + duration)
+    }
+    this._stopSweep = sweep(this)
   }
 
-  _refresh() {
-    this.curFontNum++
-    // console.log('curFontNum time', this.fonts[this.curFontNum].time)
-    if (this.curFontNum >= this.maxFontNum) return this._handlePlayMaxFontNum()
-    let curFont = this.fonts[this.curFontNum]
-    // console.log(curFont, nextFont, this.curFontNum, this.maxFontNum)
-    const currentTime = this._currentTime()
-    // console.log(curFont.text)
-    const driftTime = currentTime - curFont.startTime
-
-    // console.log(currentTime, driftTime)
-
-    if (driftTime >= 0 || this.curFontNum == 0) {
-      let nextFont = this.fonts[this.curFontNum + 1]
-      const delay = (nextFont.startTime - curFont.startTime - driftTime) / this._rate
-      if (delay > 0) {
-        if (this.isPlay) {
-          this.timeoutTools.start(() => {
-            if (!this.isPlay) return
-            this._refresh()
-          }, delay)
-        }
-        this._handlePlayFont(curFont, driftTime)
-        return
-      } else {
-        let newCurLineNum = this._findcurFontNum(currentTime, this.curFontNum + 1)
-        if (newCurLineNum > this.curFontNum) this.curFontNum = newCurLineNum - 1
-        for (let i = 0; i <= this.curFontNum; i++) this._handlePlayFont(this.fonts[i], 0, true)
-        this._refresh()
-        return
-      }
-    } else if (this.curFontNum == 0) {
-      this.curFontNum--
-      if (this.isPlay) {
-        this.waitPlayTimeout.start(() => {
-          if (!this.isPlay) return
-          this._refresh()
-        }, -driftTime)
-      }
-      return
-    }
-
-    this.curFontNum = this._findcurFontNum(currentTime, this.curFontNum) - 1
-    for (let i = 0; i <= this.curFontNum; i++) this._handlePlayFont(this.fonts[i], 0, true)
-    // this.curFontNum--
-    this._refresh()
+  /** Moves what a sweep shows in place of the words, from the start of the line to its end. */
+  startSweep(moves) {
+    this._cancelAnimations()
+    for (const { dom } of this.fonts) dom.style.visibility = 'hidden'
+    for (const [dom, keyframes] of moves) this._animate(dom, keyframes, 0, this.endTime)
   }
 
   play(curTime = 0) {
     // console.log('play', curTime)
-    if (!this.fonts.length) return
-    this.pause()
-
-    if (this.isLineMode) return this._handlePlayLine(true)
+    if (this.isLineMode) return this.finish()
     this.lineContent.classList.remove('played')
     this.isPlay = true
-    this._performanceTime = getNow()
+    this._performanceTime = getNow() + LATE_TIME
     this._startTime = curTime
-
-    this.curFontNum = this._findcurFontNum(curTime)
-
-    for (let i = this.curFontNum; i > -1; i--) {
-      this._handlePlayFont(this.fonts[i], 0, true)
-    }
-    for (let i = this.curFontNum, len = this.fonts.length; i < len; i++) {
-      let font = this.fonts[i]
-      font.animation.cancel()
-      font.dom.style.backgroundSize = '0 100%'
-    }
-
-    this.curFontNum--
-
-    this._refresh()
+    this.refresh()
+    // The desktop lyrics only get a line into their page after they were told that it plays.
+    if (this.isPlay && !this.lineContent.isConnected) this._frame = window.requestAnimationFrame(() => { this.refresh() })
   }
 
   pause() {
-    if (!this.isPlay) return
-    this.isPlay = false
-    this.timeoutTools.clear()
-    this.waitPlayTimeout.clear()
-    this._handlePauseFont(this.fonts[this.curFontNum])
-    if (this.curFontNum === this.maxLine) return
-    const curFontNum = this._findcurFontNum(this._currentTime())
-    if (this.curFontNum === curFontNum) return
-    for (let i = 0; i < this.curFontNum; i++) this._handlePlayFont(this.fonts[i], 0, true)
+    if (this.isPlay) this._stop(this._currentTime())
   }
 
   finish() {
-    this.pause()
-    if (this.isLineMode) return this._handlePlayLine(true)
-    this.lineContent.classList.add('played')
-
-    for (const font of this.fonts) {
-      font.animation.cancel()
-      font.dom.style.backgroundSize = '100% 100%'
-    }
-    this.curFontNum = this.maxFontNum
-  }
-
-  setPlaybackRate(rate) {
-    this._rate = rate
-    if (!this.lines.length) return
-    if (!this.isPlay) return
-    this.play(this._currentTime())
+    this._stop(Infinity)
   }
 
   reset() {
-    this.pause()
-    if (this.isLineMode) return this._handlePlayLine(false)
-    this.lineContent.classList.remove('played')
-    for (const font of this.fonts) {
-      font.animation.cancel()
-      font.dom.style.backgroundSize = '0 100%'
-    }
-    this.curFontNum = 0
+    this._stop(-Infinity)
   }
 }
-

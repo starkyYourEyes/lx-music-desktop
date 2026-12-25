@@ -6,6 +6,7 @@ const { test } = require('node:test')
 const { EventEmitter } = require('node:events')
 const load = require('../scripts/test-utils/load-ts-module')
 const { createFakeClock, createPreloadSchedulingHarness } = require('./test-utils/playback-fallback-harness')
+const createPartyStore = require('./test-utils/party-store')
 
 const root = path.resolve(__dirname, '..')
 const coordinatorModule = load(path.join(root, 'src/renderer/core/music/playback/coordinator.ts'))
@@ -207,7 +208,7 @@ const createQueueHarness = (resource = {}) => {
       setAllStatus() {},
     },
     '@renderer/store/setting': { appSetting: settings },
-    '@renderer/store/party': { party: {} },
+    '@renderer/store/party': createPartyStore(),
     '../music/index': { getPicPath: async() => '', getLyricInfo: async() => ({ rawlrcInfo: {} }) },
     './preloadState': state,
     './utils': { filterList: async() => ({ filteredList: list.slice(), playerIndex: 0 }) },
@@ -328,6 +329,21 @@ test('automatic next consumes the successful preview while skipping failed tempo
   assert.deepEqual(h.list.map(info => info.id), ['current', 'bad1', 'bad2', 'good'])
 }))
 
+test('playing a song of 稍后播放 from the queue takes only that song and keeps the playing list', async() => withPlaybackWindow(async() => {
+  const h = createQueueHarness()
+  h.actions.initializePlaybackActionController()
+  h.player.tempPlayList.push(...['later-1', 'later-2', 'later-3'].map(id => ({ musicInfo: song(id), listId: 'other-list', isTempPlay: true })))
+  h.actions.playTempPlayListItem(1)
+  await flush()
+  assert.deepEqual(h.requests, ['later-2'])
+  assert.deepEqual(h.player.tempPlayList.map(item => item.musicInfo.id), ['later-1', 'later-3'])
+  assert.equal(h.player.playMusicInfo.isTempPlay, true)
+  assert.equal(h.player.playInfo.playerListId, 'list')
+  h.actions.playTempPlayListItem(7)
+  await flush()
+  assert.deepEqual(h.requests, ['later-2'])
+}))
+
 test('five failures stop actual automatic continuation; manually selecting a failed song starts a fresh attempt', async() => withPlaybackWindow(async events => {
   const h = createQueueHarness()
   h.actions.initializePlaybackActionController()
@@ -371,6 +387,7 @@ const createLivePreloadHarness = () => {
   let selectionCalls = 0
   let dispose
   let failed
+  const partyStore = createPartyStore()
   global.window = { app_event: emitter, i18n: { t: (key, vars) => `${key}:${vars?.name ?? ''}` } }
   global.performance = { now: () => elapsed }
   const hook = load(path.join(root, 'src/renderer/core/useApp/usePlayer/usePreloadNextMusic.ts'), {
@@ -386,7 +403,7 @@ const createLivePreloadHarness = () => {
     },
     '@renderer/store/player/playProgress': { playProgress: { nowPlayTime: 0, maxPlayTime: 200 } },
     '@renderer/store/player/state': player,
-    '@renderer/store/party': { party: {} },
+    '@renderer/store/party': partyStore,
     '@renderer/core/player/preloadState': state,
     '@renderer/store/setting': { appSetting: settings },
     '@renderer/core/player': {
@@ -422,6 +439,7 @@ const createLivePreloadHarness = () => {
     emitter,
     settings,
     player,
+    partyStore,
     state,
     get selectionCalls() { return selectionCalls },
     queueChanged() { queueChanged() },
@@ -488,6 +506,20 @@ test('disabled automatic skipping reports a preload failure without bypassing th
     assert.deepEqual(h.starts, ['next0'])
     assert.ok(h.cancels.length)
     assert.equal(h.player.playbackNotice.value, '')
+  } finally { h.dispose() }
+})
+
+test('a song of the room that can not be preloaded is not called skipped, because the room will still play it', async() => {
+  const h = createLivePreloadHarness()
+  try {
+    h.partyStore.partyPlayer.getNext = () => ({ musicInfo: song('next0'), listId: null, isTempPlay: true })
+    h.emitter.emit('playerPlaying')
+    h.tick(5000, 5)
+    await flush()
+    h.fail('next0')
+    await flush()
+    assert.match(h.player.playbackNotice.value, /player__preload_failed:next0/)
+    assert.deepEqual([h.starts, h.state.preloadFailureState.failed.size], [['next0'], 0])
   } finally { h.dispose() }
 })
 

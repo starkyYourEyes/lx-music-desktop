@@ -3,6 +3,10 @@ import { getMFDetailPage } from '@common/musicFree'
 import musicSdk from '@renderer/utils/musicSdk'
 import { useI18n } from '@renderer/plugins/i18n'
 import { hasDislike } from '@renderer/core/dislikeList'
+import { canAddToPartyQueue, party } from '@renderer/store/party'
+
+// What a list or a song can never do is left out of the menu. `disabled` alone is for what it cannot do now.
+const offer = isPossible => ({ disabled: !isPossible, hide: !isPossible })
 
 export default ({
   props,
@@ -13,6 +17,8 @@ export default ({
   handleShowDownloadModal,
   handlePlayMusic,
   handlePlayMusicLater,
+  handlePlayMusicNext,
+  handleAddToPartyQueue,
   handleSearch,
   handleShowMusicAddModal,
   handleOpenMusicDetail,
@@ -34,49 +40,20 @@ export default ({
 
   const menus = computed(() => {
     return [
-      {
-        name: t('list__play'),
-        action: 'play',
-        disabled: !itemMenuControl.play,
-      },
-      {
-        name: t('list__download'),
-        action: 'download',
-        disabled: !itemMenuControl.download,
-      },
-      {
-        name: t('list__play_later'),
-        action: 'playLater',
-        disabled: !itemMenuControl.playLater,
-      },
-      {
-        name: t('list__search'),
-        action: 'search',
-        disabled: !itemMenuControl.search,
-      },
-      {
-        name: t('list__add_to'),
-        action: 'addTo',
-        disabled: !itemMenuControl.addTo,
-      },
-      props.localMusicUpload
-        ? {
-            name: t('local_music__upload_action'),
-            action: 'uploadToWebDAV',
-            disabled: !itemMenuControl.uploadToWebDAV,
-          }
-        : null,
-      {
-        name: t('list__source_detail'),
-        action: 'sourceDetail',
-        disabled: !itemMenuControl.sourceDetail,
-      },
-      {
-        name: t('list__dislike'),
-        action: 'dislike',
-        disabled: !itemMenuControl.dislike,
-      },
-    ].filter(Boolean)
+      { name: t('list__play'), action: 'play', disabled: !itemMenuControl.play },
+      { name: t('list__play_next'), action: 'playNext', disabled: !itemMenuControl.play },
+      { name: t('list__play_later'), action: 'playLater', disabled: !itemMenuControl.playLater },
+      { name: t('list__party_queue'), action: 'partyQueue', disabled: !itemMenuControl.playLater || !canAddToPartyQueue.value, hide: !party.room },
+
+      { name: t('list__add_to'), action: 'addTo', disabled: !itemMenuControl.addTo },
+      { name: t('list__download'), action: 'download', disabled: !itemMenuControl.download },
+      { name: t('local_music__upload_action'), action: 'uploadToWebDAV', ...offer(itemMenuControl.uploadToWebDAV) },
+
+      { name: t('list__search'), action: 'search', disabled: !itemMenuControl.search },
+      { name: t('list__source_detail'), action: 'sourceDetail', ...offer(itemMenuControl.sourceDetail) },
+
+      { name: t('list__dislike'), action: 'dislike', disabled: !itemMenuControl.dislike },
+    ]
   })
 
   const showMenu = (event, musicInfo) => {
@@ -122,8 +99,14 @@ export default ({
       case 'play':
         handlePlayMusic(index)
         break
+      case 'playNext':
+        handlePlayMusicNext(index)
+        break
       case 'playLater':
         handlePlayMusicLater(index)
+        break
+      case 'partyQueue':
+        handleAddToPartyQueue(index)
         break
       case 'search':
         handleSearch(index)

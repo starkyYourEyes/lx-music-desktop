@@ -3,7 +3,9 @@ const { test } = require('node:test')
 const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
+const { EventEmitter } = require('node:events')
 const ts = require('typescript')
+const loadTsModule = require('../scripts/test-utils/load-ts-module')
 
 const load = (name, context) => {
   const file = path.join(__dirname, '../src/renderer/plugins/player/', name + '.ts')
@@ -323,6 +325,59 @@ test('late events on outgoing audio never restart the incoming UI during a track
   advance(300)
   assert.equal(plays, 1)
   assert.equal(ended, 0)
+})
+
+// Runs the real progress composable on top of the real player module.
+const createProgress = (t, player) => {
+  const events = new EventEmitter()
+  const playProgress = { nowPlayTime: 0, maxPlayTime: 200 }
+  const previousWindow = global.window
+  t.after(() => { global.window = previousWindow })
+  t.mock.method(console, 'log', () => {})
+  global.window = { app_event: Object.assign(events, { playbackSeek() {} }) }
+  loadTsModule(path.join(__dirname, '../src/renderer/core/useApp/usePlayer/usePlayProgress.ts'), {
+    '@common/utils/vueTools': { onBeforeUnmount() {}, watch() {} },
+    '@common/utils/common': { formatPlayTime2: String, getRandom: () => 3 },
+    '@renderer/plugins/player': { ...player, onVisibilityChange: () => () => {} },
+    '@renderer/store/player/playProgress': {
+      playProgress,
+      setNowPlayTime: time => { playProgress.nowPlayTime = time },
+      setMaxplayTime: time => { playProgress.maxPlayTime = time },
+    },
+    '@renderer/store/player/state': { musicInfo: { id: 'song' }, playMusicInfo: {} },
+    '@renderer/store/setting': { appSetting: {} },
+    '@renderer/core/player': { playNext() {} },
+    '@renderer/store/list/action': { updateListMusics() {} },
+  }).default()
+  return {
+    seek: (time, origin) => events.emit('setProgress', time, origin),
+    selectSong() {
+      playProgress.nowPlayTime = 0
+      events.emit('musicToggled')
+    },
+  }
+}
+
+test('a position set before any media is loaded does not carry over to the next song', t => {
+  const { player, audio } = createPlayer(0)
+  const { seek, selectSong } = createProgress(t, player)
+  // An element without media keeps the position and applies it to whatever loads next.
+  audio.duration = NaN
+  for (const origin of ['restore', 'bar']) {
+    seek(25, origin)
+    assert.equal(audio.currentTime, 25)
+    selectSong()
+    assert.equal(audio.currentTime, 0)
+  }
+})
+
+test('selecting the next song does not move the track that is still audible', t => {
+  const { player, audio, start } = createPlayer(0)
+  const { selectSong } = createProgress(t, player)
+  start()
+  audio.currentTime = 40
+  selectSong()
+  assert.equal(audio.currentTime, 40)
 })
 
 test('a new source cannot inherit silence, a pending pause or a tail meter from a retired element', async() => {

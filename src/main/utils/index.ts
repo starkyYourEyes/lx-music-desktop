@@ -1,7 +1,7 @@
 import { encodePath, isUrl, throttle } from '@common/utils'
 import migrateSetting from '@common/utils/migrateSetting'
 import getStore from '@main/utils/store'
-import { STORE_NAMES, URL_SCHEME_RXP } from '@common/constants'
+import { STORE_NAMES } from '@common/constants'
 import defaultSetting from '@common/defaultSetting'
 import defaultHotKey from '@common/defaultHotKey'
 import { migrateHotKey, migrateUserApi, parseDataFile } from './migrate'
@@ -18,31 +18,10 @@ import {
 } from '@main/storage/settings/document'
 import { normalizePlaybackSourceSetting } from '@common/utils/playbackSourceSetting'
 import type { ThemeAssetManager } from '@main/services/themeAssetManager'
+import type { SessionProxyConfig } from './sessionProxy'
 import { migratePerformanceSettings, normalizePerformancePatch } from '@common/performance/featurePolicy'
 
-export const parseEnvParams = (argv = process.argv): { cmdParams: LX.CmdParams, deeplink: string | null } => {
-  const cmdParams: LX.CmdParams = {}
-  let deeplink = null
-  const rx = /^-\w+/
-  for (let param of argv) {
-    if (URL_SCHEME_RXP.test(param)) {
-      deeplink = param
-    }
-
-    if (!rx.test(param)) continue
-    param = param.substring(1)
-    let index = param.indexOf('=')
-    if (index < 0) {
-      cmdParams[param] = true
-    } else {
-      cmdParams[param.substring(0, index)] = param.substring(index + 1)
-    }
-  }
-  return {
-    cmdParams,
-    deeplink,
-  }
-}
+export { parseEnvParams } from './commandLine'
 
 const primitiveType = ['string', 'boolean', 'number']
 const checkPrimitiveType = (val: any): boolean => val === null || primitiveType.includes(typeof val)
@@ -470,8 +449,8 @@ export const setPowerSaveBlocker = (enabled: boolean) => {
 }
 
 
-let envProxy: null | { host: string, port: number } = null
-export const getProxy = () => {
+let envProxy: null | SessionProxyConfig = null
+export const getProxy = (): SessionProxyConfig | null => {
   if (global.lx.appSetting['network.proxy.enable'] && global.lx.appSetting['network.proxy.host']) {
     return {
       host: global.lx.appSetting['network.proxy.host'],
@@ -482,14 +461,18 @@ export const getProxy = () => {
     return {
       host: envProxy.host,
       port: envProxy.port,
+      bypassRules: envProxy.bypassRules,
     }
   } else {
     const envProxyStr = envParams.cmdParams['proxy-server']
     if (envProxyStr && typeof envProxyStr == 'string') {
       const [host, port = ''] = envProxyStr.split(':')
+      // Without a value it is `true`
+      const bypassRules = envParams.cmdParams['proxy-bypass-list']
       return envProxy = {
         host,
         port: parseInt(port || '80'),
+        bypassRules: typeof bypassRules == 'string' ? bypassRules : undefined,
       }
     }
   }

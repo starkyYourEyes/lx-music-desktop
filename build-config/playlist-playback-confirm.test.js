@@ -27,7 +27,7 @@ const createPlayback = (t, options = {}) => {
     listContextId: 'tx__211111',
     ...options.props,
   }
-  const calls = { prompts: [], settings: [], lists: [], single: [], defaultAdds: [], direct: [] }
+  const calls = { prompts: [], settings: [], lists: [], single: [], defaultAdds: [], direct: [], queued: [], cleared: 0 }
   const defaultSongs = []
   let unmount
   const usePlay = loadTsModule(path.join(root, 'src/renderer/components/material/OnlineList/usePlay.ts'), {
@@ -39,7 +39,7 @@ const createPlayback = (t, options = {}) => {
       addListMusics: async(id, songs) => { calls.defaultAdds.push([id, songs]); defaultSongs.push(...songs) },
     },
     '@renderer/store/list/listManage/state': { retainMusicList: () => () => {} },
-    '@renderer/store/player/action': { addTempPlayList() {} },
+    '@renderer/store/player/action': { addTempPlayList: songs => calls.queued.push(songs) },
     '@renderer/store/setting': {
       appSetting: setting,
       updateSetting: patch => { calls.settings.push(patch); Object.assign(setting, patch) },
@@ -52,6 +52,8 @@ const createPlayback = (t, options = {}) => {
         },
       },
     },
+    '@renderer/core/party': {},
+    '@renderer/store/party': { partyPlayer: { handleSelect: () => !!options.isRefused } },
     '@renderer/core/player': {
       playList: (...args) => calls.direct.push(args),
       playMusicByInfo: (...args) => calls.single.push(args),
@@ -59,8 +61,8 @@ const createPlayback = (t, options = {}) => {
   }).default
   const playback = usePlay({
     props,
-    selectedList: { value: [] },
-    removeAllSelect() {},
+    selectedList: { value: options.selected ?? [] },
+    removeAllSelect() { calls.cleared++ },
     emit: (event, index) => {
       calls.lists.push([event, index])
       options.onPlayList?.(index)
@@ -244,4 +246,30 @@ test('checkbox dialogs return both choices while existing confirmations still re
     instance[confirmed ? 'handleComfirm' : 'handleCancel']()
     assert.equal(await response, confirmed)
   }
+})
+
+test('a song that cannot be played because only the host decides does not end up in the trial list', async t => {
+  const h = createPlayback(t, { isRefused: true })
+  await h.playback.handlePlayMusic(0, true)
+  assert.deepEqual([h.calls.defaultAdds, h.calls.direct, h.calls.single], [[], [], []])
+})
+
+test('playing next goes to the front of the queue: one song from its button, the selection from the menu', t => {
+  const online = createPlayback(t, { selected: [song('one'), song('two')] })
+  online.playback.handlePlayMusicNext(1, true)
+  assert.deepEqual(online.calls.queued, [[{ listId: 'later', musicInfo: song('two'), isTop: true }]])
+  assert.equal(online.calls.cleared, 0, 'the selection is still there')
+  online.playback.handlePlayMusicNext(1, false)
+  assert.deepEqual(online.calls.queued[1].map(({ musicInfo, isTop }) => [musicInfo.name, isTop]), [['one', true], ['two', true]])
+  assert.equal(online.calls.cleared, 1)
+
+  const queued = []
+  const usePlay = loadTsModule(path.join(root, 'src/renderer/views/List/MusicList/usePlay.js'), {
+    '@renderer/store/player/action': { addTempPlayList: songs => queued.push(songs) },
+    '@renderer/core/player': { playList() {} },
+    '@renderer/core/party': {},
+  }).default
+  const saved = usePlay({ props: { listId: 'userlist_1' }, selectedList: { value: [] }, list: { value: [song('one'), song('two')] }, removeAllSelect() {} })
+  saved.handlePlayMusicNext(1, false)
+  assert.deepEqual(queued, [[{ listId: 'userlist_1', musicInfo: song('two'), isTop: true }]])
 })

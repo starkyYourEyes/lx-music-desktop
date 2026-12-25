@@ -9,6 +9,7 @@ const song = { id: 'wy_10', name: 'Song', singer: 'Singer', interval: '', source
 function fixture() {
   const reads = []
   const writes = []
+  const rows = []
   const db = load('src/main/worker/dbService/modules/list/index.ts', {
     '@common/constants': { LIST_IDS },
     '@common/utils/common': { arrPush: (array, rows) => array.push(...rows) },
@@ -19,7 +20,7 @@ function fixture() {
         return [{ ...song, meta: '{}' }]
       },
       overwriteListData: (lists, songs) => writes.push({ lists, songs }),
-      insertUserLists() {},
+      insertUserLists(lists) { rows.splice(0, rows.length, ...lists.map(({ id, position }) => ({ id, position }))) },
     },
   })
   const { Event } = load('src/main/event/ListEvent.ts', {
@@ -31,7 +32,7 @@ function fixture() {
     worker: { dbService: Object.fromEntries(Object.entries(db).map(([key, fn]) => [key, async(...args) => fn(...args)])) },
   }
   const sync = load('src/main/modules/sync/listEvent.ts', { '@common/constants': { LIST_IDS } })
-  return { events, db, reads, writes, sync }
+  return { events, db, reads, writes, rows, sync }
 }
 
 test('snapshot skips cache reads and outgoing batches omit platform-only edits', async() => {
@@ -92,6 +93,44 @@ test('remote indices count shared lists only and move the ordinary side of a mix
   await sync.handleRemoteListAction({ action: 'list_create', data: { position: 0, listInfos: [{ ...ordinary, id: 'new' }] } })
   await sync.handleRemoteListAction({ action: 'list_update_position', data: { position: 0, ids: [ordinary.id, caches[0].id] } })
   assert.deepEqual(db.getAllUserList().map(item => item.id), [caches[0].id, ordinary.id, 'new', caches[1].id, caches[2].id])
+})
+
+// The phone sends every list at once when one is dragged to another place.
+test('a whole new order from another device is saved the way it was sent', async() => {
+  const { rows, sync } = fixture()
+  for (const id of ['c', 'b', 'a']) {
+    await sync.handleRemoteListAction({ action: 'list_create', data: { position: 0, listInfos: [{ ...ordinary, id }] } })
+  }
+  const order = ['a', ordinary.id, 'c', 'b']
+  await sync.handleRemoteListAction({ action: 'list_update_position', data: { position: 0, ids: order } })
+  assert.deepEqual((await sync.getLocalListData()).userList.map(item => item.id), order)
+  assert.deepEqual(rows.sort((a, b) => a.position - b.position).map(item => item.id).filter(id => !id.startsWith('platform:')), order)
+})
+
+test('a list that was deleted here in the meantime is left out of a new order', async() => {
+  const { db, sync } = fixture()
+  await sync.handleRemoteListAction({ action: 'list_create', data: { position: 0, listInfos: [{ ...ordinary, id: 'a' }] } })
+  await sync.handleRemoteListAction({ action: 'list_update_position', data: { position: 0, ids: [ordinary.id, 'deleted', 'a'] } })
+  assert.deepEqual(db.getAllUserList().map(item => item.id).filter(id => !id.startsWith('platform:')), [ordinary.id, 'a'])
+})
+
+test('the interface shows moved lists in the order that is saved', async() => {
+  const { db, events } = fixture()
+  const userLists = []
+  const view = load('src/renderer/store/list/listManage/action.ts', {
+    '@common/constants': { LIST_IDS },
+    '@common/utils/vueTools': {},
+    '@common/utils/common': {},
+    '@renderer/utils/data': {},
+    './state': { userLists },
+  })
+  await events.list_create(-1, ['a', 'b', 'c'].map(id => ({ ...ordinary, id })))
+  view.setUserLists(db.getAllUserList())
+  events.on('list_update_position', view.userListsUpdatePosition)
+  for (const [position, ids] of [[0, ['c', 'a', 'b', ordinary.id]], [2, ['b', 'c']], [99, ['c', ordinary.id, 'a']], [1, ['b']]]) {
+    await events.list_update_position(position, ids)
+    assert.deepEqual(userLists.map(item => item.id), db.getAllUserList().map(item => item.id), `${ids} to ${position}`)
+  }
 })
 
 test('local profile changes stay visible to the renderer without requesting a sync round', async() => {

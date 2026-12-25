@@ -147,17 +147,10 @@ export const updateUserLists = (lists: LX.List.UserListInfo[]) => {
 export const updateUserListsPosition = (position: number, ids: string[]) => {
   userLists ??= queryAllUserList()
 
-  const newUserLists = [...userLists]
-
-  const updateLists: LX.DBService.UserListInfo[] = []
-
-  for (let i = newUserLists.length - 1; i >= 0; i--) {
-    if (ids.includes(newUserLists[i].id)) {
-      const list = newUserLists.splice(i, 1)[0]
-      list.locationUpdateTime = Date.now()
-      updateLists.push(list)
-    }
-  }
+  // 按 ids 的顺序放，和界面、其他设备一致：手机拖动一个歌单，会把所有歌单的新顺序一次发过来
+  const updateLists = [...new Set(ids)].map(id => userLists.find(list => list.id == id)).filter(list => list != null)
+  for (const list of updateLists) list.locationUpdateTime = Date.now()
+  const newUserLists = userLists.filter(list => !updateLists.includes(list))
   position = Math.min(newUserLists.length, position)
 
   newUserLists.splice(position, 0, ...updateLists)

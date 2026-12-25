@@ -7,11 +7,13 @@ export default ({ dom_lists_list }: {
   const styles = useCssModule()
 
   const scrollToList = (id: string) => {
-    if (!dom_lists_list.value) return
-    let target = Array.from(dom_lists_list.value.querySelectorAll<HTMLElement>('[data-list-id]'))
+    const list = dom_lists_list.value
+    if (!list) return
+    let target = Array.from(list.querySelectorAll<HTMLElement>('[data-list-id]'))
       .find(element => element.dataset.listId == id)
     if (!target) return
-    const container = dom_lists_list.value
+    // In small windows the whole sidebar scrolls instead of the list, see NavBar.vue.
+    const container = list.scrollHeight > list.clientHeight ? list : list.closest<HTMLElement>('.sidebar-scroll') ?? list
     const viewport = container.getBoundingClientRect()
     const row = target.getBoundingClientRect()
     if (row.top >= viewport.top && row.bottom <= viewport.bottom) return

@@ -18,7 +18,6 @@ const loadUseApp = ({ isPortableProfileCutoverStartup }) => {
         deeplink: null,
         isPortableProfileCutoverStartup,
       }),
-      getViewPrevState: async() => ({ url: '/', query: {} }),
       sendInited() {},
     },
     '@renderer/store': {
@@ -45,7 +44,7 @@ const loadUseApp = ({ isPortableProfileCutoverStartup }) => {
     './usePlayer': asDefault(noOpInitializer),
     './useParty': asDefault(noOpInitializer),
     './useSettingSync': asDefault(() => {}),
-    '@common/utils/vueRouter': { useRouter: () => ({ push: async() => {} }) },
+    './useLastPage': asDefault(noOpInitializer),
     './listAutoUpdate': asDefault(() => { autoUpdateCalls++ }),
   }).default
 

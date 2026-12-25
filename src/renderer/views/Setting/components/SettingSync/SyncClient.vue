@@ -1,11 +1,14 @@
 <template lang="pug">
 SettingGroup(:title="$t('setting__sync_client_mode')")
-  .setting-block
-    .p.small {{ $t('setting__sync_client_status', { status: clientStatus }) }}
-    .p.small {{ $t('setting__sync_client_address', { address: sync.client.status.address.join(', ') || '' }) }}
+  SettingRow(:label="$t('setting__sync_client_status')")
+    template(#control)
+      span {{ clientStatus }}
+  SettingRow(:label="$t('setting__sync_client_address')")
+    template(#control)
+      span.select {{ sync.client.status.address.join(', ') || $t('setting__shown_when_on') }}
   SettingRow(:label="$t('setting__sync_client_host')" label-id="sync_client_host")
     template(#control)
-      base-input(:class="$style.hostInput" aria-labelledby="sync_client_host" :model-value="appSetting['sync.client.host']" :disabled="sync.enable" :placeholder="$t('setting__sync_client_host_tip')" @update:model-value="setSyncClientHost")
+      base-input.setting-field(aria-labelledby="sync_client_host" :model-value="appSetting['sync.client.host']" :disabled="sync.enable" :placeholder="$t('setting__sync_client_host_tip')" @update:model-value="setSyncClientHost")
 </template>
 
 <script>
@@ -33,7 +36,6 @@ export default {
       updateSetting({ 'sync.client.host': host.trim() })
     }, 500)
 
-
     return {
       appSetting,
       sync,
@@ -43,13 +45,3 @@ export default {
   },
 }
 </script>
-
-<style lang="less" module>
-.hostInput[disabled] {
-  opacity: .8 !important;
-}
-
-.hostInput {
-  min-width: 380px;
-}
-</style>

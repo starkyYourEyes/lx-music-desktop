@@ -64,24 +64,16 @@ assert(ambientRule, 'Ambient layer rule should exist')
 assert.doesNotMatch(ambientRule[1], /filter|animation|backdrop/, 'Ambient layer must stay static and avoid blur filters')
 
 assert.doesNotMatch(lyricPlayer, /color: var\(--color-primary-dark-200\);/, 'Lyrics should not hard-code the primary colour')
-assert.match(lyricPlayer, /var\(--pd-lrc-active, var\(--color-primary-dark-200\)\)/, 'Active lyric colour should come from the play detail token')
-assert.match(lyricPlayer, /var\(--pd-lrc-color, var\(--color-450\)\)/, 'Inactive lyric colour should come from the play detail token')
+assert.match(lyricPlayer, /&\.line-mode\.active \.font-lrc,[\s\S]*?color: var\(--pd-lrc-active\)/, 'Active lyric colour should come from the play detail token')
+assert.match(lyricPlayer, /\.font-lrc \{\s*color: var\(--pd-lrc-color\)/, 'Inactive lyric colour should come from the play detail token')
+const defaultTokens = playDetail.slice(0, playDetail.indexOf('--pd-lrc-active: var(--pd-accent-text-light)'))
+assert.match(defaultTokens, /--pd-lrc-color: var\(--color-\d+\)/, 'Inactive lyric colour should be defined for every song')
+assert.match(defaultTokens, /--pd-lrc-active: var\(--color-accent-font\)/, 'Active lyric colour should fall back to the theme for songs without a cover colour')
 
-const ringValueRule = turntable.match(/\n\.ringValue \{([\s\S]*?)\n\}/)
-assert(ringValueRule, 'Progress ring rule should exist')
-assert.doesNotMatch(ringValueRule[1], /transition|animation/, 'Progress ring should not animate every frame')
+// The play bar shows the progress. A second indicator would repaint the turntable with every tick.
+assert.doesNotMatch(turntable, /usePlayProgress|stroke-dashoffset/, 'The turntable should not follow the progress')
 
 // ---- CPU cost guards ----
-// Forcing use-gl=desktop makes the Electron 37 GPU process exit during init, so
-// all compositing falls back to the CPU (~3x CPU for the spinning record).
-const mainApp = read('src/main/app.ts')
-assert.doesNotMatch(
-  mainApp,
-  /if \(process\.platform == 'linux'\) app\.commandLine\.appendSwitch\('use-gl', 'desktop'\)/,
-  'Linux must not force the desktop GL backend unconditionally',
-)
-assert.match(mainApp, /cmdParams\.ugd\) app\.commandLine\.appendSwitch\('use-gl', 'desktop'\)/, 'Desktop GL should stay available as an opt-in flag')
-
 const recordRule = turntable.match(/\n\.record \{([\s\S]*?)\n\}/)
 assert(recordRule, 'Record rule should exist')
 assert.match(recordRule[1], /animation: recordSpin 18s steps\(540\) infinite;/, 'Record spin should be stepped (~30fps) to halve compositor frames')

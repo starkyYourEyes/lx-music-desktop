@@ -6,6 +6,7 @@ const { describe, it } = require('node:test')
 const { pathToFileURL } = require('node:url')
 const typescript = require('typescript')
 const loadTsModule = require('../../scripts/test-utils/load-ts-module')
+const createPartyStore = require('../test-utils/party-store')
 
 const rendererRoot = path.resolve(__dirname, '../../src/renderer')
 const storePlayerActionPath = path.join(rendererRoot, 'store/player/action.ts')
@@ -136,6 +137,7 @@ const loadPlayerActions = ({
   autoSkipOnError = true,
   eventLog = [],
   getMusicUrl = async() => 'url',
+  getLyricInfo = async() => ({ lyric: '', tlyric: '', lxlyric: '', rlyric: '', rawlrcInfo: { lyric: '' } }),
   requestMsg = {},
 } = {}) => {
   const first = { id: 'first', source: 'local', name: 'First', singer: 'Singer', meta: {} }
@@ -215,11 +217,11 @@ const loadPlayerActions = ({
         'player.togglePlayMethod': playMethod,
       },
     },
-    '@renderer/store/party': { party: { room: null } },
+    '@renderer/store/party': createPartyStore(),
     '../music/index': {
       getMusicUrl,
       getPicPath: async() => '',
-      getLyricInfo: async() => ({ lyric: '', tlyric: '', lxlyric: '', rlyric: '', rawlrcInfo: { lyric: '' } }),
+      getLyricInfo,
     },
     './utils': {
       filterList: async({ playerMusicInfo }) => ({ filteredList: list, playerIndex: list.indexOf(playerMusicInfo) }),
@@ -333,6 +335,57 @@ describe('typed playback intent callsites', () => {
     }
   })
 
+  // Catches a slow lyric request of a MusicFree plugin holding up the audio, which waits in the same queue.
+  it('asks a plugin for the lyric after the audio, and never for a song skipped meanwhile', async() => {
+    const previousWindow = global.window
+    global.window = {
+      lx: { isPlayedStop: false, restorePlayInfo: null },
+      i18n: { t: value => value },
+      app_event: createEventHub(),
+    }
+    const song = (id, source) => ({ id, source, name: id, singer: 'Singer', meta: {} })
+    const downloaded = { id: 'task', progress: 100, metadata: { musicInfo: song('downloaded', 'mf') } }
+    const audio = {}
+    const lyrics = []
+    try {
+      const { actions } = loadPlayerActions({
+        autoSkipOnError: false,
+        list: [song('skipped', 'mf'), song('chosen', 'mf'), song('unplayable', 'mf'), downloaded, song('online', 'wy')],
+        getMusicUrl: async info => new Promise((resolve, reject) => { audio[info.id] = { resolve, reject } }),
+        async getLyricInfo({ musicInfo }) {
+          lyrics.push(musicInfo.id)
+          return { lyric: '', tlyric: '', lxlyric: '', rlyric: '', rawlrcInfo: { lyric: '' } }
+        },
+      })
+      actions.playList('list', 0)
+      actions.playList('list', 1)
+      audio.skipped.resolve('url')
+      await flushAsync()
+      assert.deepEqual(lyrics, [])
+      audio.chosen.resolve('url')
+      await flushAsync()
+      assert.deepEqual(lyrics, ['chosen'])
+
+      actions.playList('list', 2)
+      audio.unplayable.reject(new Error('MF: no media'))
+      await flushAsync()
+      assert.deepEqual(lyrics, ['chosen', 'unplayable'])
+
+      actions.playList('list', 3)
+      await flushAsync()
+      assert.deepEqual(lyrics, ['chosen', 'unplayable'])
+      audio.task.resolve('url')
+      await flushAsync()
+      assert.deepEqual(lyrics, ['chosen', 'unplayable', 'task'])
+
+      actions.playList('list', 4)
+      assert.deepEqual(lyrics, ['chosen', 'unplayable', 'task', 'online'])
+      await flushAsync()
+    } finally {
+      global.window = previousWindow
+    }
+  })
+
   it('emits manual attempt and default user pause/resume request causes from player actions', () => {
     const previousWindow = global.window
     const appEvent = createEventHub()
@@ -363,8 +416,8 @@ describe('typed playback intent callsites', () => {
   it('labels party control requests as remote and device-removal pauses as device', () => {
     const partySource = readRendererFile('core/useApp/useParty.ts')
     const mediaDeviceSource = readRendererFile('core/useApp/usePlayer/useMediaDevice.ts')
-    assert.match(partySource, /room\.playback\.playing\) play\('remote'\)/)
-    assert.match(partySource, /isPlay\.value\) pause\('remote'\)/)
+    assert.match(partySource, /play\(\) \{ play\('remote'\) \}/)
+    assert.match(partySource, /pause\(\) \{ pause\('remote'\) \}/)
     assert.match(mediaDeviceSource, /pause\('device'\)/)
   })
 
@@ -490,11 +543,12 @@ describe('typed playback intent callsites', () => {
           musicInfo: harness.musicInfo,
           playMusicInfo: harness.playMusicInfo,
         },
-        '@renderer/plugins/player': { setStop() {}, isEmpty: () => false },
+        '@renderer/plugins/player': { setStop() {}, isEmpty: () => false, getPlaybackIntent: () => true },
         '@renderer/core/player': harness.actions,
         '@renderer/core/music/playback': {
           playbackResolutionCoordinator: { isForegroundValidating: () => false },
         },
+        '@renderer/store/party': { partyPlayer: { isWaitingForOthers: () => false } },
         '@renderer/store/player/action': { setAllStatus() {} },
         '@renderer/store/setting': { appSetting: { 'player.autoSkipOnError': true } },
       }).default
@@ -798,6 +852,7 @@ describe('typed playback intent callsites', () => {
           playedList: [],
         },
         '@renderer/store/list/state': { tempListMeta: { id: 'temp' } },
+        '@renderer/store/party': createPartyStore(),
         '@renderer/store/player/action': {
           setPlay() {},
           setAllStatus() {},
@@ -835,70 +890,6 @@ describe('typed playback intent callsites', () => {
 
       assert.deepEqual(seeks, [[15, 'hotkey', undefined]])
       assert.deepEqual(advances, [{ automatic: true, reason: 'natural_end' }])
-    } finally {
-      global.window = previousWindow
-    }
-  })
-
-  it('carries party seek progress and duration through remote playback application', async() => {
-    const previousWindow = global.window
-    const appEvent = createEventHub()
-    const seeks = []
-    appEvent.on('setProgress', (...args) => seeks.push(args))
-    global.window = {
-      lx: { isPlayedStop: false, restorePlayInfo: null },
-      i18n: { t: value => value },
-      app_event: appEvent,
-    }
-
-    try {
-      const harness = loadPlayerActions()
-      harness.actions.playMusicByInfo(harness.first, { listId: 'list', isTempPlay: false })
-      await flushAsync()
-      const party = { room: null, selfClientId: 'self' }
-      const playback = {
-        currentMusic: harness.first,
-        currentIndex: 0,
-        queue: [{ musicInfo: harness.first }],
-        playing: false,
-        progress: 42000,
-        progressAt: Date.now(),
-        duration: 180000,
-        rate: 1,
-        version: 1,
-        operator: { clientId: 'remote' },
-      }
-      const room = { roomId: 'room', playback }
-      const useParty = loadTsModule(path.join(rendererRoot, 'core/useApp/useParty.ts'), {
-        '@common/utils': { debounce: callback => callback },
-        '@common/utils/vueTools': { onBeforeUnmount() {} },
-        '@renderer/core/lyric': { setPlaybackRate() {} },
-        '@renderer/core/player': {
-          ...harness.actions,
-          getLoadedMusicIdentity: () => 'local:first',
-        },
-        '@renderer/plugins/player': { setCurrentTime() {}, setPlaybackRate() {} },
-        '@renderer/core/party': {
-          syncPartyPlayback: async() => {},
-          canControlPartyPlayback: () => false,
-          loadPartyState: async() => ({ room }),
-        },
-        '@renderer/store/player/playProgress': { playProgress: { nowPlayTime: 0, maxPlayTime: 180 } },
-        '@renderer/store/player/playbackRate': { playbackRate: { value: 1 } },
-        '@renderer/store/player/state': {
-          isPlay: { value: false },
-          playMusicInfo: harness.playMusicInfo,
-        },
-        '@renderer/store/party': {
-          party,
-          setPartyState: state => { party.room = state.room },
-        },
-        '@renderer/utils/ipc': { onPartyAction: () => () => {} },
-      }).default
-      const initializeParty = useParty()
-      await initializeParty()
-
-      assert.deepEqual(seeks, [[42, 'party', 180]])
     } finally {
       global.window = previousWindow
     }
@@ -1018,7 +1009,7 @@ describe('typed playback intent callsites', () => {
         '@common/utils': { throttle: callback => callback },
         '@renderer/core/player': harness.actions,
         '@renderer/store/player/playProgress': { playProgress: progress },
-        '@renderer/store/setting': { appSetting: { 'player.playbackRate': 1 } },
+        '@renderer/store/player/playbackRate': {},
         '@renderer/store/player/lyric': { lyric: { lines: [] } },
       }).default
       usePlayStatus()
@@ -1119,8 +1110,11 @@ describe('typed playback intent callsites', () => {
         '@common/utils/vueRouter': { useRouter: () => ({ push: async() => {} }) },
         '@common/utils/electron': { clipboardWriteText() {} },
         './ControlBtns.vue': {},
+        './PartyBtn.vue': {},
         './PlayProgress.vue': {},
-        '../PlayQueue.vue': {},
+        './SeekLine.vue': {},
+        './TransportControls.vue': {},
+        '@renderer/utils/compositions/useLocatePlaying': { __esModule: true, default: () => ({ locatePlaying() {} }) },
         '@renderer/utils/compositions/usePlayProgress': () => ({
           nowPlayTimeStr: { value: '' },
           maxPlayTimeStr: { value: '' },
@@ -1132,16 +1126,17 @@ describe('typed playback intent callsites', () => {
           statusText: { value: '' },
           musicInfo: modernHarness.musicInfo,
           isShowPlayerDetail: { value: false },
+          isShowPlayQueue: { value: false },
           isPlay: { value: false },
           playInfo: modernHarness.playInfo,
           playMusicInfo: modernHarness.playMusicInfo,
           currentPlaybackQuality: { value: null },
         },
-        '@renderer/store/player/action': { setMusicInfo() {}, setShowPlayerDetail() {} },
+        '@renderer/store/player/action': { setMusicInfo() {}, setShowPlayerDetail() {}, setShowPlayQueue() {} },
         '@renderer/core/player': modernHarness.actions,
         '@renderer/core/player/playButtonEvents': { playButtonEvents: { prev: {}, next: {} } },
         '@common/constants': { LIST_IDS: { DOWNLOAD: 'download' } },
-        '@renderer/store/party': { party: { room: null } },
+        '@renderer/store/party': createPartyStore(),
         '@renderer/store/privateFm/state': { isPrivateFmMode: { value: true } },
         '@renderer/utils/ipc': { trashNeteasePrivateFmMusic: async() => {} },
         '@renderer/store/setting': { appSetting: { 'common.playBarHeight': 80 } },
@@ -1149,7 +1144,7 @@ describe('typed playback intent callsites', () => {
           getPlayBarLayout: () => ({ height: 80, artworkSize: 64, paddingY: 8 }),
         },
       }).default
-      await modernBar.setup().handleTrashPrivateFmMusic()
+      await modernBar.setup({}, { emit() {} }).handleTrashPrivateFmMusic()
 
       const onlineHarness = loadPlayerActions()
       const onlineActions = loadTsModule(path.join(rendererRoot, 'components/material/OnlineList/useMusicActions.js'), {

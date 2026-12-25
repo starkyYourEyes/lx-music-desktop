@@ -479,7 +479,7 @@ const testQQRecommendCards = () => {
   const loadError = ref('')
   const isLoggedIn = ref(true)
   const currentSong = ref(null)
-  const { card, getKicker } = cardsModule.useQQGuessLikeCard({
+  const { card } = cardsModule.useQQGuessLikeCard({
     songs,
     currentSong,
     isLoading,
@@ -489,7 +489,6 @@ const testQQRecommendCards = () => {
   assert.strictEqual(card.value.id, 'qq_guess_like')
   assert.strictEqual(card.value.isQQGuessLike, true)
   assert.strictEqual(card.value.img, qqSong.meta.picUrl)
-  assert.strictEqual(getKicker(), 'QQ Music')
 
   isLoading.value = false
   loadError.value = 'load failed'
@@ -1105,10 +1104,9 @@ const testDedicatedQQRecommendationWiring = () => {
   const qqData = read('src/renderer/views/Recommend/useQQGuessLikeData.ts')
   const qqPlayback = read('src/renderer/views/QQRecommend/useQQGuessLikePlayback.ts')
   const qqAccount = read('src/renderer/store/qqMusic.ts')
-  const loginPanel = read('src/renderer/views/Recommend/components/LoginPanel.vue')
+  const loginPanel = read('src/renderer/components/common/QrLoginModal.vue')
   const loginQr = read('src/renderer/views/Recommend/useQQMusicLoginQr.ts')
   const controlBtns = read('src/renderer/components/layout/PlayBar/ControlBtns.vue')
-  const icons = read('src/renderer/components/layout/Icons.vue')
   const dailyAction = read('src/renderer/store/qqDailyRecommend/action.ts')
 
   const qqAction = aside.match(/const\s+handleQQMusicAction[\s\S]*?(?=const\s+handleNeteaseAction)/)?.[0] || ''
@@ -1121,8 +1119,8 @@ const testDedicatedQQRecommendationWiring = () => {
   assert.match(qqPage, /window\.addEventListener\('show-qq-music-login'/)
   assert.match(qqPage, /window\.removeEventListener\('show-qq-music-login'/)
   assert.doesNotMatch(qqPage, /resetPlayback/)
-  assert.match(loginPanel, /@load="\$emit\('qrLoad', \$event\)"/)
-  assert.match(loginPanel, /qrLoad:\s*\[event:\s*Event\]/)
+  assert.match(loginPanel, /@load="emit\('qr-load', \$event\)"/)
+  assert.match(loginPanel, /'qr-load':\s*\[event:\s*Event\]/)
   assert.match(qqPage, /@qr-load="handleQrImageLoad"/)
   assert.match(qqPage, /handleQrImageLoad/)
   assert.match(loginQr, /requestAnimationFrame/)
@@ -1140,9 +1138,9 @@ const testDedicatedQQRecommendationWiring = () => {
   assert.match(controlBtns, /getQQDailyRecommendFeedbackSnapshot/)
   assert.match(controlBtns, /dislikeQQDailyRecommendMusic/)
   assert.match(controlBtns, /player__private_fm_trash/)
-  assert.match(controlBtns, /#icon-heart-off/)
+  assert.match(controlBtns, /<svg-icon name="ui-heart-off" \/>/)
   assert.match(controlBtns, /pendingDislikeKeys/)
-  assert.match(icons, /id="icon-heart-off"/)
+  assert.equal(fs.existsSync(path.join(root, 'src/renderer/assets/svgs/ui-heart-off.svg')), true)
   assert.doesNotMatch(dailyAction, /addDislikeInfo|dislikeList/)
 }
 

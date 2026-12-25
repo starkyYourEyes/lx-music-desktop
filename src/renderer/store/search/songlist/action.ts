@@ -53,7 +53,7 @@ const setLists = (results: SearchResult[], page: number, text: string): ListInfo
   else listInfo.total = limit * page
   listInfo.page = page
   listInfo.list = handleSortList(list, text)
-  if (text && !list.length && page == 1) listInfo.noItemLabel = window.i18n.t('no_item')
+  if (text && !list.length && page == 1) listInfo.noItemLabel = window.i18n.t('search__no_result')
   else listInfo.noItemLabel = ''
   return listInfo.list
 }
@@ -66,7 +66,7 @@ const setList = (datas: SearchResult, page: number, text: string): ListInfoItem[
   else listInfo.total = datas.limit * page
   listInfo.page = page
   listInfo.limit = datas.limit
-  if (text && !datas.list.length && page == 1) listInfo.noItemLabel = window.i18n.t('no_item')
+  if (text && !datas.list.length && page == 1) listInfo.noItemLabel = window.i18n.t('search__no_result')
   else listInfo.noItemLabel = ''
   return listInfo.list
 }
@@ -94,10 +94,12 @@ export const search = async(text: string, page: number, sourceId: LX.OnlineSourc
     listInfo.noItemLabel = window.i18n.t('list__loading')
     listInfo.key = key
     let task = []
+    let failedCount = 0
     for (const source of sources) {
       if (source == 'all' || (page > 1 && page > (maxPages[source]!))) continue
       task.push((music[source]?.songList.search(text, page, listInfos.all.limit) ?? Promise.reject(new Error('source not found: ' + source))).catch((error: any) => {
         console.log(error)
+        failedCount++
         return {
           list: [],
           total: 0,
@@ -108,7 +110,9 @@ export const search = async(text: string, page: number, sourceId: LX.OnlineSourc
     }
     return Promise.all(task).then((results: SearchResult[]) => {
       if (key != listInfo.key) return []
-      return setLists(results, page, text)
+      const list = setLists(results, page, text)
+      if (results.length && failedCount == results.length) listInfo.noItemLabel = window.i18n.t('list__load_failed')
+      return list
     })
   } else {
     if (listInfo?.key == key && listInfo?.list.length) return listInfo?.list

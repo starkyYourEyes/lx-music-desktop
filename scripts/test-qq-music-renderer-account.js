@@ -416,7 +416,7 @@ const testQrPolling = async() => {
     assert.deepStrictEqual(checkKeys, [])
     assert.strictEqual(polling.showLoginPanel.value, true)
     assert.strictEqual(polling.qrImg.value, 'data:first')
-    assert.strictEqual(polling.qrStatusText.value, '请使用手机 QQ 扫码登录')
+    assert.strictEqual(polling.qrStatusText.value, '等待扫码')
     assert.strictEqual(timers.size, 1)
 
     const image = new FakeHTMLImageElement()
@@ -479,7 +479,7 @@ const testQrPolling = async() => {
 
     takeTimer()
     await settle()
-    assert.strictEqual(polling.qrStatusText.value, '请使用手机 QQ 扫码登录')
+    assert.strictEqual(polling.qrStatusText.value, '等待扫码')
     assert.strictEqual(timers.size, 1)
 
     takeTimer()
@@ -528,7 +528,7 @@ const testQrPolling = async() => {
     assert.deepStrictEqual(cancelledIds, [earlyRequestId])
     createGate.reject(new Error('cancelled creation'))
     await pendingCreate
-    assert.notStrictEqual(earlyClose.qrStatusText.value, '二维码生成失败，请重试')
+    assert.notStrictEqual(earlyClose.qrStatusText.value, '二维码生成失败，请重新获取')
     assert.strictEqual(earlyClose.showLoginPanel.value, false)
 
     reset()
@@ -561,7 +561,7 @@ const testQrPolling = async() => {
     ))
     const timedOut = useQQMusicLoginQr(async() => {})
     await timedOut.handleCreateLoginQr()
-    assert.strictEqual(timedOut.qrStatusText.value, '二维码生成超时，请重试')
+    assert.strictEqual(timedOut.qrStatusText.value, '二维码生成超时，请重新获取')
     assert.strictEqual(timedOut.showLoginPanel.value, true)
 
     reset()

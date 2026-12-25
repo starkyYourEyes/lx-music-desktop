@@ -2,19 +2,23 @@
   <div
     id="container"
     class="view-container"
+    :class="{ covered: isPlayerDetailCovering }"
     :style="layoutBackgroundStyle"
   >
     <layout-aside id="left" />
     <div id="right">
       <layout-toolbar id="toolbar" />
-      <layout-view id="view" />
-      <layout-play-bar id="player" />
+      <div id="page">
+        <layout-view id="view" />
+        <layout-play-queue v-if="isShowPlayQueue" @close="setShowPlayQueue(false)" />
+      </div>
     </div>
-    <layout-icons />
+    <layout-play-bar id="player" />
     <layout-pact-modal />
     <layout-sync-mode-modal />
     <layout-sync-auth-code-modal />
     <layout-play-detail />
+    <layout-party-modal />
     <PerformanceNotices />
   </div>
 </template>
@@ -25,6 +29,8 @@ import { computed, onMounted } from '@common/utils/vueTools'
 // import '@common/utils/effects/snow.min'
 import useApp from '@renderer/core/useApp'
 import { appSetting } from '@renderer/store/setting'
+import { isPlayerDetailCovering, isShowPlayQueue } from '@renderer/store/player/state'
+import { setShowPlayQueue } from '@renderer/store/player/action'
 import PerformanceNotices from '@renderer/components/common/PerformanceNotices.vue'
 import { getLayoutBackgroundOpacity, normalizeBackgroundTransparency } from '@common/utils/backgroundTransparency'
 
@@ -121,12 +127,7 @@ body {
   background-color: var(--color-content-background);
 
   #body {
-    border: 1Px solid var(--color-primary-light-500);
-  }
-
-  #right {
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
+    border: 1Px solid var(--color-line-strong);
   }
 
   // #view { // 偏移5px距离解决非透明模式下右侧滚动条无法拖动的问题
@@ -135,30 +136,34 @@ body {
 }
 .fullscreen {
   background-color: var(--color-content-background);
-
-  #right {
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
-  }
 }
 
+// Sidebar and page side by side, the play bar below both of them.
 #container {
   position: relative;
   isolation: isolate;
-  display: flex;
+  container: player-region / inline-size;
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr);
   height: 100%;
 
-  &::before {
+  // Two layers over the wallpaper, both as strong as the transparency setting says:
+  // a blurred copy of it, and above that the paper of the theme.
+  &::before,
+  &::after {
     content: '';
     position: absolute;
     inset: 0;
     z-index: -1;
     pointer-events: none;
     opacity: var(--layout-background-opacity);
-    background-image:
-      linear-gradient(135deg, rgba(77, 175, 124, 0.16), rgba(75, 174, 213, 0.1) 46%, rgba(250, 180, 160, 0.12));
-    backdrop-filter: saturate(180%) blur(22px);
     transition: opacity @transition-normal;
+  }
+  &::before {
+    backdrop-filter: saturate(180%) blur(22px);
+  }
+  &::after {
+    background-color: var(--color-main-background);
   }
 }
 
@@ -171,58 +176,69 @@ body {
 // window-sized backdrop surfaces.
 .background-blur-baked #container::before {
   backdrop-filter: none;
-  background-image:
-    linear-gradient(135deg, rgba(77, 175, 124, 0.16), rgba(75, 174, 213, 0.1) 46%, rgba(250, 180, 160, 0.12)),
-    var(--background-image-blurred);
-  background-position: 0 0, var(--background-image-position);
-  background-size: 100% 100%, var(--background-image-size);
-  background-repeat: no-repeat;
+  background: var(--background-image-blurred) var(--background-image-position) no-repeat;
+  background-size: var(--background-image-size);
 }
 
 #left,
-#right {
+#right,
+#player {
   position: relative;
   isolation: isolate;
 }
 
-#left::before,
-#right::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background-color: var(--color-main-background);
-  opacity: var(--layout-background-opacity);
-  transition: opacity @transition-normal;
-}
-
 #left {
-  flex: none;
+  container: sidebar / inline-size;
   width: calc(@width-app-left * var(--sidebar-scale, 1));
+  min-height: 0;
   z-index: 2;
 }
+// In small windows the sidebar is a bar of icons that opens over the page. Its parts look at the width
+// of #left, so the open one looks like that of large windows. In rem, like @width-app-left (14.5rem).
+@container player-region (max-width: 56rem) {
+  #left:not([data-expanded]) {
+    width: calc(4rem * var(--sidebar-scale, 1));
+  }
+  #left[data-expanded] {
+    margin-right: calc((4rem - 14.5rem) * var(--sidebar-scale, 1));
+  }
+}
 #right {
-  flex: auto;
   min-width: 0;
-  container: player-region / inline-size;
+  min-height: 0;
+  container: page-region / inline-size;
   display: flex;
   flex-flow: column nowrap;
-  border-left: 1px solid var(--color-glass-border);
-
-  border-top-left-radius: @radius-border;
-  border-bottom-left-radius: @radius-border;
+  border-left: 1px solid var(--color-line);
   overflow: hidden;
-  box-shadow: var(--shadow-surface);
 }
-#toolbar, #player {
+#player {
+  grid-column: 1 / -1;
+  z-index: 3;
+}
+#toolbar {
   flex: none;
+}
+#page {
+  position: relative;
+  flex: auto;
+  display: flex;
+  min-height: 0;
 }
 #view {
   position: relative;
   flex: auto;
   // display: flex;
-  min-height: 0;
+  min-width: 0;
+}
+
+// Below the now playing page nobody sees them, so they are not kept drawn. Their size and the place in a list stay.
+#container.covered {
+  > #left,
+  > #right,
+  > #player {
+    visibility: hidden;
+  }
 }
 
 .view-container {

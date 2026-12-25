@@ -82,17 +82,17 @@ export default {
   // transform: scale(1);
   line-height: 1.2;
   word-wrap: break-word;
-  padding: 4px 5px;
+  padding: 5px 8px;
   z-index: 10001;
   font-size: 12px;
   // max-width: 80%;
   color: var(--color-font);
-  border-radius: 3px;
-  background: var(--color-content-background);
+  border-radius: 6px;
+  background: var(--color-raised-background);
   overflow: hidden;
   pointer-events: none;
   // text-align: justify;
-  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-pop);
   white-space: pre-wrap;
   box-sizing: border-box;
 }

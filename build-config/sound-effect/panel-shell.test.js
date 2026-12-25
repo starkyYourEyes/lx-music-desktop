@@ -13,8 +13,14 @@ const SCENE_IMPORT_ERROR = 'player__sound_effect_scene_import_invalid'
 const SCENE_LIMIT_ERROR = 'player__sound_effect_scene_limit'
 const SCENE_EXPORT_ERROR = 'player__sound_effect_scene_export_failed'
 const types = loadTsModule(path.join(root, 'src/common/soundEffect/types.ts'))
+const BaseTab = loadVueSfc(path.join(root, 'src/renderer/components/base/Tab.vue'), { '@common/utils/vueTools': require('vue') }).default
+const EmptyState = defineComponent({
+  props: ['message'],
+  setup(props, { slots }) { return () => h('div', { 'data-empty': '' }, [h('p', props.message), slots.default?.()]) },
+})
 
-const createNode = type => ({ type, props: {}, children: [], parent: null })
+// addEventListener: v-model of the name field asks for it
+const createNode = type => ({ type, props: {}, children: [], parent: null, addEventListener() {} })
 const findAll = (node, predicate, matches = []) => {
   if (predicate(node)) matches.push(node)
   for (const child of node.children ?? []) findAll(child, predicate, matches)
@@ -111,11 +117,12 @@ const mountSceneBar = ({ scenes = makeScenes(), activeSceneId = 'builtin:origina
   return { ...mounted, state, calls }
 }
 
-const mountPanel = ({ mode = 'effects', panelTab = 'eq', deviceLabel = 'HD 650' } = {}) => {
+const mountPanel = ({ mode = 'effects', panelTab = 'eq', deviceLabel = 'HD 650', advancedEQ = null } = {}) => {
   const appSetting = reactive({
     'performance.features.soundEffects': 'onDemand',
     'player.soundEffect.mode': mode,
     'player.soundEffect.panelTab': panelTab,
+    'player.soundEffect.advancedEQ': advancedEQ,
     'player.soundEffect.pitchShifter.playbackRate': 1,
   })
   const updates = []
@@ -138,6 +145,8 @@ const mountPanel = ({ mode = 'effects', panelTab = 'eq', deviceLabel = 'HD 650' 
   })
   const mounted = mountComponent(Panel, app => {
     app.component('MaterialModal', MaterialModal)
+    app.component('BaseTab', BaseTab)
+    app.component('CommonEmptyState', EmptyState)
     app.component('SvgIcon', defineComponent({ props: ['name'], render() { return h('i', { 'data-icon': this.name }) } }))
   })
   return { ...mounted, appSetting, updates }
@@ -156,7 +165,7 @@ test('top row shows mode, device and scenes', async() => {
   assert.match(text, /mode-selector/)
   assert.match(text, /HD 650/)
   assert.match(text, /scene-bar/)
-  assert.ok(findAll(panel.container, n => n.props?.['data-icon'] == 'headphones').length > 0)
+  assert.ok(findAll(panel.container, n => n.props?.['data-icon'] == 'ui-headphones').length > 0)
   panel.app.unmount()
 
   const empty = mountPanel({ deviceLabel: '' })
@@ -199,6 +208,25 @@ test('original mode disables the pages and shows the tip', async() => {
   const text = textOf(panel.container)
   assert.match(text, /player__sound_effect_mode_original_edit_tip/)
   assert.doesNotMatch(text, /equalizer-editor|space-editor|pitch-editor/)
+  panel.app.unmount()
+})
+
+test('the tip in original mode turns the effects on', async() => {
+  const panel = mountPanel({ mode: 'original' })
+  await buttonByText(panel.container, 'player__sound_effect_mode_turn_on').props.onClick()
+  await nextTick()
+  assert.deepEqual(panel.updates, [{ 'player.soundEffect.mode': 'effects' }])
+  assert.match(textOf(panel.container), /equalizer-editor/)
+  assert.doesNotMatch(textOf(panel.container), /player__sound_effect_mode_original_edit_tip/)
+  panel.app.unmount()
+})
+
+test('the scene equalizer gives way to the advanced one and leads to it', async() => {
+  const panel = mountPanel({ advancedEQ: { version: 1 } })
+  assert.match(textOf(panel.container), /advanced_eq_active/)
+  assert.doesNotMatch(textOf(panel.container), /equalizer-editor/)
+  await buttonByText(panel.container, 'advanced_eq_open').props.onClick()
+  assert.deepEqual(panel.updates, [{ 'player.soundEffect.panelTab': 'advanced' }])
   panel.app.unmount()
 })
 
@@ -300,7 +328,7 @@ test('compact mode keeps the mode buttons and drops the description', async() =>
     const app = createSSRApp({ render: () => h(Mode, { compact }) })
     app.config.globalProperties.$style = styleProxy
     app.config.globalProperties.$t = key => key
-    app.component('BaseBtn', defineComponent({ setup(_, { slots }) { return () => h('button', slots.default?.()) } }))
+    app.component('BaseTab', BaseTab)
     return renderToString(app)
   }
   const full = await render(false)
@@ -315,6 +343,52 @@ test('the scene group is labelled as the scene list', async() => {
   const bar = mountSceneBar()
   const group = findAll(bar.container, n => n.props?.role == 'group')[0]
   assert.equal(group.props['aria-label'], 'player__sound_effect_scene_list')
+  bar.app.unmount()
+})
+
+const nameField = bar => findAll(bar.container, n => n.type == 'input')[0]
+
+test('Escape in the name field ends the naming and nothing else', async() => {
+  const bar = mountSceneBar()
+  await openAddMenu(bar)
+  await menuItem(bar, 'saveAs').props.onClick()
+  await settle()
+  assert.ok(nameField(bar))
+  assert.ok(findAll(bar.container, n => n.props?.role == 'group')[0].props.class.includes('hidden'), 'the scenes make room for the name')
+
+  const event = { key: 'Escape' }
+  nameField(bar).props.onKeydown(event)
+  await nextTick()
+  assert.equal(event.lx_handled, true, 'the panel around it stays open')
+  assert.equal(nameField(bar), undefined)
+  assert.deepEqual(bar.calls.saveAs, [])
+  assert.doesNotMatch(findAll(bar.container, n => n.props?.role == 'group')[0].props.class, /hidden/)
+  bar.app.unmount()
+})
+
+test('Enter saves the name, but not while an input method uses it', async() => {
+  const bar = mountSceneBar()
+  await openAddMenu(bar)
+  await menuItem(bar, 'saveAs').props.onClick()
+  await settle()
+  const field = nameField(bar).props
+  field['onUpdate:modelValue'](' 夜里听 ')
+  field.onKeydown({ key: 'Enter', isComposing: true })
+  assert.deepEqual(bar.calls.saveAs, [])
+  field.onKeydown({ key: 'Enter' })
+  await nextTick()
+  assert.deepEqual([bar.calls.saveAs, nameField(bar)], [['夜里听'], undefined])
+  bar.app.unmount()
+})
+
+test('a mouse wheel moves the scenes sideways', () => {
+  const bar = mountSceneBar()
+  const { onWheel } = findAll(bar.container, n => n.props?.role == 'group')[0].props
+  const currentTarget = { scrollLeft: 100 }
+  onWheel({ deltaX: 0, deltaY: 60, currentTarget })
+  assert.equal(currentTarget.scrollLeft, 160)
+  onWheel({ deltaX: 40, deltaY: 60, currentTarget })
+  assert.equal(currentTarget.scrollLeft, 160, 'a touchpad already scrolls sideways by itself')
   bar.app.unmount()
 })
 
@@ -380,4 +454,40 @@ test('advanced EQ can be selected without opening its editor while the panel is 
   assert.equal(panel.appSetting['player.soundEffect.panelTab'], 'advanced')
   assert.doesNotMatch(textOf(panel.container), /equalizer-editor|pitch-editor/)
   panel.app.unmount()
+})
+
+// Compiled value of one declaration of a CSS module class
+const styleOf = async(file, className, property) => {
+  const less = require('less')
+  const postcss = require('postcss')
+  const { compileStyleAsync, parse } = require('@vue/compiler-sfc')
+  const filename = path.join(root, file)
+  const style = parse(require('node:fs').readFileSync(filename, 'utf8'), { filename }).descriptor.styles.find(block => block.module)
+  class RendererAlias extends less.FileManager {
+    supports(name) { return name.startsWith('@renderer/') }
+    loadFile(name, _, options, environment) {
+      return super.loadFile(path.join(root, 'src/renderer', name.slice('@renderer/'.length)), '', options, environment)
+    }
+  }
+  const compiled = await compileStyleAsync({
+    filename,
+    source: style.content,
+    id: 'data-v-layer',
+    modules: true,
+    preprocessLang: style.lang,
+    preprocessOptions: { plugins: [{ install: (_, manager) => manager.addFileManager(new RendererAlias()) }] },
+  })
+  assert.deepEqual(compiled.errors, [])
+  let value
+  postcss.parse(compiled.code).walkRules(`.${compiled.modules[className]}`, rule => {
+    rule.walkDecls(property, declaration => { value = declaration.value })
+  })
+  return value
+}
+
+// Both are teleported into #root, so the z-index alone decides which one is on top and gets the click.
+test('the scene menus open above the panel they belong to', async() => {
+  const menu = Number(await styleOf('src/renderer/components/base/Menu.vue', 'menu', 'z-index'))
+  const panel = Number(await styleOf('src/renderer/components/material/Modal.vue', 'container', 'z-index'))
+  assert.ok(menu > panel, `menu layer ${menu} is behind panel layer ${panel}`)
 })

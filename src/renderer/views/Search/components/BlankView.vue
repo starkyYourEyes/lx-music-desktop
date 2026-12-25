@@ -1,71 +1,79 @@
 <template>
   <transition enter-active-class="animated-fast fadeIn" leave-active-class="animated-fast fadeOut">
-    <div v-show="props.visible" :class="$style.noitem">
-      <div v-if="appSetting['search.isShowHotSearch'] || (appSetting['search.isShowHistorySearch'] && historyList.length)" class="scroll" :class="$style.noitemListContainer">
-        <dl v-if="appSetting['search.isShowHotSearch']" :class="[$style.noitemList, $style.noitemHotSearchList]">
-          <dt :class="$style.noitemListTitle">{{ $t('search__hot_search') }}</dt>
-          <dd v-for="(item, index) in hotSearchList" :key="index" :class="$style.noitemListItem" @click="handleSearch(item)">{{ item }}</dd>
-        </dl>
-        <dl v-if="appSetting['search.isShowHistorySearch'] && historyList.length" :class="$style.noitemList">
-          <dt :class="$style.noitemListTitle">
-            <span>{{ $t('history_search') }}</span><span :class="$style.historyClearBtn" :aria-label="$t('history_clear')" @click="clearHistoryList">
-              <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" height="100%" viewBox="0 0 512 512" space="preserve">
-                <use xlink:href="#icon-eraser" />
-              </svg></span>
-          </dt>
-          <dd v-for="(item, index) in historyList" :key="index + item" :class="$style.noitemListItem" :aria-label="$t('history_remove')" @contextmenu="removeHistoryWord(index)" @click="handleSearch(item)">{{ item }}</dd>
-        </dl>
-      </div>
-      <div v-else :class="$style.noitem_label">
-        <p>{{ $t('search__welcome') }}</p>
-      </div>
+    <div v-show="visible" class="scroll" :class="$style.start">
+      <section v-if="isShowHistory && historyList.length" :class="$style.section">
+        <common-section-head :title="$t('history_search')">
+          <button type="button" class="icon-btn" :aria-label="$t('history_clear')" @click="clearHistoryList">
+            <svg-icon name="ui-trash" />
+          </button>
+        </common-section-head>
+        <ul :class="$style.history">
+          <li v-for="(item, index) in historyList" :key="item" :class="$style.chip">
+            <button type="button" :class="$style.word" @click="handleSearch(item)" @contextmenu="removeHistoryWord(index)"><span>{{ item }}</span></button>
+            <button type="button" :class="$style.remove" :aria-label="$t('history_remove')" @click="removeHistoryWord(index)">
+              <svg-icon name="ui-close" />
+            </button>
+          </li>
+        </ul>
+      </section>
+      <section v-if="hotSearchList.length" :class="$style.section">
+        <common-section-head :title="$t('search__hot_search')" />
+        <ol :class="$style.hot">
+          <li v-for="(item, index) in hotSearchList" :key="item">
+            <button type="button" :class="$style.track" @click="handleSearch(item)">
+              <span :class="$style.rank">{{ index + 1 }}</span>
+              <span :class="$style.name">{{ item }}</span>
+            </button>
+          </li>
+        </ol>
+      </section>
+      <common-empty-state
+        v-if="!hotSearchList.length && !(isShowHistory && historyList.length)"
+        :class="$style.welcome" icon="ui-search" :message="$t('search__welcome')"
+        :detail="isShowHot || isShowHistory ? '' : $t('search__welcome_detail')"
+      />
     </div>
   </transition>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { watch, shallowRef } from '@common/utils/vueTools'
 import { historyList } from '@renderer/store/search/state'
 import { getHistoryList, removeHistoryWord, clearHistoryList } from '@renderer/store/search/action'
-import { getList } from '@renderer/store/hotSearch'
+import { getList, type Source } from '@renderer/store/hotSearch'
 import { appSetting } from '@renderer/store/setting'
 import { useRouter } from '@common/utils/vueRouter'
 
-const props = defineProps({
-  visible: Boolean,
-  source: {
-    type: String,
-    required: true,
-  },
-})
+const props = defineProps<{
+  visible: boolean
+  source: Source
+}>()
 
-const hotSearchList = shallowRef([])
+const isShowHot = appSetting['search.isShowHotSearch']
+const isShowHistory = appSetting['search.isShowHistorySearch']
 
-if (appSetting['search.isShowHotSearch']) {
-  watch(() => props.visible, (visible) => {
+const hotSearchList = shallowRef<string[]>([])
+
+if (isShowHot) {
+  watch(() => [props.visible, props.source] as const, ([visible, source]) => {
     if (!visible) return
-    void getList(props.source).then(list => {
-      hotSearchList.value = list
+    void getList(source).catch(error => {
+      console.log(error)
+      return []
+    }).then(list => {
+      if (source == props.source) hotSearchList.value = list
     })
   }, {
     immediate: true,
   })
-
-  watch(() => props.source, (source) => {
-    if (!props.visible) return
-    void getList(source).then(list => {
-      if (source != props.source) return
-      hotSearchList.value = list
-    })
-  })
 }
 
-if (appSetting['search.isShowHistorySearch']) {
+if (isShowHistory) {
   void getHistoryList()
 }
 
 const router = useRouter()
-const handleSearch = (text) => {
+const handleSearch = (text: string) => {
   void router.replace({
     path: '/search',
     query: {
@@ -73,92 +81,155 @@ const handleSearch = (text) => {
     },
   })
 }
-
 </script>
 
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
-.noitem {
+.start {
   position: absolute;
   top: 0;
+  right: 0;
+  bottom: 0;
   left: 0;
-  height: 100%;
-  width: 100%;
-  overflow: hidden;
   display: flex;
   flex-flow: column nowrap;
-  // justify-content: center;
+  padding: 14px @page-padding 20px;
+  overflow: hidden auto;
 }
-.noitemListContainer {
-  padding: 3% 15px 15px;
-  // margin-top: -20px;
-  min-height: 250px;
-  max-height: 94.7%;
-}
-.noitemList {
-  +.noitemList {
-    margin-top: 15px;
-  }
-}
-.noitemHotSearchList {
-  min-height: 106px;
-}
-.noitemListTitle {
-  color: var(--color-font);
-  padding: 5px 5px 8px;
-  font-size: 14px;
-}
-.noitemListItem {
-  display: inline-block;
-  margin: 3px 5px;
-  background-color: var(--color-button-background);
-  padding: 7px 10px;
-  border-radius: @radius-progress-border;
-  transition: background-color @transition-normal;
-  cursor: pointer;
-  color: var(--color-button-font);
-  .mixin-ellipsis-1();
-  max-width: 150px;
-  font-size: 13px;
-  &:hover {
-    background-color: var(--color-button-background-hover);
-  }
-  &:active {
-    background-color: var(--color-button-background-active);
-  }
-}
-.historyClearBtn {
-  padding: 0 5px;
-  margin-left: 5px;
-  color: var(--color-font-label);
-  cursor: pointer;
-  transition: @transition-normal;
-  transition-property: color, opacity;
-  opacity: .3;
-  &:hover {
-    color: var(--color-primary-font-hover);
-    opacity: .8;
-  }
-  &:active {
-    color: var(--color-primary-font-active);
-    opacity: 1;
-  }
-  svg {
-    vertical-align: middle;
-    width: 15px;
+
+.section {
+  flex: none;
+
+  + .section {
+    margin-top: 26px;
   }
 }
 
-.noitem_label {
-  height: 100%;
+.welcome {
+  flex: auto;
+}
+
+.history {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
   display: flex;
   align-items: center;
-  justify-content: center;
-  p {
-    font-size: 24px;
-    color: var(--color-font-label);
-    text-align: center;
+  max-width: 260px;
+  height: 34px;
+  border-radius: 17px;
+  background-color: var(--color-fill);
+
+  &:hover {
+    background-color: var(--color-fill-strong);
+  }
+
+  button {
+    height: 100%;
+    border: none;
+    background: none;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: -2px;
+      border-radius: 17px;
+    }
+  }
+}
+
+.word {
+  min-width: 0;
+  padding: 0 4px 0 14px;
+  font-size: 13.5px;
+  color: var(--color-font);
+
+  > span {
+    display: block;
+    .mixin-ellipsis-1();
+  }
+}
+
+.remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  padding: 0 6px 0 0;
+  color: var(--color-font-label);
+
+  > :global(.svg-icon) {
+    width: 14px;
+    height: 14px;
+  }
+
+  &:hover {
+    color: var(--color-font);
+  }
+}
+
+.hot {
+  // Reads like the back of a sleeve: down one column, then the next.
+  columns: 15rem;
+  column-gap: 22px;
+  margin: 0 -10px;
+
+  li {
+    break-inside: avoid;
+  }
+}
+
+.track {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  border: none;
+  border-radius: @radius-control;
+  font-size: 14px;
+  text-align: left;
+  color: var(--color-font);
+  background-color: transparent;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-fill);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+  }
+}
+
+.rank {
+  flex: none;
+  width: 22px;
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-font-label);
+
+  .hot li:nth-child(-n + 3) & {
+    font-weight: 650;
+    color: var(--color-accent-font);
+  }
+}
+
+.name {
+  min-width: 0;
+  .mixin-ellipsis-1();
+}
+
+@media (max-height: 640px) {
+  .start {
+    padding: 8px 18px 14px;
   }
 }
 </style>

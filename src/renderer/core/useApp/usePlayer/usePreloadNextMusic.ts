@@ -4,7 +4,7 @@ import { onBeforeUnmount, watch } from '@common/utils/vueTools'
 import { cancelCrossfade, getCrossfadeMs, getCurrentTime, isCrossfading, onTimeupdate } from '@renderer/plugins/player'
 import { playProgress } from '@renderer/store/player/playProgress'
 import { musicInfo, playMusicInfo, playInfo, tempPlayList, playedList, playbackNotice } from '@renderer/store/player/state'
-import { party } from '@renderer/store/party'
+import { party, partyPlayer } from '@renderer/store/party'
 import { preloadFailureState } from '@renderer/core/player/preloadState'
 import { getNextPlayMusicInfo, playNext, resetRandomNextMusicInfo } from '@renderer/core/player'
 import {
@@ -192,7 +192,10 @@ export default () => {
       }
       return selectionCache
     },
-    onSelected: info => { selected = info },
+    onSelected: info => {
+      selected = info
+      partyPlayer.onNextChosen(info)
+    },
     controller,
     resetRandomNextMusicInfo,
     getCurrentProgress: () => playProgress.nowPlayTime,
@@ -237,7 +240,8 @@ export default () => {
     if (!enabled() || !selected || getPlaybackSongIdentity(selected.musicInfo) != identity) return
     const info = selected.musicInfo
     const name = 'progress' in info ? info.metadata.musicInfo.name : info.name
-    const autoSkip = appSetting['player.autoSkipOnError']
+    // 房间决定的下一首不会因为本机放不出来就跳过
+    const autoSkip = appSetting['player.autoSkipOnError'] && !partyPlayer.getNext()
     if (autoSkip && !preloadFailureState.add(info)) return
     playbackNotice.value = window.i18n.t(autoSkip ? 'player__preload_skipped' : 'player__preload_failed', { name })
     if (!autoSkip) return
@@ -279,8 +283,9 @@ export default () => {
   const stopQueueWatch = watch(
     () => [
       ...tempPlayList, ...playedList,
-      ...(party.room?.playback.queue.map(item => item.musicInfo) ?? []),
-      party.room?.playback.currentIndex,
+      party.room?.playback.nextIndex,
+      party.room?.playback.nextMusic?.id,
+      ...(party.room?.playback.queue.map(item => item.id) ?? []),
     ],
     handleQueueChanged,
   )

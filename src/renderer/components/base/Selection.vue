@@ -1,25 +1,28 @@
 <template>
-  <div class="content" :class="[$style.select, show ? $style.active : '']">
-    <div ref="dom_btn" class="label-content" :class="$style.label" @click="handleShow">
-      <span class="label">{{ label }}</span>
-      <div class="icon" :class="$style.icon">
-        <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" height="100%" viewBox="0 0 451.847 451.847" space="preserve">
-          <use xlink:href="#icon-down" />
-        </svg>
-      </div>
+  <div :class="$style.select">
+    <button type="button" class="tool-btn" :class="$style.button" :popovertarget="id" aria-haspopup="listbox" :aria-expanded="isOpen">
+      <span :class="$style.label">{{ label }}</span>
+      <svg-icon name="ui-chevron-down" />
+    </button>
+    <!-- The browser puts it above everything else, next to the button and inside the window, and closes it. -->
+    <div :id="id" ref="dom_list" popover="auto" role="listbox" class="scroll" :class="$style.list" @toggle="handleToggle" @keydown="handleKeydown">
+      <template v-if="isOpen">
+        <button
+          v-for="(item, index) in list" :key="index" type="button" role="option" tabindex="-1"
+          :class="$style.item" :aria-selected="index == activeIndex" @click="handleClick(item)"
+        >
+          <span :class="$style.label">{{ getName(item) }}</span>
+          <svg-icon v-if="index == activeIndex" name="ui-check" />
+        </button>
+      </template>
     </div>
-    <ul v-if="show" ref="dom_list" class="selection-list scroll" :class="$style.list" :style="listStyles">
-      <li
-        v-for="(item, index) in list" :key="index" :class="[$style.listItem, (itemKey ? item[itemKey] : item) == modelValue ? $style.active : null]"
-        :aria-label="itemName ? item[itemName] : item" @click="handleClick(item)"
-      >
-        {{ itemName ? item[itemName] : item }}
-      </li>
-    </ul>
   </div>
 </template>
 
 <script>
+import { computed, nextTick, ref } from '@common/utils/vueTools'
+
+let count = 0
 
 export default {
   props: {
@@ -43,69 +46,54 @@ export default {
     },
   },
   emits: ['update:modelValue', 'change'],
-  data() {
-    return {
-      show: false,
-      listStyles: {
-        transform: 'scaleY(0) translateY(0)',
-      },
-    }
-  },
-  computed: {
-    activeIndex() {
-      if (this.modelValue == null) return -1
-      if (!this.itemName) return this.list.indexOf(this.modelValue)
-      return this.list.findIndex(l => l[this.itemKey] == this.modelValue)
-    },
-    label() {
-      if (this.modelValue == null) return ''
-      if (this.itemName == null) return this.modelValue
-      const item = this.list[this.activeIndex]
-      if (!item) return ''
-      return item[this.itemName]
-    },
-  },
-  mounted() {
-    document.addEventListener('click', this.handleHide, true)
-  },
-  beforeUnmount() {
-    document.removeEventListener('click', this.handleHide, true)
-  },
-  methods: {
-    handleHide(e) {
-      if (!this.show) return
-      // if (e && e.target.parentNode != this.$refs.dom_list && this.show) return this.show = false
-      if (e && (e.target == this.$refs.dom_btn || this.$refs.dom_btn.contains(e.target))) return
-      this.listStyles.transform = 'scaleY(0) translateY(0)'
-      setTimeout(() => {
-        this.show = false
-      }, 50)
-    },
-    handleClick(item) {
-      // console.log(this.modelValue)
-      if (item === this.modelValue) return
-      this.$emit('update:modelValue', this.itemKey ? item[this.itemKey] : item)
-      this.$emit('change', item)
-    },
-    handleShow() {
-      this.show = true
-      this.$nextTick(() => {
-        this.listStyles.transform = `scaleY(1) translateY(${this.handleGetOffset()}px)`
+  setup(props, { emit }) {
+    const dom_list = ref(null)
+    const isOpen = ref(false)
 
-        const activeItem = this.$refs.dom_list.children[this.activeIndex]
-        if (activeItem) this.$refs.dom_list.scrollTop = activeItem.offsetTop - this.$refs.dom_list.clientHeight * 0.38
-      })
-    },
-    handleGetOffset() {
-      const listHeight = this.$refs.dom_list.clientHeight
-      const dom_select = this.$refs.dom_list.offsetParent
-      const dom_container = dom_select.offsetParent
-      const containerHeight = dom_container.clientHeight
-      if (containerHeight < listHeight) return 0
-      const offsetHeight = (dom_container.scrollTop + containerHeight) - (dom_select.offsetTop + listHeight)
-      if (offsetHeight > 0) return 0
-      return offsetHeight - 5
-    },
+    const getName = item => props.itemName ? item[props.itemName] : item
+    const getKey = item => props.itemKey ? item[props.itemKey] : item
+    const activeIndex = computed(() => props.list.findIndex(item => getKey(item) == props.modelValue))
+    const label = computed(() => activeIndex.value < 0 ? '' : getName(props.list[activeIndex.value]))
+
+    const focusItem = index => {
+      dom_list.value?.querySelectorAll('[role="option"]')[index]?.focus()
+    }
+    const handleToggle = event => {
+      isOpen.value = event.newState == 'open'
+      if (isOpen.value) void nextTick(() => { focusItem(Math.max(activeIndex.value, 0)) })
+    }
+    const handleKeydown = event => {
+      const options = [...dom_list.value.querySelectorAll('[role="option"]')]
+      const index = options.indexOf(document.activeElement)
+      const last = options.length - 1
+      switch (event.key) {
+        case 'ArrowDown': focusItem(Math.min(index + 1, last)); break
+        case 'ArrowUp': focusItem(Math.max(index - 1, 0)); break
+        case 'Home': focusItem(0); break
+        case 'End': focusItem(last); break
+        case 'Tab': dom_list.value.hidePopover(); return
+        default: return
+      }
+      event.preventDefault()
+    }
+    const handleClick = item => {
+      dom_list.value.hidePopover()
+      if (getKey(item) === props.modelValue) return
+      emit('update:modelValue', getKey(item))
+      emit('change', item)
+    }
+
+    return {
+      id: `selection-${++count}`,
+      dom_list,
+      isOpen,
+      activeIndex,
+      label,
+      getName,
+      handleToggle,
+      handleKeydown,
+      handleClick,
+    }
   },
 }
 </script>
@@ -114,104 +102,71 @@ export default {
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
-@selection-height: 28px;
-
 .select {
   display: inline-block;
-  font-size: 12px;
-  position: relative;
-  width: var(--selection-width, 300px);
+  min-width: 0;
+  anchor-scope: --selection;
+}
 
-  &.active {
-    .label {
-      background-color: var(--color-button-background);
-    }
-    .list {
-      opacity: 1;
-    }
-    .icon {
-      svg{
-        transform: rotate(180deg);
-      }
-    }
-  }
+.select .button {
+  anchor-name: --selection;
+  width: 100%;
+  padding-right: 8px;
 }
 
 .label {
-  background-color: var(--color-button-background);
-  padding: 0 10px;
-  transition: background-color @transition-normal;
-  height: @selection-height;
-  // line-height: 27px;
-  line-height: 1.5;
-  box-sizing: border-box;
-  color: var(--color-button-font);
-  border-radius: @form-radius;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-
-  span {
-    flex: auto;
-    .mixin-ellipsis-1();
-  }
-  .icon {
-    flex: none;
-    margin-left: 7px;
-    line-height: 0;
-    svg {
-      width: 1em;
-      transition: transform .2s ease;
-      transform: rotate(0);
-    }
-  }
-
-  &:hover {
-    background-color: var(--color-button-background-hover);
-  }
-  &:active {
-    background-color: var(--color-button-background-active);
-  }
+  flex: auto;
+  min-width: 0;
+  text-align: left;
+  .mixin-ellipsis-1();
 }
 
 .list {
-  position: absolute;
-  top: 0;
-  left: 0;
+  position: fixed;
+  position-anchor: --selection;
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  min-width: anchor-size(width);
+  max-width: 300px;
+  max-height: 60vh;
+  margin: 4px 0;
+  padding: 5px;
+  border: none;
+  border-radius: 10px;
+  color: var(--color-font);
+  background-color: var(--color-raised-background);
+  box-shadow: var(--shadow-pop);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   width: 100%;
-  background-color: var(--color-content-background);
-  opacity: 0;
-  transform: scaleY(0) translateY(0);
-  transform-origin: 0 (@selection-height / 2) 0;
-  transition: .25s ease;
-  transition-property: transform, opacity;
-  z-index: 10;
-  border-radius: @form-radius;
-  box-shadow: 0 0 4px rgba(0, 0, 0, .15);
-  overflow: auto;
-  max-height: 200px;
-}
-.listItem {
-  cursor: pointer;
+  height: 34px;
   padding: 0 10px;
-  line-height: @selection-height;
-  // color: var(--color-button-font);
-  outline: none;
-  transition: background-color @transition-normal;
+  border: none;
+  border-radius: 6px;
+  font-size: 13.5px;
+  color: var(--color-font);
   background-color: transparent;
-  box-sizing: border-box;
-  .mixin-ellipsis-1();
+  cursor: pointer;
 
-  &:hover {
-    background-color: var(--color-button-background-hover);
+  > :global(.svg-icon) {
+    flex: none;
+    width: 16px;
+    height: 16px;
   }
-  &:active {
-    background-color: var(--color-button-background-active);
+
+  &:hover,
+  &:focus {
+    outline: none;
+    background-color: var(--color-fill);
   }
-  &.active {
-    color: var(--color-button-font);
+
+  &[aria-selected="true"] {
+    color: var(--color-accent-font);
+    font-weight: 550;
   }
 }
-
-
 </style>

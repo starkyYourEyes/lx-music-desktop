@@ -211,21 +211,18 @@ const testRadioCardsKeepTheirLastPlayedSong = () => {
   assert.strictEqual(brushMode.song.value.meta.songId, 'account-b-brush')
 }
 
-const testPlaylistAndRelatedSongPlayback = async() => {
+const testRelatedSongPlayback = async() => {
   const relatedSongs = vue.ref([song('one'), song('two')])
   const isPlay = vue.ref(true)
   const playInfo = { playerListId: null }
   const playMusicInfo = { musicInfo: null }
   const tempListMeta = { id: '' }
-  const calls = { routes: [], details: [], tempLists: [], playLists: [], pause: 0, play: 0, errors: [] }
+  const calls = { tempLists: [], playLists: [], pause: 0, play: 0, errors: [] }
   const { useQQHomeRecommendPlayback, QQ_HOME_RELATED_TEMP_LIST_ID } = loadTsModule(
     path.join(root, 'src/renderer/views/QQRecommend/useQQHomeRecommendPlayback.ts'),
     {
       '@common/constants': { LIST_IDS: { TEMP: 'temp' } },
-      '@common/utils/vueRouter': {
-        useRoute: () => ({ name: 'QQRecommend' }),
-        useRouter: () => ({ push: async route => { calls.routes.push(route) } }),
-      },
+      '@common/utils/vueTools': vue,
       '@renderer/core/player': {
         pause: () => { calls.pause++ },
         play: () => { calls.play++ },
@@ -240,44 +237,12 @@ const testPlaylistAndRelatedSongPlayback = async() => {
       '@renderer/store/list/state': { tempListMeta },
       '@renderer/store/player/state': { isPlay, playInfo, playMusicInfo },
       '@renderer/views/Recommend/utils': { toCloneable: value => JSON.parse(JSON.stringify(value)) },
-      '@renderer/views/songList/Detail/action': {
-        playSongListDetail: async(id, source) => { calls.details.push({ id, source }) },
-      },
     },
   )
   const playback = useQQHomeRecommendPlayback({
     relatedSongs,
     setError: message => calls.errors.push(message),
   })
-  const playlist = {
-    id: '7001',
-    source: 'tx',
-    name: 'Private One',
-    img: 'private.jpg',
-    description: '',
-    author: 'QQ Music',
-    playCount: '',
-  }
-
-  await playback.openPlaylist(playlist)
-  assert.strictEqual(calls.routes[0].path, '/songList/detail')
-  assert.deepStrictEqual(calls.routes[0].query, {
-    source: 'tx',
-    id: '7001',
-    picUrl: 'private.jpg',
-    fromName: 'QQRecommend',
-  })
-
-  await playback.togglePlaylist(playlist)
-  assert.deepStrictEqual(calls.details, [{ id: '7001', source: 'tx' }])
-
-  playInfo.playerListId = 'temp'
-  tempListMeta.id = 'tx__7001'
-  await playback.togglePlaylist(playlist)
-  assert.strictEqual(calls.pause, 1)
-
-  playInfo.playerListId = null
-  tempListMeta.id = ''
   await playback.playRelatedSong(1)
   assert.strictEqual(calls.tempLists[0].id, QQ_HOME_RELATED_TEMP_LIST_ID)
   assert.deepStrictEqual(calls.tempLists[0].list.map(item => item.id), ['tx_one', 'tx_two'])
@@ -286,7 +251,7 @@ const testPlaylistAndRelatedSongPlayback = async() => {
   playInfo.playerListId = 'temp'
   playMusicInfo.musicInfo = relatedSongs.value[1]
   await playback.playRelatedSong(1)
-  assert.strictEqual(calls.pause, 2)
+  assert.strictEqual(calls.pause, 1)
 
   assert.strictEqual(playback.isRelatedSongsPlaying(), true)
   relatedSongs.value = [song('three'), song('four')]
@@ -297,44 +262,22 @@ const testPlaylistAndRelatedSongPlayback = async() => {
   )
 }
 
-const testPageAndComponentWiring = () => {
-  const componentFiles = [
-    'src/renderer/views/QQRecommend/components/QQFeaturedSection.vue',
-    'src/renderer/views/QQRecommend/components/QQPlaylistSection.vue',
-    'src/renderer/views/QQRecommend/components/QQRelatedSongsSection.vue',
-  ]
-  for (const file of componentFiles) assert(fs.existsSync(path.join(root, file)), `${file} should exist`)
-
+// What the sections and their buttons do is tested with the mounted page, in build-config/recommend-pages.test.js.
+const testPageWiring = () => {
   const page = read('src/renderer/views/QQRecommend/index.vue')
-  const featured = read('src/renderer/views/QQRecommend/components/QQFeaturedSection.vue')
-  const playlists = read('src/renderer/views/QQRecommend/components/QQPlaylistSection.vue')
-  const related = read('src/renderer/views/QQRecommend/components/QQRelatedSongsSection.vue')
   assert.match(page, /useQQHomeRecommendData/)
-  assert.match(page, /QQFeaturedSection/)
-  assert.match(page, /QQPlaylistSection/)
-  assert.match(page, /QQRelatedSongsSection/)
   assert.match(page, /loadQQBrushModeSongs\(force\)/)
   assert.match(page, /useQQRadioCardSong/)
   assert.match(page, /clearGuessLikeCardSong\(\)/)
   assert.match(page, /clearBrushModeCardSong\(\)/)
-  assert.match(page, /你的私荐歌单/)
-  assert.match(page, /歌单遨游指南/)
-  assert.match(related, /上一组/)
-  assert.match(related, /下一组/)
-  assert.match(related, /emit\('previous'\)/)
-  assert.match(related, /emit\('next'\)/)
-  for (const source of [featured, playlists]) {
-    assert.match(source, /@keydown\.enter\.self=/)
-    assert.match(source, /@keydown\.space\.self\.prevent=/)
-  }
 }
 
 const main = async() => {
   await testAccountCacheRefreshAndStaleResponses()
   testRadioCardsFollowCurrentSong()
   testRadioCardsKeepTheirLastPlayedSong()
-  await testPlaylistAndRelatedSongPlayback()
-  testPageAndComponentWiring()
+  await testRelatedSongPlayback()
+  testPageWiring()
   console.log('QQ Music home renderer tests passed')
 }
 

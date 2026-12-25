@@ -55,10 +55,11 @@ export const useNeteaseLoginQr = (onLoginSuccess: () => Promise<void>) => {
     let status: LX.Netease.LoginQrCheck
     try {
       status = await checkNeteaseLoginQr(key)
-    } catch (err: any) {
+    } catch (err) {
+      console.warn('Check netease login failed:', err)
       checkingKeys.delete(key)
       if (canPoll(key)) {
-        qrStatusText.value = err?.message ?? '检查登录状态失败，稍后重试'
+        qrStatusText.value = '检查登录状态失败，正在重试'
         scheduleQrCheck(key)
       }
       return
@@ -99,7 +100,7 @@ export const useNeteaseLoginQr = (onLoginSuccess: () => Promise<void>) => {
 
     qrStatusText.value = status.code == NETEASE_QR_CODES.scanned
       ? '已扫码，请在手机上确认登录'
-      : status.message ?? '请使用 WY App 扫码登录'
+      : status.message ?? '等待扫码'
 
     scheduleQrCheck(key)
   }
@@ -116,11 +117,12 @@ export const useNeteaseLoginQr = (onLoginSuccess: () => Promise<void>) => {
       const info = await createNeteaseLoginQr()
       if (isDisposed || revision != createRevision || !showLoginPanel.value) return
       qrInfo.value = info
-      qrStatusText.value = '请使用 WY App 扫码登录'
+      qrStatusText.value = '等待扫码'
       scheduleQrCheck(info.key)
-    } catch (err: any) {
+    } catch (err) {
+      console.warn('Create netease login code failed:', err)
       if (!isDisposed && revision == createRevision && showLoginPanel.value) {
-        qrStatusText.value = err?.message ?? '二维码生成失败'
+        qrStatusText.value = '二维码生成失败，请重新获取'
       }
     } finally {
       if (revision == createRevision) isCreatingQr.value = false

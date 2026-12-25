@@ -8,4 +8,5 @@ export const initListeningTimeStats = async() => {
   listeningTimeStats.daily = stats.daily
   listeningTimeStats.tracks = stats.tracks
   listeningTimeStats.updatedAtMs = stats.updatedAtMs
+  listeningTimeStats.devices = stats.devices
 }

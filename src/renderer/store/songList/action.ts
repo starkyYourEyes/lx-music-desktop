@@ -301,12 +301,14 @@ export const getListDetail = async(id: string, source: LX.OnlineSource, page: nu
  */
 export const getListDetailAll = async(id: string, source: LX.OnlineSource, isRefresh = false): Promise<LX.Music.MusicInfoOnline[]> => {
   // console.log(source, id)
-  if (isQQDailyRecommendPlaylist(id, source)) {
-    const detail = await getQQDailyRecommendPlaylistDetail(isRefresh, getQQMusicAccountKey())
-    return deduplicationList(detail.list)
-  }
-  if (isNeteaseDailyRecommendPlaylist(id, source)) {
-    return deduplicationList(await loadDailyRecommendSongs(isRefresh))
+  const isQQDaily = isQQDailyRecommendPlaylist(id, source)
+  if (isQQDaily || isNeteaseDailyRecommendPlaylist(id, source)) {
+    const songs = isQQDaily
+      ? (await getQQDailyRecommendPlaylistDetail(isRefresh, getQQMusicAccountKey())).list
+      : await loadDailyRecommendSongs(isRefresh)
+    // Empty while recommendations are off or the account is logged out. A saved playlist must not be updated with that.
+    if (!songs.length) throw new Error('Daily recommendations are unavailable')
+    return deduplicationList(songs)
   }
 
   // eslint-disable-next-line @typescript-eslint/promise-function-async

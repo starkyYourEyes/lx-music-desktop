@@ -42,3 +42,17 @@ test('cancellation wins over the underlying error', () => {
     apiId: 'a', cancelled: true,
   }).kind, 'cancelled')
 })
+
+test('the player says why no source could play a song', () => {
+  const explain = kinds => sourceErrors.getPlaybackFailureKey(sourceErrors.createPlaybackSourceError({
+    message: 'Playback resolution exhausted all configured sources',
+    scope: 'session',
+    kind: 'request',
+    cause: kinds?.map(kind => sourceErrors.createPlaybackSourceError({ message: 'x', scope: 'source', kind })),
+  }))
+  assert.equal(explain([]), 'player__failed_no_source')
+  assert.equal(explain(['timeout', 'timeout']), 'player__failed_timeout')
+  assert.equal(explain(['rateLimit', 'serverBusy']), 'player__failed_busy')
+  assert.equal(explain(['timeout', 'emptyUrl']), 'player__failed_sources')
+  assert.equal(explain(), 'player__failed', 'without sources there is nothing more to say')
+})

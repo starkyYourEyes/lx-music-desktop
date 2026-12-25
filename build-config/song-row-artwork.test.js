@@ -67,6 +67,28 @@ test('webdav sentinel URLs resolve through the artwork loader', async() => {
   assert.equal(calls, 1)
 })
 
+test('covers that come as a whole picture, as those of local files do, take little memory and still last for a few pages of a list', async() => {
+  const { createArtworkSession } = loadArtworkModule(async() => '')
+  const picture = `data:image/jpeg;base64,${'A'.repeat(530_000)}`
+  const session = createArtworkSession(async({ id }) => picture + id)
+  const tracks = Array.from({ length: 200 }, (_, index) => music(String(index), null, 'local'))
+
+  for (const track of tracks) await session.resolve(track)
+  const kept = tracks.filter(track => session.peek(track) !== undefined)
+  assert.deepEqual(kept, tracks.slice(-kept.length))
+  assert.ok(kept.length >= 30, `${kept.length} covers`)
+  assert.ok(kept.length * picture.length < 20_000_000, `${kept.length} covers`)
+})
+
+test('covers that come as an address are only limited by their number', async() => {
+  const { createArtworkSession } = loadArtworkModule(async() => '')
+  const session = createArtworkSession(async({ id }) => `https://example.com/${id}/${'a'.repeat(500)}.jpg`)
+  const tracks = Array.from({ length: 300 }, (_, index) => music(String(index)))
+
+  for (const track of tracks) await session.resolve(track)
+  assert.equal(tracks.filter(track => session.peek(track) !== undefined).length, 256)
+})
+
 test('native image failures replace a cached URL with a failed outcome', async() => {
   const { createArtworkSession } = loadArtworkModule(async() => '')
   const track = music('5', 'broken.jpg')

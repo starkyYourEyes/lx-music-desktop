@@ -12,6 +12,7 @@ const { createValidationAwarePlayEventHandlers } = loadTsModule(
     '@renderer/plugins/player': { setStop() {}, isEmpty: () => false },
     '@renderer/core/player': { playNext() {}, setMusicUrl() {} },
     '@renderer/store/player/action': { setAllStatus() {} },
+    '@renderer/store/party': { partyPlayer: {} },
     '@renderer/store/setting': { appSetting: {} },
     '@renderer/core/music/playback': { playbackResolutionCoordinator: {} },
   },
@@ -49,30 +50,36 @@ const createTaskClock = () => {
   }
 }
 
-const createHarness = () => {
+const createHarness = ({ isRoomListening = false, isAutoSkip = true } = {}) => {
   const clock = createTaskClock()
   const advances = []
+  const statuses = []
   let musicId = 'song-1'
+  let isWaitingForOthers = false
   let handlers
   handlers = createValidationAwarePlayEventHandlers({
     coordinator: { isForegroundValidating: () => false },
     isPlayedStop: () => false,
     currentMusicId: () => musicId,
     currentMusicInfo: () => ({ id: musicId }),
-    autoSkipOnError: () => true,
+    autoSkipOnError: () => isAutoSkip,
     isDocumentHidden: () => false,
     isPlayerEmpty: () => false,
     // HTMLMediaElement.load() queues the 'emptied' event as a task instead of firing it synchronously.
     setStop: () => { clock.setTimeout(() => handlers.emptied(), 0) },
     setMusicUrl() {},
+    getPlaybackIntent: () => true,
+    reportPlaybackError() { isWaitingForOthers = isRoomListening },
+    isWaitingForOthers: () => isWaitingForOthers,
     playNext: async reason => { advances.push(reason) },
-    setAllStatus() {},
+    setAllStatus: value => { statuses.push(value) },
     translate: key => key,
     clock,
   })
   return {
     clock,
     advances,
+    statuses,
     get handlers() { return handlers },
     switchTo(id) { musicId = id },
   }
@@ -97,5 +104,19 @@ describe('auto skip after an unrecoverable player error', () => {
     h.clock.advance(10_000)
 
     assert.deepEqual(h.advances, [])
+  })
+
+  it('promises to skip only when nobody else in the room still listens to the song', () => {
+    for (const isAutoSkip of [true, false]) {
+      const h = createHarness({ isRoomListening: true, isAutoSkip })
+      h.handlers.error(1)
+      assert.deepEqual(h.statuses, [''])
+      h.clock.advance(5_000)
+      assert.deepEqual(h.advances, isAutoSkip ? ['error'] : [], 'the room decides whether to change the song')
+    }
+
+    const alone = createHarness()
+    alone.handlers.error(1)
+    assert.deepEqual(alone.statuses, ['player__error'])
   })
 })

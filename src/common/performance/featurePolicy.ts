@@ -84,6 +84,19 @@ export const normalizePerformancePatch = (current: object, patch: object): Recor
   return result
 }
 
+/**
+ * Backups from before the feature modes only have the old switches. Turns on the features those need, as an update
+ * of the app does. Download follows its switch in `normalizePerformancePatch`.
+ */
+export const enableRestoredFeatures = (current: object, backup: object): Record<string, unknown> => {
+  const result = { ...valuesOf(backup) }
+  for (const feature of ['desktopLyric', 'audioVisualization', 'customTrayMenu'] as const) {
+    const mode = getFeatureMode(backup, feature)
+    if (mode != 'off' && !isFeatureEnabled(current, feature)) result[featureSettingKey(feature)] = mode
+  }
+  return result
+}
+
 export const getFeatureForPath = (path: string): FeatureId | null => {
   switch (path.replace(/\/$/, '')) {
     case '/recommend': return 'neteaseRecommend'

@@ -110,14 +110,6 @@ export const setPlayDetailLyricFont = (size: number) => {
 }
 
 /**
- * 设置播放详情页歌词对齐方式
- * @param align 对齐方式
- */
-export const setPlayDetailLyricAlign = (align: LX.AppSetting['playDetail.style.align']) => {
-  updateSetting({ 'playDetail.style.align': align })
-}
-
-/**
  * 设置播放详情页音频可视化
  * @param enable 是否启用
  */

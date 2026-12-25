@@ -60,6 +60,7 @@ const normalizeClass = value => Array.isArray(value)
 const vueRuntime = {
   Fragment: Symbol('Fragment'),
   Transition: Symbol('Transition'),
+  createBlock: (type, props, children) => ({ type, props, children }),
   createCommentVNode: () => null,
   createElementBlock: (type, props, children) => ({ type, props, children }),
   createElementVNode: (type, props, children) => ({ type, props, children }),
@@ -85,7 +86,9 @@ const loadSidebarRender = (overrides = {}) => {
     './components/ListUpdateModal.vue': {},
     '@renderer/store/list/state': { allMusicList: new Map(), loveList: { id: 'love', name: 'Love' }, userLists: [], fetchingListStatus: {} },
     '@renderer/store/list/action': { getListMusics: async() => [], getListCovers: async() => ({}), removeUserList: async() => {} },
+    '@renderer/store/list/group': { userListMenuRequest: { value: null } },
     '@renderer/store/setting': { appSetting: {} },
+    '@renderer/store/player/state': { playInfo: { playerListId: null } },
     '@renderer/store/platformPlaylists/action': { getPlatformPlaylistGroups: () => ({ value: [] }), retryPlatformUserPlaylistGroup: async() => {} },
     '@common/utils/vueTools': { computed: () => ({ value: {} }), onBeforeUnmount: () => {}, ref: value => ({ value }), watch: () => {} },
     '@common/utils/vueRouter': { useRouter: () => ({ replace: async() => {} }) },
@@ -93,6 +96,7 @@ const loadSidebarRender = (overrides = {}) => {
     '@renderer/plugins/Dialog': { dialog: { confirm: async() => false } },
     '@renderer/utils/data': { getListUpdateInfo: async() => ({}), saveListPrevSelectId: () => {} },
     '@renderer/plugins/i18n': { useI18n: () => key => key },
+    '@renderer/utils/coverThumbnail': loadTsModule(path.join(root, 'src/renderer/utils/coverThumbnail.ts')),
     './useShare': () => ({}),
     './useMenu': () => ({}),
     './useListUpdate': () => ({}),
@@ -187,11 +191,23 @@ test('Favorites is fixed before collapsible playlist groups and preserves its ac
   const roots = walkNodes(tree, node => node.props?.['data-group'])
   assert.deepEqual(roots.map(root => root.props['data-group']), ['mine', 'external'])
   const headings = walkNodes(tree, node => node.type == 'button' && Object.hasOwn(node.props ?? {}, 'aria-expanded'))
-  assert.deepEqual(headings.map(textContent), ['▾My1', '▾Imported / Collected1'])
+  assert.deepEqual(headings.map(textContent), ['My1', 'Imported / Collected1'])
   assert.deepEqual(headings.map(heading => heading.props['aria-expanded']), ['true', 'true'])
   assert.deepEqual(walkNodes(roots[0], node => node.props?.['data-list-id'] == 'love'), [])
   assert.deepEqual(walkNodes(roots[0], node => String(node.props?.class).includes('user-list')).map(node => node.props['data-list-id']), ['local'])
   assert.deepEqual(walkNodes(roots[1], node => String(node.props?.class).includes('user-list')).map(node => node.props['data-list-id']), ['online'])
+
+  const markedLists = () => walkNodes(render(), node => node.props?.['data-list-id'] &&
+    walkNodes(node.children, child => child.type == 'material-playing-bars').length).map(node => node.props['data-list-id'])
+  assert.deepEqual(markedLists(), [])
+  for (const id of ['love', 'local', 'online']) {
+    context.playingListId = id
+    assert.deepEqual(markedLists(), [id], 'the playlist being played is marked')
+  }
+
+  context.getListCover = ({ id }) => id == 'online' ? '' : `${id}.jpg`
+  const covers = walkNodes(render(), node => node.type == 'common-cover-image')
+  assert.deepEqual(covers.map(({ props }) => [props.src, props.icon]), [['love.jpg', 'ui-heart'], ['local.jpg', undefined], ['', undefined]])
 
   headings[1].props.onClick()
   tree = render()
@@ -206,7 +222,7 @@ test('Favorites is fixed before collapsible playlist groups and preserves its ac
   collapsed.external = false
   tree = render()
   const emptyExternalRoot = walkNodes(tree, node => node.props?.['data-group'] == 'external')[0]
-  assert.equal(textContent(walkNodes(tree, node => node.type == 'button' && node.props?.['aria-expanded'])[1]), '▾Imported / Collected0')
+  assert.equal(textContent(walkNodes(tree, node => node.type == 'button' && node.props?.['aria-expanded'])[1]), 'Imported / Collected0')
   assert.deepEqual(walkNodes(emptyExternalRoot, node => String(node.props?.class).includes('user-list')), [])
 })
 
@@ -236,7 +252,7 @@ test('background playlists preload Favorites artwork without redirecting other p
       getListMusics: async() => { throw new Error('sidebar covers must not load whole lists') },
       getListCovers: async ids => {
         loaded.push(...ids)
-        return Object.fromEntries(ids.map(id => [id, `https://example.com/${id}.jpg`]))
+        return Object.fromEntries(ids.map(id => [id, `https://${id == 'love' ? 'p1.music.126.net' : 'example.com'}/${id}.jpg`]))
       },
       removeUserList: async() => {},
     },
@@ -247,8 +263,10 @@ test('background playlists preload Favorites artwork without redirecting other p
   const sidebar = component.setup(props, { emit: () => {} })
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(loaded, ['love', 'custom'])
-  assert.equal(sidebar.getListCover(sidebar.loveList), 'https://example.com/love.jpg')
-  const listChanges = watches.find(watch => watch.source() == 'custom')
+  assert.equal(sidebar.getListCover(sidebar.loveList), 'https://p1.music.126.net/love.jpg?param=150y150', 'a small version, where the server has one')
+  assert.equal(sidebar.getListCover({ id: 'custom' }), 'https://example.com/custom.jpg')
+  const findWatch = value => watches.find(({ source }) => typeof source == 'function' && source() === value)
+  const listChanges = findWatch('custom')
   listChanges.callback()
   assert.deepEqual(navigations, [], 'list import on another page must not open Favorites')
   sidebar.handleListToggle('custom')
@@ -262,9 +280,46 @@ test('background playlists preload Favorites artwork without redirecting other p
   props.listId = ''
   listChanges.callback()
   assert.equal(navigations.length, 2)
-  const activeChanges = watches.find(watch => watch.source() === '')
+  const activeChanges = findWatch('')
   activeChanges.callback('')
   assert.deepEqual(saved, [])
+})
+
+test('the page of a playlist opens the menu that the sidebar has for it', async() => {
+  const request = { value: null }
+  const shown = []
+  const steps = []
+  let openRequested
+  let menuHandlers
+  global.window = { app_event: { on: () => {}, off: () => {} } }
+  const component = loadSidebarRender({
+    '@common/utils/vueTools': {
+      computed: getter => ({ get value() { return getter() } }),
+      onBeforeUnmount: () => {},
+      onMounted: () => {},
+      ref: value => ({ value }),
+      watch: (source, callback, options) => {
+        if (source === request) openRequested = callback
+        else if (options?.immediate) callback(source())
+      },
+    },
+    '@renderer/store/list/state': { allMusicList: new Map(), loveList: { id: 'love', name: 'Love' }, userLists: [{ id: 'custom', name: 'Custom' }], fetchingListStatus: {} },
+    '@renderer/store/list/group': { userListMenuRequest: request },
+    './useGroups': () => ({ groups: { value: {} }, collapsed: { value: {} }, reveal: async id => { steps.push(['reveal', id]) } }),
+    './useEditList': () => ({ handleRename: id => { steps.push(['rename', id]) } }),
+    './useMenu': handlers => {
+      menuHandlers = handlers
+      return { isShowMenu: { value: false }, showMenu: (event, listInfo) => { shown.push([event, listInfo.id]) }, menuClick: () => {} }
+    },
+  })
+  component.setup({ listId: 'custom' }, { emit: () => {} })
+  for (const id of ['custom', 'love', 'removed']) openRequested({ id, x: 300, y: 184 })
+  assert.deepEqual(shown, [[{ pageX: 300, pageY: 184 }, 'custom'], [{ pageX: 300, pageY: 184 }, 'love']])
+
+  // The name is edited in the sidebar, whose group may be folded away.
+  menuHandlers.handleRename('custom')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(steps, [['reveal', 'custom'], ['rename', 'custom']])
 })
 
 const loadGroupState = value => loadTsModule(groupStatePath, {
@@ -285,7 +340,7 @@ test('platform parent and child collapse choices survive a new sidebar and delay
   try {
     const platformGroups = { value: [] }
     const component = loadSidebarRender({
-      '@common/utils/vueTools': { onBeforeUnmount() {}, onMounted() {}, ref: value => ({ value }), watch() {} },
+      '@common/utils/vueTools': { computed: getter => ({ get value() { return getter() } }), onBeforeUnmount() {}, onMounted() {}, ref: value => ({ value }), watch() {} },
       '@renderer/store/platformPlaylists/action': { getPlatformPlaylistGroups: () => platformGroups, retryPlatformUserPlaylistGroup: async() => {} },
       './useGroups': () => ({ groups: { value: {} }, collapsed: { value: {} } }),
     })

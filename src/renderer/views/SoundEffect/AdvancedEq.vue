@@ -5,91 +5,110 @@
       <span :class="$style.note">{{ $t('advanced_eq_hint') }}</span>
     </div>
     <div :class="$style.line">
-      <base-btn v-for="(_, index) in eq.profiles" :key="index" min :outline="eq.slot != index" :aria-pressed="eq.slot == index" @click="saveOptions({ slot: index })">
-        {{ index ? 'B' : 'A' }}
-      </base-btn>
+      <base-tab
+        segmented :list="eq.profiles.map((_, index) => ({ id: index, label: index ? 'B' : 'A' }))"
+        :model-value="eq.slot" @update:model-value="saveOptions({ slot: $event })"
+      />
       <input :class="$style.name" :aria-label="$t('advanced_eq_name')" :value="current.name" maxlength="64" @change="rename">
-      <base-btn v-if="eq.profiles.length == 1" min outline @click="replaceProfile(current, 1)">{{ $t('advanced_eq_new_b') }}</base-btn>
-      <base-btn v-else min outline @click="removeB">{{ $t('advanced_eq_remove_b') }}</base-btn>
+      <button v-if="eq.profiles.length == 1" type="button" class="tool-btn" @click="replaceProfile(current, 1)">
+        <svg-icon name="ui-copy" />{{ $t('advanced_eq_new_b') }}
+      </button>
+      <button v-else type="button" class="tool-btn" @click="removeB">
+        <svg-icon name="ui-trash" />{{ $t('advanced_eq_remove_b') }}
+      </button>
       <input ref="picker" type="file" hidden accept=".json" @change="loadFile($event.target.files[0])">
-      <base-btn min outline :title="$t('advanced_eq_import_hint')" @click="picker.click()">{{ $t('import') }} JSON</base-btn>
-      <base-btn min outline @click="exportFile">{{ $t('export') }}</base-btn>
+      <button type="button" class="tool-btn" :aria-label="$t('advanced_eq_import_hint')" @click="picker.click()">
+        <svg-icon name="ui-import" />{{ $t('import') }} JSON
+      </button>
+      <button type="button" class="tool-btn" @click="exportFile">
+        <svg-icon name="ui-export" />{{ $t('export') }}
+      </button>
     </div>
-    <p v-if="error || invalid" role="alert" :class="$style.error">{{ $t(error || 'advanced_eq_invalid') }}</p>
-    <div :class="$style.chart" :aria-label="$t('player__sound_effect_eq_curve_label')" role="img">
+    <p v-if="error || invalid" role="alert" :class="$style.error"><svg-icon name="ui-warning" />{{ $t(error || 'advanced_eq_invalid') }}</p>
+    <div :class="$style.chart" :aria-label="$t('player__sound_effect_eq_curve_label')" ignore-tip role="img">
       <canvas ref="canvas" width="720" height="140" />
       <svg viewBox="0 0 720 140" preserveAspectRatio="none">
-        <path d="M0 35H720 M0 70H720 M0 105H720 M168 0V140 M408 0V140 M648 0V140" opacity=".25" />
-        <g v-for="(label, i) in ['100 Hz', '1 kHz', '10 kHz']" :key="label">
-          <text :x="172 + i * 240" y="134">{{ label }}</text>
-        </g>
-        <text x="5" y="30">+12 dB</text><text x="5" y="100">−12 dB</text>
-        <g v-if="eq.ms">
-          <text x="522" y="18" :class="$style.midLabel">M · {{ $t('advanced_eq_mid') }}</text>
-          <text x="610" y="18" :class="$style.sideLabel">S · {{ $t('advanced_eq_side') }}</text>
-        </g>
+        <path :class="$style.grid" d="M0 35H720 M0 70H720 M0 105H720 M168 0V140 M408 0V140 M648 0V140" />
         <path v-if="target" :d="target" stroke-dasharray="5 4" />
         <path v-if="eq.ms" :class="$style.side" :d="side" />
         <path :class="$style.main" :d="main" />
       </svg>
+      <span v-for="(label, i) in ['100 Hz', '1 kHz', '10 kHz']" :key="label" :class="$style.frequency" :style="{ left: `${(168 + i * 240) / 7.2}%` }">{{ label }}</span>
+      <span :class="$style.gain">+12 dB</span>
+      <span :class="[$style.gain, $style.low]">−12 dB</span>
+      <span v-if="eq.ms" :class="$style.legend">
+        <span>{{ $t('advanced_eq_mid') }}</span>
+        <span :class="$style.sideName">{{ $t('advanced_eq_side') }}</span>
+      </span>
     </div>
-    <div :class="$style.line">
-      <base-checkbox id="advanced-auto" :model-value="eq.auto" :label="$t('advanced_eq_auto') + ' ' + (-bank.trim).toFixed(1) + ' dB'" @update:model-value="saveOptions({ auto: $event })" />
+    <div :class="[$style.line, $style.checks]">
+      <base-checkbox id="advanced-auto" :model-value="eq.auto" :label="$t('advanced_eq_auto') + ' ' + (-bank.trim).toFixed(1).replace('-', '−') + ' dB'" @update:model-value="saveOptions({ auto: $event })" />
       <base-checkbox id="advanced-ms" :model-value="eq.ms" label="M/S" @update:model-value="saveOptions({ ms: $event })" />
       <base-checkbox v-if="eq.profiles.length == 2" id="advanced-match" :model-value="eq.match" :label="$t('advanced_eq_match')" @update:model-value="saveOptions({ match: $event })" />
       <base-checkbox v-if="current.target" id="advanced-target" v-model="showTarget" :label="$t('advanced_eq_target')" />
-      <span :title="visualAllowed ? undefined : $t('advanced_eq_spectrum_tip')">
+      <span :aria-label="visualAllowed ? undefined : $t('advanced_eq_spectrum_tip')">
         <base-checkbox id="advanced-spectrum" :model-value="visualAllowed && spectrum" :disabled="!enabled || !visualAllowed" :label="$t('advanced_eq_spectrum')" @update:model-value="spectrum = $event" />
       </span>
     </div>
     <div :class="$style.line">
       <label v-for="key in ['input', 'output']" :key="key">
-        {{ $t('advanced_eq_' + key) }} dB
+        <span>{{ $t('advanced_eq_' + key) }}</span>
         <input type="number" min="-24" max="24" step="any" :value="current[key + 'Gain']" @change="editNumber($event.target, key + 'Gain', true)">
+        <span>dB</span>
       </label>
-      <label>{{ $t('advanced_eq_rate') }}
-        <select :value="eq.factor" @change="saveOptions({ factor: Number($event.target.value) })">
+      <label>
+        <span>{{ $t('advanced_eq_rate') }}</span>
+        <select class="select-box" :value="eq.factor" @change="saveOptions({ factor: Number($event.target.value) })">
           <option v-for="factor in [1, 2, 4]" :key="factor" :value="factor">{{ factor }}×</option>
         </select>
       </label>
-      <label>{{ $t('advanced_eq_protect') }}
-        <select :value="eq.protect" @change="saveOptions({ protect: $event.target.value })">
+      <label>
+        <span>{{ $t('advanced_eq_protect') }}</span>
+        <select class="select-box" :value="eq.protect" @change="saveOptions({ protect: $event.target.value })">
           <option v-for="id in ['soft', 'limit', 'off']" :key="id" :value="id">{{ $t(id == 'off' ? 'player__sound_effect_reverb_off' : 'advanced_eq_' + id) }}</option>
         </select>
       </label>
     </div>
     <div :class="[$style.line, $style.bands]">
       <button
-        v-for="(item, i) in current.bands" :key="i" type="button" :aria-pressed="selected == i"
-        :title="item.frequency + ' Hz · ' + item.gain + ' dB'" @click="selected = i"
+        v-for="(item, i) in current.bands" :key="i" type="button" :class="$style.band" :aria-pressed="selected == i"
+        :aria-label="`${i + 1} · ${item.frequency} Hz · ${item.gain} dB`" @click="selected = i"
       >{{ i + 1 }}</button>
-      <base-btn min outline :disabled="current.bands.length >= 40" @click="addBand">+ {{ $t('advanced_eq_add') }}</base-btn>
+      <button type="button" class="tool-btn" :disabled="current.bands.length >= 40" @click="addBand">
+        <svg-icon name="ui-plus" />{{ $t('advanced_eq_add') }}
+      </button>
     </div>
     <div :class="$style.line">
-      <label>{{ $t('player__sound_effect_eq_type') }}
-        <select :value="band.type" @change="changeType($event.target.value)">
+      <label>
+        <span>{{ $t('player__sound_effect_eq_type') }}</span>
+        <select class="select-box" :value="band.type" @change="changeType($event.target.value)">
           <option v-for="type in types" :key="type" :value="type">{{ $t('player__sound_effect_eq_type_' + type) }}</option>
         </select>
       </label>
-      <label v-for="field in fields" :key="field.key">{{ field.unit }}
+      <label v-for="field in fields" :key="field.key">
+        <span>{{ $t(field.label) }}</span>
         <input
           type="number" :min="field.min" :max="field.max" step="any" :value="band[field.key]"
           :disabled="field.key == 'gain' && band.type.endsWith('pass')" @change="editNumber($event.target, field.key)"
         >
+        <span v-if="field.unit">{{ field.unit }}</span>
       </label>
-      <label v-if="eq.ms">{{ $t('advanced_eq_channel') }}
-        <select :value="band.channel || 'both'" @change="editBand({ channel: $event.target.value })">
+      <label v-if="eq.ms">
+        <span>{{ $t('advanced_eq_channel') }}</span>
+        <select class="select-box" :value="band.channel || 'both'" @change="editBand({ channel: $event.target.value })">
           <option v-for="channel in ['both', 'mid', 'side']" :key="channel" :value="channel">{{ $t('advanced_eq_' + channel) }}</option>
         </select>
       </label>
     </div>
     <div :class="$style.line">
-      <base-btn
-        v-for="mode in ['solo', 'mute', 'bypass']" :key="mode" min :disabled="!enabled"
-        :aria-pressed="modes[eq.slot][selected] == mode" :outline="modes[eq.slot][selected] != mode" @click="toggleMode(selected, mode)"
-      >{{ $t('advanced_eq_' + mode) }}</base-btn>
+      <button
+        v-for="mode in ['solo', 'mute', 'bypass']" :key="mode" type="button" :class="['tool-btn', $style.toggle]" :disabled="!enabled"
+        :aria-pressed="modes[eq.slot][selected] == mode" @click="toggleMode(selected, mode)"
+      >{{ $t('advanced_eq_' + mode) }}</button>
       <span :class="$style.note">{{ $t('advanced_eq_modes') }}</span>
-      <base-btn min outline :disabled="current.bands.length == 1" @click="removeBand">{{ $t('player__sound_effect_eq_delete') }}</base-btn>
+      <button type="button" class="tool-btn" :disabled="current.bands.length == 1" @click="removeBand">
+        <svg-icon name="ui-trash" />{{ $t('player__sound_effect_eq_delete') }}
+      </button>
     </div>
   </section>
 </template>
@@ -111,9 +130,9 @@ refreshSampleRate()
 const t = useI18n()
 const types = ['peaking', 'lowshelf', 'highshelf', 'lowpass', 'highpass']
 const fields = [
-  { key: 'frequency', unit: 'Hz', min: 20, max: Math.min(20000, (getEffectsSampleRate() ?? 48000) / 2 - 1) },
-  { key: 'gain', unit: 'dB', min: -24, max: 24 },
-  { key: 'q', unit: 'Q', min: 0.1, max: 10 },
+  { key: 'frequency', label: 'player__sound_effect_eq_freq', unit: 'Hz', min: 20, max: Math.min(20000, (getEffectsSampleRate() ?? 48000) / 2 - 1) },
+  { key: 'gain', label: 'player__sound_effect_eq_gain', unit: 'dB', min: -24, max: 24 },
+  { key: 'q', label: 'player__sound_effect_eq_q', unit: '', min: 0.1, max: 10 },
 ]
 const error = ref('')
 const picker = ref(null)
@@ -228,73 +247,192 @@ watch(() => enabled.value && visualAllowed.value && spectrum.value && visible.va
 </script>
 
 <style lang="less" module>
+@import '@renderer/components/common/SoundEffectBtn/controls.less';
+
 .panel {
+  flex: 1 0 auto;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: min(660px, 69vw);
-  font-size: 12px;
+  flex-flow: column nowrap;
+  gap: 10px;
+  font-size: 13px;
 }
+
 .line {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
+  flex-flow: row wrap;
   align-items: center;
-  label {
+  gap: 8px 16px;
+
+  > label {
     display: flex;
-    gap: 4px;
     align-items: center;
+    gap: 6px;
+    color: var(--color-font-label);
   }
-  input[type=number], .name, select, &.bands button[aria-pressed] {
-    color: inherit;
-    background: var(--color-content-background);
-    border: 1px solid var(--color-primary-light-100-alpha-700);
-    border-radius: 4px;
-    padding: 3px 5px;
-    font: inherit;
+
+  input[type="number"], .name {
+    .mixin-field();
   }
-  input[type=number] { width: 72px; }
-  input:disabled { opacity: .45; }
-  .name { flex: 1; min-width: 80px; }
+
+  input[type="number"] {
+    width: 76px;
+    padding-right: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .name {
+    flex: 1 1 0;
+    min-width: 90px;
+    height: 34px;
+  }
+
+  > .name, > :global(.tool-btn) + :global(.tool-btn) {
+    margin-left: -8px;
+  }
+
+  > label :global(.select-box) {
+    min-width: 84px;
+  }
 }
-.bands {
-  gap: 5px;
-  button[aria-pressed] {
-    cursor: pointer;
-    min-width: 25px;
-    &[aria-pressed=true] {
-      color: var(--color-primary-light-1000);
-      background: var(--color-primary);
-    }
-  }
+
+.checks {
+  min-height: 28px;
 }
+
 .note {
-  color: var(--color-font-label);
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 180px;
+  font-size: 13px;
   line-height: 1.45;
+  color: var(--color-font-label);
 }
-.error { color: var(--color-button-font-danger, #d33); }
+
+.error {
+  .mixin-error();
+}
+
+.bands {
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-line);
+}
+
+.band {
+  .mixin-tag();
+  min-width: 34px;
+  height: 34px;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 0 0 1px var(--color-line);
+
+  &[aria-pressed="true"] {
+    font-weight: 550;
+    color: var(--color-on-accent);
+    background-color: var(--color-accent);
+    box-shadow: none;
+  }
+}
+
+.line .toggle[aria-pressed="true"] {
+  color: var(--color-on-accent);
+  background-color: var(--color-accent);
+  box-shadow: none;
+}
+
 .chart {
+  // The side channel: a colour that differs from the accent in every theme and is as easy to see.
+  // The hue is a quoted max() because Less would compute it itself and postcss-calc does not know the "h" in a calc().
+  --color-side: oklch(from var(--color-accent-font) clamp(.55, l, .75) max(c, .13) ~"max(0, h + 150)");
+  flex: none;
   position: relative;
-  height: clamp(94px, 16vh, 135px);
-  background: var(--color-primary-light-100-alpha-900);
-  border-radius: 5px;
+  height: clamp(94px, 13vh, 122px);
+  border-radius: @radius-control;
+  background-color: var(--color-fill);
   overflow: hidden;
+
   canvas, svg {
     position: absolute;
-    inset: 0;
+    top: 0;
+    left: 0;
     width: 100%;
     height: 100%;
   }
-  canvas { color: var(--color-primary); opacity: .22; }
-  text { fill: var(--color-font-label); font-size: 14px; }
-  .midLabel { fill: var(--color-primary-font); }
-  .sideLabel { fill: #c5742e; }
+
+  canvas {
+    color: var(--color-accent-font);
+    opacity: .22;
+  }
+
   path {
     fill: none;
     stroke: var(--color-font-label);
-    &.main { stroke: var(--color-primary); stroke-width: 2; }
-    &.side { stroke: #de8a40; stroke-width: 2; }
+    vector-effect: non-scaling-stroke;
+
+    &.grid {
+      stroke: var(--color-line);
+    }
+    &.main {
+      stroke: var(--color-accent-font);
+      stroke-width: 2;
+    }
+    &.side {
+      stroke: var(--color-side);
+      stroke-width: 2;
+    }
+  }
+
+  // The labels are not part of the drawing, which is stretched to the size of the panel.
+  // Their edge keeps them readable where a curve runs through them.
+  > span {
+    @edge: 0 0 3px var(--color-raised-background);
+    position: absolute;
+    font-size: 12px;
+    line-height: 1;
+    white-space: nowrap;
+    color: var(--color-font-label);
+    text-shadow: @edge, @edge, @edge;
+  }
+}
+
+.chart > .frequency {
+  bottom: 5px;
+  margin-left: 4px;
+}
+
+// Beside their lines, on the far side of the curves
+.chart > .gain {
+  left: 6px;
+  bottom: 75%;
+  margin-bottom: 3px;
+
+  &.low {
+    bottom: auto;
+    top: 75%;
+    margin: 3px 0 0;
+  }
+}
+
+.chart > .legend {
+  top: 7px;
+  right: 10px;
+  display: flex;
+  gap: 14px;
+
+  > span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+
+    &::before {
+      content: '';
+      width: 14px;
+      height: 2px;
+      border-radius: 1px;
+      background-color: var(--color-accent-font);
+    }
+    &.sideName::before {
+      background-color: var(--color-side);
+    }
   }
 }
 </style>

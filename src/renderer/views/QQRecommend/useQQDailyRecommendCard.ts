@@ -36,8 +36,5 @@ export const useQQDailyRecommendCard = ({
     }
   })
 
-  return {
-    card,
-    getKicker: () => 'Daily 30',
-  }
+  return { card }
 }

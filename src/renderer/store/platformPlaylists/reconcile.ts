@@ -2,12 +2,8 @@ import { getListUpdateInfo, setUserListProfile } from '@renderer/utils/data'
 import { createUserList, getUserLists, removeUserList, updateUserList } from '@renderer/store/list/listManage/rendererListManage'
 import { userLists } from '@renderer/store/list/state'
 import { importSourceList } from '@renderer/store/list/importSourceList'
+import { getErrorMessage } from '@renderer/utils/errorMessage'
 import type { PlatformPlaylistFailure, PlatformPlaylistGroupKey } from './types'
-
-export const getPlatformPlaylistErrorMessage = (error: unknown): string => {
-  const message = error instanceof Error ? error.message : String(error)
-  return message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
-}
 
 export const isManagedPlatformPlaylist = (listInfo: LX.List.UserListInfo & { profile?: LX.List.UserListProfile }) => {
   return listInfo.profile?.managed === true && !!listInfo.profile.provider && !!listInfo.profile.kind
@@ -53,7 +49,7 @@ export const syncPlatformPlaylistSongs = async(
         sourceListId: info.sourceListId,
         name: info.name,
         kind: profile.kind,
-        message: getPlatformPlaylistErrorMessage(error),
+        message: getErrorMessage(error),
         hasCache: !!updateInfo[info.id]?.updateTime,
       })
     }

@@ -1,6 +1,8 @@
 import { WIN_MAIN_RENDERER_EVENT_NAME } from '@common/ipcNames'
 import { mainHandle } from '@common/mainIpc'
+import { getListeningOverview, listeningSync } from '@main/modules/sync/listeningTime'
 import type {
+  ListeningOverviewV1,
   ListeningStatsV1,
   PlaybackCheckpointAckV1,
   PlaybackCommitRequestV1,
@@ -141,11 +143,19 @@ export default () => {
     playbackGetResume: () => global.lx.worker.dbService.playbackGetResume(),
   })
 
-  mainHandle<unknown, PlaybackStartResultV1>(WIN_MAIN_RENDERER_EVENT_NAME.playback_start, async({ params }) => handlers.start(params))
-  mainHandle<unknown, PlaybackCheckpointAckV1>(WIN_MAIN_RENDERER_EVENT_NAME.playback_commit, async({ params }) => handlers.commit(params))
+  mainHandle<unknown, PlaybackStartResultV1>(WIN_MAIN_RENDERER_EVENT_NAME.playback_start, async({ params }) => {
+    const result = await handlers.start(params)
+    listeningSync.onLocalChange()
+    return result
+  })
+  mainHandle<unknown, PlaybackCheckpointAckV1>(WIN_MAIN_RENDERER_EVENT_NAME.playback_commit, async({ params }) => {
+    const result = await handlers.commit(params)
+    listeningSync.onLocalChange()
+    return result
+  })
   mainHandle<unknown, PlaybackResumeAckV1>(WIN_MAIN_RENDERER_EVENT_NAME.playback_resume_update, async({ params }) => handlers.resumeUpdate(params))
   mainHandle<unknown, PlaybackCheckpointAckV1>(WIN_MAIN_RENDERER_EVENT_NAME.playback_preplay_failure, async({ params }) => handlers.preplayFailure(params))
   mainHandle<unknown, RecentTrackV1[]>(WIN_MAIN_RENDERER_EVENT_NAME.playback_recent_get, async({ params }) => handlers.recentGet(params))
-  mainHandle<unknown, ListeningStatsV1>(WIN_MAIN_RENDERER_EVENT_NAME.playback_listening_get, async({ params }) => handlers.listeningGet(params))
+  mainHandle<unknown, ListeningOverviewV1>(WIN_MAIN_RENDERER_EVENT_NAME.playback_listening_get, async({ params }) => getListeningOverview(await handlers.listeningGet(params)))
   mainHandle<unknown, PlaybackResumeV1 | null>(WIN_MAIN_RENDERER_EVENT_NAME.playback_resume_get, async({ params }) => handlers.resumeGet(params))
 }

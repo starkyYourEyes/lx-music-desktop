@@ -36,34 +36,44 @@ export default {
   border-radius: @form-radius;
   cursor: pointer;
   padding: 8px 15px;
-  color: var(--color-button-font);
-  outline: none;
-  transition: background-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
-  background-color: var(--color-button-background);
+  color: var(--color-font);
+  background-color: var(--color-surface-background);
+  box-shadow: inset 0 0 0 1px var(--color-line);
   font-size: 14px;
-  box-shadow: 0 6px 16px rgba(31, 38, 35, 0.06);
+  line-height: 1.4;
+
+  &:hover {
+    background-color: var(--color-surface-background-hover);
+  }
+  &:active {
+    background-color: var(--color-fill-strong);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
   &[disabled] {
     opacity: .4;
     cursor: default;
   }
 
+  // One of several that is not the chosen one
   &.outline {
     background-color: transparent;
-  }
+    box-shadow: none;
+    color: var(--color-font-label);
 
-  &:hover {
-    background-color: var(--color-button-background-hover);
-    box-shadow: 0 8px 20px rgba(31, 38, 35, 0.1);
-  }
-  &:active {
-    background-color: var(--color-button-background-active);
-    transform: translateY(1px);
+    &:hover {
+      color: var(--color-font);
+      background-color: var(--color-fill);
+    }
   }
 }
 
 .min {
-  padding: 3px 8px;
-  font-size: 12px;
+  padding: 4px 11px;
+  font-size: 13px;
 }
 
 </style>

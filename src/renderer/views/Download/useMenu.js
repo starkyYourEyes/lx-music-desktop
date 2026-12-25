@@ -3,6 +3,7 @@ import { getMFDetailPage } from '@common/musicFree'
 import musicSdk from '@renderer/utils/musicSdk'
 import { useI18n } from '@renderer/plugins/i18n'
 import { DOWNLOAD_STATUS } from '@common/constants'
+import { canAddToPartyQueue, party } from '@renderer/store/party'
 
 export default ({
   handleStartTask,
@@ -11,6 +12,7 @@ export default ({
   handleOpenFile,
   handlePlayMusic,
   handlePlayMusicLater,
+  handleAddToPartyQueue,
   handleShowMusicAddModal,
   handleSearch,
   handleOpenMusicDetail,
@@ -32,51 +34,19 @@ export default ({
 
   const menus = computed(() => {
     return [
-      {
-        name: t('list__play'),
-        action: 'play',
-        hide: !itemMenuControl.play,
-      },
-      {
-        name: t('list__start'),
-        action: 'start',
-        hide: !itemMenuControl.start,
-      },
-      {
-        name: t('list__pause'),
-        action: 'pause',
-        hide: !itemMenuControl.pause,
-      },
-      {
-        name: t('list__play_later'),
-        action: 'playLater',
-        hide: !itemMenuControl.playLater,
-      },
-      {
-        name: t('list__file'),
-        action: 'file',
-        hide: !itemMenuControl.file,
-      },
-      {
-        name: t('list__add_to'),
-        action: 'addTo',
-        disabled: !itemMenuControl.addTo,
-      },
-      {
-        name: t('list__source_detail'),
-        action: 'sourceDetail',
-        disabled: !itemMenuControl.sourceDetail,
-      },
-      {
-        name: t('list__search'),
-        action: 'search',
-        hide: !itemMenuControl.search,
-      },
-      {
-        name: t('list__remove'),
-        action: 'remove',
-        hide: !itemMenuControl.remove,
-      },
+      { name: t('list__play'), action: 'play', hide: !itemMenuControl.play },
+      { name: t('list__play_later'), action: 'playLater', hide: !itemMenuControl.playLater },
+      { name: t('list__party_queue'), action: 'partyQueue', disabled: !canAddToPartyQueue.value, hide: !party.room },
+      { name: t('list__start'), action: 'start', hide: !itemMenuControl.start },
+      { name: t('list__pause'), action: 'pause', hide: !itemMenuControl.pause },
+
+      { name: t('list__add_to'), action: 'addTo', disabled: !itemMenuControl.addTo },
+      { name: t('list__file'), action: 'file', hide: !itemMenuControl.file },
+
+      { name: t('list__search'), action: 'search', hide: !itemMenuControl.search },
+      { name: t('list__source_detail'), action: 'sourceDetail', hide: !itemMenuControl.sourceDetail },
+
+      { name: t('list__remove'), action: 'remove', hide: !itemMenuControl.remove },
     ]
   })
 
@@ -138,6 +108,9 @@ export default ({
         break
       case 'playLater':
         handlePlayMusicLater(index)
+        break
+      case 'partyQueue':
+        handleAddToPartyQueue(index)
         break
       case 'addTo':
         handleShowMusicAddModal(index)

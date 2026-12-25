@@ -11,7 +11,7 @@ import { playQQDailyRecommend } from '@renderer/store/qqDailyRecommend/action'
 import { QQ_DAILY_RECOMMEND_LIST_ID } from '@renderer/store/qqDailyRecommend/state'
 
 const getListId = (id: string, source: LX.OnlineSource) => `${source}__${id}`
-const getTempListId = (id: string, source: LX.OnlineSource) => source == 'wy' && id == DAILY_RECOMMEND_TEMP_LIST_ID
+export const getTempListId = (id: string, source: LX.OnlineSource) => source == 'wy' && id == DAILY_RECOMMEND_TEMP_LIST_ID
   ? DAILY_RECOMMEND_TEMP_LIST_ID
   : getListId(id, source)
 

@@ -1,83 +1,54 @@
 <template>
-  <material-modal :show="visible" teleport="#view" bg-close @close="closeModal" @after-leave="handleAfterLeave">
-    <main class="scroll" :class="$style.main">
-      <div :class="$style.header">
-        <h2>{{ listName }}</h2>
-      </div>
-      <section>
-        <h3 :class="$style.title">{{ $t('list_sort_modal_by_field') }}</h3>
-        <ul :class="$style.list">
-          <li :class="$style.listItem">
-            <base-checkbox
-              id="list_sort_modal_field_name" v-model="sortField" name="list_sort_modal_field" :aria-label="$t('list_sort_modal_by_name')"
-              need="need" value="name" :disabled="disabledSortFislds" :label="$t('list_sort_modal_by_name')"
-            />
-          </li>
-          <li :class="$style.listItem">
-            <base-checkbox
-              id="list_sort_modal_field_singer" v-model="sortField" name="list_sort_modal_field"
-              need="need" value="singer" :disabled="disabledSortFislds" :label="$t('list_sort_modal_by_singer')"
-            />
-          </li>
-          <li :class="$style.listItem">
-            <base-checkbox
-              id="list_sort_modal_field_album" v-model="sortField" name="list_sort_modal_field"
-              need="need" value="albumName" :disabled="disabledSortFislds" :label="$t('list_sort_modal_by_album')"
-            />
-          </li>
-          <li :class="$style.listItem">
-            <base-checkbox
-              id="list_sort_modal_field_time" v-model="sortField" name="list_sort_modal_field"
-              need="need" value="interval" :disabled="disabledSortFislds" :label="$t('list_sort_modal_by_time')"
-            />
-          </li>
-          <li :class="$style.listItem">
-            <base-checkbox
-              id="list_sort_modal_field_source" v-model="sortField" name="list_sort_modal_field"
-              need="need" value="source" :disabled="disabledSortFislds" :label="$t('list_sort_modal_by_source')"
-            />
-          </li>
-        </ul>
+  <material-modal
+    :show="visible" :title="$t('list_sort_modal__title', { name: listName })" teleport="#view" bg-close
+    width="30rem" max-width="90%" max-height="90%" @close="closeModal" @after-leave="handleAfterLeave"
+  >
+    <main class="modal-body scroll">
+      <section role="radiogroup" aria-labelledby="list_sort_modal_field">
+        <h3 id="list_sort_modal_field" :class="$style.title">{{ $t('list_sort_modal_by_field') }}</h3>
+        <div :class="$style.options">
+          <base-checkbox
+            v-for="field in fields" :id="`list_sort_modal_field_${field.id}`" :key="field.id" v-model="sortField" :class="$style.option"
+            name="list_sort_modal_field" need :value="field.value" :label="$t(field.label)" :disabled="sortType == 'random'"
+          />
+        </div>
       </section>
-      <section>
-        <h3 :class="$style.title">{{ $t('list_sort_modal_by_type') }}</h3>
-        <ul :class="$style.list">
-          <li :class="$style.listItem">
-            <base-checkbox
-              id="list_sort_modal_type_up" v-model="sortType" name="list_sort_modal_type"
-              need="need" value="up" :label="$t('list_sort_modal_by_up')"
-            />
-          </li>
-          <li :class="$style.listItem">
-            <base-checkbox
-              id="list_sort_modal_type_down" v-model="sortType" name="list_sort_modal_type"
-              need="need" value="down" :label="$t('list_sort_modal_by_down')"
-            />
-          </li>
-          <li :class="$style.listItem">
-            <base-checkbox
-              id="list_sort_modal_type_random" v-model="sortType" name="list_sort_modal_type"
-              need="need" value="random" :label="$t('list_sort_modal_by_random')"
-            />
-          </li>
-        </ul>
+      <section role="radiogroup" aria-labelledby="list_sort_modal_type">
+        <h3 id="list_sort_modal_type" :class="$style.title">{{ $t('list_sort_modal_by_type') }}</h3>
+        <div :class="$style.options">
+          <base-checkbox
+            v-for="type in types" :id="`list_sort_modal_type_${type.value}`" :key="type.value" v-model="sortType" :class="$style.option"
+            name="list_sort_modal_type" need :value="type.value" :label="$t(type.label)"
+          />
+        </div>
       </section>
-      <div :class="$style.footer">
-        <base-btn :class="$style.btn" @click="closeModal">{{ $t('btn_cancel') }}</base-btn>
-        <base-btn :class="$style.btn" @click="handleSort">{{ $t('btn_confirm') }}</base-btn>
-      </div>
+      <p class="tip" :class="$style.tip">{{ $t('list_sort_modal__tip') }}</p>
     </main>
+    <template #footer>
+      <button type="button" class="pill-btn" @click="closeModal">{{ $t('btn_cancel') }}</button>
+      <button type="button" class="pill-btn primary" :disabled="!canSort" @click="handleSort">{{ $t('btn_confirm') }}</button>
+    </template>
   </material-modal>
 </template>
 
 <script>
 import { ref, computed, watch, onBeforeUnmount } from '@common/utils/vueTools'
 import { retainMusicList } from '@renderer/store/list/listManage/state'
-// import { dialog } from '@renderer/plugins/Dialog'
 import { getListMusics, updateListMusicsPosition } from '@renderer/store/list/action'
-import { useI18n } from '@root/lang'
-import { LIST_IDS } from '@common/constants'
+import { useListName } from '../listName'
 
+const fields = [
+  { id: 'name', value: 'name', label: 'list_sort_modal_by_name' },
+  { id: 'singer', value: 'singer', label: 'list_sort_modal_by_singer' },
+  { id: 'album', value: 'albumName', label: 'list_sort_modal_by_album' },
+  { id: 'time', value: 'interval', label: 'list_sort_modal_by_time' },
+  { id: 'source', value: 'source', label: 'list_sort_modal_by_source' },
+]
+const types = [
+  { value: 'up', label: 'list_sort_modal_by_up' },
+  { value: 'down', label: 'list_sort_modal_by_down' },
+  { value: 'random', label: 'list_sort_modal_by_random' },
+]
 
 export default {
   props: {
@@ -98,9 +69,9 @@ export default {
       releaseList = visible ? retainMusicList(id) : () => {}
     }, { immediate: true, flush: 'sync' })
     onBeforeUnmount(() => { releaseList() })
-    const t = useI18n()
     const sortField = ref('')
     const sortType = ref('')
+    const canSort = computed(() => !!sortType.value && (!!sortField.value || sortType.value == 'random'))
     const closeModal = () => {
       emit('update:visible', false)
     }
@@ -108,51 +79,28 @@ export default {
       sortField.value = ''
       sortType.value = ''
     }
-    const verify = () => {
-      return !!sortType.value && (!!sortField.value || sortType.value == 'random')
-    }
     const handleSort = async() => {
-      if (!verify()) return
+      if (!canSort.value) return
       const release = retainMusicList(props.listInfo.id)
       try {
-      // if (!await dialog.confirm({
-      //   message: t('list_sort_modal_tip_confirm'),
-      //   cancelButtonText: t('cancel_button_text'),
-      //   confirmButtonText: t('confirm_button_text'),
-      // })) return
-
         let list = [...(await getListMusics(props.listInfo.id))]
         list = await window.lx.worker.main.sortListMusicInfo(list, sortType.value, sortField.value, window.i18n.locale)
-        console.log(sortType.value, sortField.value)
 
         closeModal()
         await updateListMusicsPosition({ listId: props.listInfo.id, position: 0, ids: list.map(m => m.id) })
       } finally { release() }
     }
 
-    const listName = computed(() => {
-      switch (props.listInfo.id) {
-        case LIST_IDS.DEFAULT:
-          return t(props.listInfo.name)
-        case LIST_IDS.LOVE:
-          return t(props.listInfo.name)
-        default:
-          return props.listInfo.name
-      }
-    })
-
-    const disabledSortFislds = computed(() => {
-      return sortType.value == 'random'
-    })
-
     return {
+      fields,
+      types,
       sortField,
       sortType,
-      disabledSortFislds,
+      canSort,
       closeModal,
       handleSort,
       handleAfterLeave,
-      listName,
+      listName: useListName(props),
     }
   },
 }
@@ -162,58 +110,32 @@ export default {
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
-.header {
-  flex: none;
-  padding: 15px;
-  text-align: center;
-  h2 {
-    color: var(--color-font);
-    word-break: break-all;
-  }
-}
-
-.main {
-  padding: 0 15px;
-  width: 360px;
-  display: flex;
-  flex-flow: column nowrap;
-  min-height: 0;
-  // max-height: 100%;
-  // overflow: hidden;
-}
 .title {
-  font-size: 14px;
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 550;
   color: var(--color-font-label);
-  padding: 10px 0 8px;
 }
-.list {
-  display: flex;
-  flex-flow: row wrap;
+
+.options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0 -10px 14px;
   font-size: 14px;
 }
-.listItem {
-  width: (100% / 2);
-  padding-left: 10px;
-  margin-bottom: 8px;
-  box-sizing: border-box;
-}
-.footer {
-  margin: 20px 0 15px auto;
-}
-.btn {
-  // box-sizing: border-box;
-  // margin-left: 15px;
-  // margin-bottom: 15px;
-  // height: 36px;
-  // line-height: 36px;
-  // padding: 0 10px !important;
-  min-width: 70px;
-  // .mixin-ellipsis-1();
 
-  +.btn {
-    margin-left: 10px;
-  }
+// The whole field of an option can be clicked, not only its text.
+.option label {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: @radius-control;
+  cursor: pointer;
+}
+.option input:not([disabled]) + label:hover {
+  background-color: var(--color-fill);
 }
 
-
+.tip {
+  font-size: 13px;
+}
 </style>

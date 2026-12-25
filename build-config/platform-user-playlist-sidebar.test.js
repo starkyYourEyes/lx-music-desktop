@@ -48,6 +48,7 @@ const renderSidebar = async(compiled, groups) => {
     listSidebarStyle: {},
     isModDown: false,
     listId: '',
+    playingListId: null,
     rightClickItemId: null,
     fetchingListStatus: {},
     loveList: { id: 'love', name: 'Love' },
@@ -86,7 +87,7 @@ const renderSidebar = async(compiled, groups) => {
   }
   let tree
   const app = createSSRApp({ render: () => { tree = compiled.render.call(context, context, []); return tree } })
-  for (const name of ['base-input', 'base-menu', 'DuplicateMusicModal', 'ListSortModal', 'ListUpdateModal']) app.component(name, { render: () => null })
+  for (const name of ['svg-icon', 'common-cover-image', 'material-playing-bars', 'base-input', 'base-menu', 'DuplicateMusicModal', 'ListSortModal', 'ListUpdateModal']) app.component(name, { render: () => null })
   const html = await renderToString(app)
   return { tree, html, retries }
 }
@@ -104,7 +105,7 @@ test('compiled platform status binds its layout, preserves error details and ret
   assert.equal(status.props.title, group.errorMessage)
   const button = walkNodes(row, node => node.type == 'button')[0]
   assert.equal(button.props['aria-label'], 'Retry')
-  assert.equal(walkNodes(button, node => node.type == 'use')[0].props['xlink:href'], '#icon-refresh')
+  assert.equal(walkNodes(button, node => node.props?.name == 'ui-sync').length, 1)
   button.props.onClick()
   assert.deepEqual(retries, [['netease', 'created']])
   const rules = {}

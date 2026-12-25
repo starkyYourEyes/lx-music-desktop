@@ -1,54 +1,42 @@
 <template>
-  <button v-if="enabled" :class="[$style.btn, { [$style.active]: audible }]" :aria-label="audible ? `${$t('player__sound_effect')} · ${$t('player__sound_effect_active')}` : $t('player__sound_effect')" @click="visible = true">
-    <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" width="90%" viewBox="0 0 24 24" space="preserve">
-      <use xlink:href="#icon-tune-variant" />
-    </svg>
+  <button v-if="enabled" type="button" class="icon-btn" :class="{ [$style.audible]: audible }" :aria-label="audible ? `${$t('player__sound_effect')} · ${$t('player__sound_effect_active')}` : $t('player__sound_effect')" @click="visible = true">
+    <svg-icon name="ui-sliders" />
   </button>
-  <material-modal v-if="enabled" :show="visible" bg-close="bg-close" :teleport="teleport" @close="visible = false">
+  <material-modal
+    v-if="enabled" :show="visible" :title="$t('player__sound_effect')" bg-close :teleport="teleport"
+    width="46rem" max-width="92%" height="min(37rem, 92%)" max-height="92%" @close="visible = false"
+  >
     <header :class="$style.top">
       <SoundEffectMode compact />
-      <span :class="$style.device" :title="$t('player__sound_effect_device_memory_tip')">
-        <svg-icon name="headphones" :class="$style.deviceIcon" />
+      <span :class="$style.device" :aria-label="`${soundEffectState.deviceLabel || $t('player__sound_effect_device_default')}\n${$t('player__sound_effect_device_memory_tip')}`">
+        <svg-icon name="ui-headphones" :class="$style.deviceIcon" />
         <span :class="$style.deviceName">{{ soundEffectState.deviceLabel || $t('player__sound_effect_device_default') }}</span>
       </span>
       <SceneBar />
     </header>
-    <div :class="$style.tabs" role="tablist">
-      <button
-        v-for="tab in tabs"
-        :key="tab"
-        type="button"
-        role="tab"
-        :class="[$style.tab, { [$style.tabActive]: tab == panelTab }]"
-        :aria-selected="tab == panelTab"
-        @click="handleTab(tab)"
-      >
-        {{ $t(`player__sound_effect_tab_${tab}`) }}
-      </button>
-    </div>
+    <base-tab
+      :class="$style.tabs" :list="tabs.map(id => ({ id, label: $t(`player__sound_effect_tab_${id}`) }))"
+      :model-value="panelTab" @update:model-value="handleTab"
+    />
     <div v-if="isEffectsMode" :class="['scroll', $style.page]" role="tabpanel">
       <template v-if="panelTab == 'advanced'">
         <AdvancedEq v-if="visible" />
       </template>
-      <button v-else-if="panelTab == 'eq' && advanced" type="button" :class="$style.tab" @click="handleTab('advanced')">
-        {{ $t('advanced_eq_active') }}
-      </button>
+      <common-empty-state v-else-if="panelTab == 'eq' && advanced" :class="$style.notice" icon="ui-sliders" :message="$t('advanced_eq_active')">
+        <button type="button" class="pill-btn" @click="handleTab('advanced')">{{ $t('advanced_eq_open') }}</button>
+      </common-empty-state>
       <EqualizerTab v-else-if="panelTab == 'eq'" />
       <SpaceTab v-else-if="panelTab == 'space'" />
       <PitchShifter v-else />
     </div>
-    <p v-else :class="$style.disabledTip">{{ $t('player__sound_effect_mode_original_edit_tip') }}</p>
+    <common-empty-state v-else :class="$style.notice" icon="ui-sliders" :message="$t('player__sound_effect_mode_original_edit_tip')">
+      <button type="button" class="pill-btn primary" @click="turnOn">{{ $t('player__sound_effect_mode_turn_on') }}</button>
+    </common-empty-state>
   </material-modal>
 </template>
 
 <script setup>
 import { computed, defineAsyncComponent, ref, watch } from '@common/utils/vueTools'
-// import useNextTogglePlay from '@renderer/utils/compositions/useNextTogglePlay'
-// import useToggleDesktopLyric from '@renderer/utils/compositions/useToggleDesktopLyric'
-// import { musicInfo, playMusicInfo } from '@renderer/store/player/state'
-// import { saveVolumeIsMute } from '@renderer/store/setting'
-// import { volume, isMute } from '@renderer/store/player/volume'
-// import fs from 'node:fs'
 import EqualizerTab from './EqualizerTab.vue'
 import SpaceTab from './SpaceTab.vue'
 import PitchShifter from './PitchShifter.vue'
@@ -85,118 +73,81 @@ const handleTab = tab => {
   updateSetting({ 'player.soundEffect.panelTab': tab })
 }
 const isEffectsMode = computed(() => appSetting['player.soundEffect.mode'] == 'effects')
-
+const turnOn = () => {
+  updateSetting({ 'player.soundEffect.mode': 'effects' })
+}
 </script>
 
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
-.btn {
+// A dot on the button while an effect can be heard.
+.audible {
   position: relative;
-  // color: var(--color-button-font);
-  justify-content: center;
-  align-items: center;
-  transition: color @transition-normal;
-  cursor: pointer;
-  background-color: transparent;
-  border: none;
-  width: 24px;
-  display: flex;
-  flex-flow: column nowrap;
-  padding: 0;
 
-  svg {
-    transition: opacity @transition-fast;
-    opacity: .6;
-    filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.2));
-  }
-  &.active:after {
-    .mixin-after();
+  &::after {
+    content: '';
     position: absolute;
-    top: 0;
-    right: 0;
+    top: 6px;
+    right: 6px;
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background-color: var(--color-primary);
-  }
-  &:hover {
-    svg {
-      opacity: .9;
-    }
-  }
-  &:active {
-    svg {
-      opacity: 1;
-    }
+    background-color: var(--color-accent-font);
   }
 }
 
 .top {
+  flex: none;
   display: flex;
   flex-flow: row nowrap;
   align-items: center;
-  gap: 10px;
-  padding: 10px 15px 6px;
-  min-width: 0;
+  gap: 14px;
+  padding: 0 @modal-padding 8px;
 }
+
+// Which output the settings below are kept for
 .device {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
-  max-width: 130px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 12px;
+  gap: 6px;
+  max-width: 150px;
+  font-size: 13px;
   color: var(--color-font-label);
 }
 .deviceName {
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  .mixin-ellipsis-1();
 }
 .deviceIcon {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
 }
+
 .tabs {
-  display: flex;
-  gap: 4px;
-  padding: 0 15px;
-  border-bottom: 1px solid var(--color-primary-light-100-alpha-700);
+  flex: none;
+  padding: 0 @modal-padding;
+  border-bottom: 1px solid var(--color-line);
 }
-.tab {
-  border: none;
-  background: transparent;
-  color: var(--color-font-label);
-  padding: 6px 14px;
-  font-size: 13px;
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-  &.tabActive {
-    color: var(--color-primary-font);
-    border-bottom-color: var(--color-primary);
-  }
-}
+
 .page {
+  flex: auto;
   display: flex;
   flex-flow: column nowrap;
-  gap: 15px;
-  padding: 15px;
   min-height: 0;
+  padding: 16px (@modal-padding - 6px) 20px @modal-padding;
+  scrollbar-gutter: stable; // 6 px wide, the page keeps its width when one of its tabs is longer
 }
 
-.disabledTip {
-  padding: 25px 20px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--color-font-label);
-  text-align: center;
+.notice {
+  flex: auto;
 }
 
+@media (max-height: 640px) {
+  .page {
+    padding-top: 12px;
+    padding-bottom: 14px;
+  }
+}
 </style>

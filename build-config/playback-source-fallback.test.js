@@ -1557,3 +1557,183 @@ test('exhausted online sources fall back to best local completed audio cache wit
   assert.equal(session.accept(fallback.candidateId), 'accepted')
   assert.equal(session.cacheCommits.length, 0)
 })
+
+test('a local copy better than the chosen quality still plays once every source has failed, except in strict mode', async() => {
+  const download = { isComplate: true, metadata: { musicInfo: flacMusic, quality: 'flac' } }
+  const queries = []
+  const play = async options => {
+    const harness = createMusicFacadeHarness({ requestedQuality: '128k', ...options })
+    const { session } = await harness.createAppPlaybackRequest({ musicInfo: flacMusic, reason: 'initial' })
+    const { url, quality } = await session.nextCandidate()
+    return { url, quality }
+  }
+  const cached = {
+    findBestAudioCacheComplete: async query => {
+      queries.push(query)
+      return { filePath: '/cache/best.flac', quality: 'flac', ext: 'flac' }
+    },
+  }
+
+  assert.deepEqual(await play({ downloadList: [download] }), { url: 'encoded:D:\\downloads\\song.mp3', quality: 'flac' })
+  assert.deepEqual(await play(cached), { url: 'encoded:/cache/best.flac', quality: 'flac' })
+  assert.deepEqual(queries, [{ provider: 'wy', sourceTrackId: 'song' }])
+  await assert.rejects(play({ ...cached, downloadList: [download], strictQuality: true }), { scope: 'session' })
+})
+
+test('after a restart, finished downloads play from disk although the download list was never opened', async() => {
+  const { songsFrom } = require('../scripts/test-utils/load-ts-module')(
+    require('node:path').join(__dirname, '../src/main/modules/musicFree/adapter.ts'),
+  )
+  const [mfMusic] = songsFrom('a'.repeat(32), [{ id: 7, title: 'Song' }])
+  const file = { url: 'encoded:D:\\downloads\\song.mp3', quality: 'flac' }
+  const lookups = []
+  const request = async(musicInfo, options) => createMusicFacadeHarness({
+    downloadTasksGet: async id => {
+      lookups.push(id)
+      return [{ isComplate: true, metadata: { musicInfo, quality: 'flac' } }]
+    },
+    ...options,
+  }).createAppPlaybackRequest({ musicInfo, reason: 'initial' })
+
+  // The chosen quality is on disk, so no source is asked.
+  for (const musicInfo of [flacMusic, mfMusic]) {
+    const { kind, resource } = await request(musicInfo, { requestedQuality: 'flac' })
+    assert.equal(kind, 'direct')
+    assert.deepEqual({ url: resource.url, quality: resource.quality }, file)
+  }
+  // Another quality is on disk. It is the last resort once every source has failed.
+  const { session } = await request(flacMusic, { requestedQuality: '128k' })
+  const { url, quality } = await session.nextCandidate()
+  assert.deepEqual({ url, quality }, file)
+  // Only these two songs were looked up, never the whole history.
+  assert.deepEqual([...new Set(lookups)], [flacMusic.id, mfMusic.id])
+})
+
+test('download records that cannot be read do not keep a song from playing', async() => {
+  const { kind } = await createMusicFacadeHarness({
+    downloadTasksGet: async() => { throw new Error('database is locked') },
+  }).createAppPlaybackRequest({ musicInfo: flacMusic, reason: 'initial' })
+  assert.equal(kind, 'session')
+})
+
+// Breaks when a stand-in from another platform is cached as the song itself: every later play would
+// take that file, often a live or cover version, and never ask the song's own source again.
+test('the audio cache files a stream under the track it comes from', async() => {
+  const play = async request => {
+    const registered = []
+    const session = createSessionHarness({
+      sourceIds: ['a'],
+      matched: [matchedTx],
+      request,
+      audioStreamCache: {
+        async registerStream({ provider, sourceTrackId, musicInfo }) {
+          registered.push({ provider, sourceTrackId, musicInfo })
+          return null
+        },
+        async confirmStream() {},
+        async abortStream() {},
+      },
+    })
+    session.accept((await session.nextCandidate()).candidateId)
+    return registered
+  }
+  const media = { url: 'https://cdn.example.com/song.mp3', quality: '128k' }
+
+  assert.deepEqual(await play(async() => media), [
+    { provider: 'wy', sourceTrackId: 'song', musicInfo: onlineMusic },
+  ])
+  assert.deepEqual(await play(async({ musicInfo }) => {
+    if (musicInfo.source == 'wy') throw playbackError('candidate', 'emptyUrl', 'a')
+    return media
+  }), [
+    { provider: 'tx', sourceTrackId: 'song-tx', musicInfo: matchedTx },
+  ])
+})
+
+test('a stand-in plays offline from the cache, but never instead of a song that works again', async() => {
+  const files = new Map()
+  const matches = new Map()
+  const streams = []
+  let working = ['tx']
+  const fileOf = ({ provider, sourceTrackId }) => files.get(`${provider}:${sourceTrackId}`) ?? null
+  const harness = createMusicFacadeHarness({
+    fallbacks: [],
+    adapter: {
+      async getCapabilities() {
+        const capability = { actions: ['musicUrl'], qualitys: ['320k'] }
+        return { sources: { wy: capability, tx: capability } }
+      },
+      async getMusicUrl({ musicInfo, quality }) {
+        if (!working.includes(musicInfo.source)) throw playbackError('candidate', 'request')
+        return { url: `https://cdn.example.com/${musicInfo.id}.mp3`, resolvedQuality: quality }
+      },
+    },
+    // Like the real search, it finds nothing without a network instead of failing.
+    findCandidates: async() => working.length ? [matchedTx] : [],
+    ipc: {
+      registerAudioCacheStream: async input => {
+        const token = String(streams.push(input) - 1)
+        return { token, proxyUrl: `http://127.0.0.1:45555/audio-cache/${token}` }
+      },
+      // Every song is heard to its end, so its file is complete.
+      confirmAudioCacheStream: async token => {
+        const { provider, sourceTrackId, quality } = streams[token]
+        files.set(`${provider}:${sourceTrackId}`, { filePath: `/cache/${sourceTrackId}.mp3`, quality, ext: 'mp3' })
+      },
+      lookupAudioCacheComplete: async input => fileOf(input)?.quality == input.quality ? fileOf(input) : null,
+      findBestAudioCacheComplete: async input => fileOf(input),
+      // Like the real store, it forgets the song when it is given an empty list.
+      putOtherSourcesInCache: async({ originalProvider, originalTrackId }, candidates) => {
+        matches.set(`${originalProvider}:${originalTrackId}`, candidates)
+      },
+      getOtherSourcesFromCache: async({ originalProvider, originalTrackId }) =>
+        matches.get(`${originalProvider}:${originalTrackId}`) ?? [],
+    },
+  })
+  const play = async() => {
+    const { resource, session } = await harness.createAppPlaybackRequest({ musicInfo: onlineMusic, reason: 'initial' })
+    if (resource) return resource.url
+    const candidate = await session.nextCandidate()
+    session.accept(candidate.candidateId)
+    return candidate.upstreamUrl ?? candidate.url
+  }
+
+  assert.equal(await play(), 'https://cdn.example.com/song-tx.mp3')
+  working = []
+  assert.equal(await play(), 'encoded:/cache/song-tx.mp3')
+  assert.equal(await play(), 'encoded:/cache/song-tx.mp3')
+  working = ['wy', 'tx']
+  assert.equal(await play(), 'https://cdn.example.com/song.mp3')
+})
+
+test('with every source down, a song plays its own file first, then the closest known match on disk', async() => {
+  const play = async({ cached = {}, downloaded = [] }) => {
+    const harness = createMusicFacadeHarness({
+      resolveDownloadFilePath: async item => `/downloads/${item.metadata.musicInfo.id}.flac`,
+      findBestAudioCacheComplete: async({ provider, sourceTrackId }) => {
+        const quality = cached[`${provider}:${sourceTrackId}`]
+        return quality ? { filePath: `/cache/${sourceTrackId}.mp3`, quality, ext: 'mp3' } : null
+      },
+      downloadTasksGet: async id => downloaded
+        .filter(musicInfo => musicInfo.id == id)
+        .map(musicInfo => ({ isComplate: true, metadata: { musicInfo, quality: 'flac' } })),
+      ipc: {
+        getOtherSourcesFromCache: async({ originalProvider, originalTrackId }) =>
+          originalProvider == 'wy' && originalTrackId == 'song' ? [matchedTx, matchedKg] : [],
+      },
+    })
+    const { session } = await harness.createAppPlaybackRequest({ musicInfo: onlineMusic, reason: 'initial' })
+    return (await session.nextCandidate()).url
+  }
+
+  // Of its own two files, the better one.
+  assert.equal(await play({ cached: { 'wy:song': '320k' }, downloaded: [onlineMusic] }), 'encoded:/downloads/song.flac')
+  assert.equal(await play({ cached: { 'wy:song': 'flac24bit' }, downloaded: [onlineMusic] }), 'encoded:/cache/song.mp3')
+  // Its own low-quality file is still the right song.
+  assert.equal(await play({ cached: { 'wy:song': '128k', 'tx:song-tx': 'flac' } }), 'encoded:/cache/song.mp3')
+  // The matches are ordered by how well they fit, which counts for more than quality.
+  assert.equal(await play({ cached: { 'tx:song-tx': '128k', 'kg:song-kg': 'flac' } }), 'encoded:/cache/song-tx.mp3')
+  assert.equal(await play({ cached: { 'kg:song-kg': '128k' } }), 'encoded:/cache/song-kg.mp3')
+  assert.equal(await play({ downloaded: [matchedTx] }), 'encoded:/downloads/song-tx.flac')
+  await assert.rejects(play({}), { scope: 'session' })
+})

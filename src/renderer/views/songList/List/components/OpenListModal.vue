@@ -1,53 +1,55 @@
 <template>
-  <material-modal :show="props.modelValue" teleport="#view" width="60%" @close="emit('update:model-value', $event)" @after-enter="$refs.input.focus()">
-    <main class="scroll" :class="$style.main">
-      <h2>{{ $t('songlist__import_input_title') }}</h2>
-      <div :class="$style.inputContent">
-        <base-selection v-model="source" :class="$style.select" :list="props.sourceList" item-key="id" item-name="name" />
+  <material-modal
+    :show="props.modelValue" :title="$t('songlist__import_input_title')" teleport="#view" width="38rem" max-width="90%" max-height="90%"
+    @close="emit('update:model-value', $event)" @after-enter="$refs.input.focus()"
+  >
+    <main class="modal-body scroll">
+      <div :class="$style.form">
+        <base-selection v-model="source" :list="sourceList" item-key="id" item-name="name" />
         <base-input
           ref="input"
           v-model.trim="text"
-          :class="$style.input"
+          class="ignore-esc" :class="$style.input"
           :placeholder="$t('songlist__import_input_tip')"
-          @submit="handleSubmit"
+          @submit="handleSubmit" @keydown.esc="$event.isComposing || emit('update:model-value', false)"
         />
       </div>
-      <div :class="$style.footer">
-        <div :class="$style.tips">
-          <ul>
-            <li>{{ $t('songlist__import_input_tip_1') }}</li>
-            <li>{{ $t('songlist__import_input_tip_2') }}</li>
-            <li>{{ $t('songlist__import_input_tip_3') }}</li>
-            <li>
-              {{ $t('songlist__import_input_tip_4') }}
-              <span
-                class="hover underline"
-                :aria-label="projectIdentity.repositoryUrl + '#readme'"
-                @click="openUrl(projectIdentity.repositoryUrl + '#readme')"
-              >项目说明</span>
-            </li>
-          </ul>
-        </div>
-        <base-btn :class="$style.btn" @click="handleSubmit">{{ $t('songlist__import_input_btn_confirm') }}</base-btn>
-      </div>
+      <ul :class="$style.tips">
+        <li>{{ $t('songlist__import_input_tip_1') }}</li>
+        <li>{{ $t('songlist__import_input_tip_2') }}</li>
+        <li>{{ $t('songlist__import_input_tip_3') }}</li>
+        <li>
+          {{ $t('songlist__import_input_tip_4') }}
+          <span
+            class="hover underline"
+            :aria-label="projectIdentity.repositoryUrl + '#readme'"
+            @click="openUrl(projectIdentity.repositoryUrl + '#readme')"
+          >项目说明</span>
+        </li>
+      </ul>
     </main>
+    <template #footer>
+      <button type="button" class="pill-btn" @click="emit('update:model-value', false)">{{ $t('btn_cancel') }}</button>
+      <button type="button" class="pill-btn primary" :disabled="!text" @click="handleSubmit">{{ $t('songlist__import_input_btn_confirm') }}</button>
+    </template>
   </material-modal>
 </template>
 
 <script setup>
-import { openSongListInputInfo } from '@renderer/store/songList/state'
+import { sourceNames } from '@renderer/store'
+import { openSongListInputInfo, sources } from '@renderer/store/songList/state'
 import { setOpenSongListInputInfo } from '@renderer/store/songList/action'
-import { ref, watch } from '@common/utils/vueTools'
+import { computed, ref, watch } from '@common/utils/vueTools'
 import { useRoute, useRouter } from '@common/utils/vueRouter'
 import { openUrl } from '@common/utils/electron'
 import { PROJECT_IDENTITY } from '@common/projectIdentity'
 
+// A shared link says which platform it is from, an ID does not.
+const LINK_HOSTS = { '163.com': 'wy', '163cn.tv': 'wy', 'y.qq.com': 'tx', 'kugou.com': 'kg', 'kuwo.cn': 'kw', 'migu.cn': 'mg' }
+const getLinkSource = text => LINK_HOSTS[/\b(?:163\.com|163cn\.tv|y\.qq\.com|kugou\.com|kuwo\.cn|migu\.cn)\b/i.exec(text)?.[0].toLowerCase()]
+
 const props = defineProps({
   modelValue: Boolean,
-  sourceList: {
-    type: Array,
-    required: true,
-  },
 })
 
 const emit = defineEmits(['update:model-value'])
@@ -56,18 +58,23 @@ const router = useRouter()
 const route = useRoute()
 const text = ref('')
 const source = ref('')
+const sourceList = computed(() => sources.map(id => ({ id, name: sourceNames.value[id] })))
 const projectIdentity = PROJECT_IDENTITY
 
 watch(() => props.modelValue, (visible) => {
-  if (!visible) return
-  source.value = openSongListInputInfo.source || route.query.source
-  // text.value = openSongListInputInfo.text
+  if (!visible || text.value) return // what was typed last time is still there, and so is its platform
+  // Many pages beside the sidebar are not about a single platform.
+  source.value = [openSongListInputInfo.source, route.query.source].find(id => sources.includes(id)) ?? sources[0]
+})
+watch(text, text => {
+  const linkSource = getLinkSource(text)
+  if (linkSource) source.value = linkSource
 })
 
 const handleSubmit = () => {
   if (!text.value.length) return
   setOpenSongListInputInfo(text.value, source.value)
-  void router.push({
+  void router[route.path == '/songList/detail' ? 'replace' : 'push']({
     path: '/songList/detail',
     query: {
       source: source.value,
@@ -75,98 +82,34 @@ const handleSubmit = () => {
       refresh: 'true',
     },
   })
+  text.value = ''
+  // The keyboard goes on in the playlist and not on the button that opened the dialog, where space would open it again.
+  document.activeElement?.blur()
+  emit('update:model-value', false)
 }
 
 </script>
 
-
 <style lang="less" module>
-@import '@renderer/assets/styles/layout.less';
-
-.main {
-  padding: 0 15px;
-  // max-width: 530px;
-  // min-width: 300px;
+.form {
   display: flex;
-  flex-flow: column nowrap;
-  min-height: 0;
-  // max-height: 100%;
-  // overflow: hidden;
-  h2 {
-    font-size: 14px;
-    color: var(--color-font);
-    line-height: 1.3;
-    word-break: break-all;
-    // text-align: center;
-    padding: 15px 0 8px;
-  }
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 14px;
 }
-.inputContent {
-  display: flex;
-  flex-flow: row nowrap;
-}
-.select {
-  width: auto;
-  :global {
-    .label-content {
-      height: 100%;
-      border-top-right-radius: 0;
-      border-bottom-right-radius: 0;
-    }
 
-    .selection-list {
-      li {
-        // background-color: var(--color-main-background);
-        text-align: center;
-        line-height: 32px;
-        font-size: 13px;
-        &:hover {
-          background-color: var(--color-button-background-hover);
-        }
-        &:active {
-          background-color: var(--color-button-background-active);
-        }
-      }
-    }
-  }
-}
 .input {
   flex: auto;
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-  // width: 100%;
-  // height: 26px;
-  padding: 8px 8px;
-  color: var(--color-font);
-}
-.footer {
-  margin: 50px 0 15px;
-  display: flex;
-  flex-flow: row nowrap;
-  align-items: flex-end;
+  min-width: 0;
+  height: 34px;
+  padding: 0 12px;
+  font-size: 14px;
 }
 
 .tips {
-  flex: auto;
-  font-size: 12px;
-  color: var(--color-font);
-  line-height: 1.5;
-  ul {
-    list-style: decimal;
-    padding-left: 15px;
-  }
+  list-style: disc;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--color-font-label);
 }
-
-.btn {
-  // box-sizing: border-box;
-  // margin-left: 15px;
-  // margin-bottom: 15px;
-  // height: 36px;
-  // line-height: 36px;
-  // padding: 0 10px !important;
-  min-width: 80px;
-  // .mixin-ellipsis-1();
-}
-
-
 </style>

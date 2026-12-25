@@ -2,6 +2,7 @@ import Lyric from '@common/utils/lyric-font-player'
 import { acquireAnalyser, getCurrentTime as getPlayerCurrentTime } from '@renderer/plugins/player'
 import { isFeatureEnabled } from '@common/performance/featurePolicy'
 import { lyric, setLines, setOffset, setTempOffset, setText } from '@renderer/store/player/lyric'
+import { playbackRate } from '@renderer/store/player/playbackRate'
 import { isPlay, musicInfo } from '@renderer/store/player/state'
 import { setStatusText } from '@renderer/store/player/action'
 import { markRawList, watch } from '@common/utils/vueTools'
@@ -58,6 +59,8 @@ export const sendDesktopLyricInfo = (info: LX.DesktopLyric.LyricActions, transfe
 const handleDesktopLyricMessage = (action: LX.DesktopLyric.WinMainActions) => {
   switch (action) {
     case 'get_info':
+      // 一起听时不是设置里的倍速，歌词窗口自己不知道
+      sendDesktopLyricInfo({ action: 'set_playbackRate', data: playbackRate.value })
       sendDesktopLyricInfo({
         action: 'set_info',
         data: {
@@ -149,6 +152,16 @@ export const init = () => {
   })
 }
 
+/** For a page that has just got the lines, or whose stage is another one now. */
+export const refreshLyric = () => {
+  lrc.refresh()
+}
+
+/** Where the copies of the line that is sung go, see lyric-font-player. */
+export const setLyricStage: Lyric['setStage'] = getStage => {
+  lrc.setStage(getStage)
+}
+
 export const setLyricOffset = (offset: number) => {
   const tempOffset = offset - lyric.offset
   setTempOffset(tempOffset)
@@ -172,10 +185,12 @@ export const setLyricOffset = (offset: number) => {
 
 export const setPlaybackRate = (rate: number) => {
   lrc.setPlaybackRate(rate)
+  sendDesktopLyricInfo({ action: 'set_playbackRate', data: rate })
 
   if (isPlay.value) {
     setTimeout(() => {
       const time = getCurrentTime()
+      sendDesktopLyricInfo({ action: 'set_play', data: time })
       lrc.play(time)
     })
   }

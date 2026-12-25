@@ -8,12 +8,12 @@ export const privateFmModes: Array<{
   name: string
   icon: string
 }> = [
-  { id: 'DEFAULT', name: '默认漫游', icon: '#icon-fm-infinity' },
-  { id: 'FAMILIAR', name: '熟悉漫游', icon: '#icon-fm-familiar' },
-  { id: 'EXPLORE', name: '探索漫游', icon: '#icon-fm-explore' },
-  { id: 'EXERCISE', name: '运动漫游', icon: '#icon-fm-exercise' },
-  { id: 'FOCUS', name: '专注漫游', icon: '#icon-fm-focus' },
-  { id: 'NIGHT_EMO', name: '夜晚漫游', icon: '#icon-fm-night' },
+  { id: 'DEFAULT', name: '默认漫游', icon: 'ui-infinity' },
+  { id: 'FAMILIAR', name: '熟悉漫游', icon: 'ui-heart' },
+  { id: 'EXPLORE', name: '探索漫游', icon: 'ui-compass' },
+  { id: 'EXERCISE', name: '运动漫游', icon: 'ui-dumbbell' },
+  { id: 'FOCUS', name: '专注漫游', icon: 'ui-locate' },
+  { id: 'NIGHT_EMO', name: '夜晚漫游', icon: 'ui-moon' },
 ]
 
 export const isPrivateFmMode = ref(false)

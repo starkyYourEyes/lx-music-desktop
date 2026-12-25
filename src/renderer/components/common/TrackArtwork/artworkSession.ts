@@ -22,7 +22,13 @@ export const getInitialArtworkUrl = (musicInfo: LX.Music.MusicInfo | null | unde
 }
 
 export const createArtworkSession = (loadArtwork: ArtworkLoader): ArtworkSession => {
-  const resolved = new BoundedCache<string, string | null>({ maxEntries: getCacheProfile().artworkEntries, ttl: CACHE_IDLE_TTL })
+  const resolved = new BoundedCache<string, string | null>({
+    maxEntries: getCacheProfile().artworkEntries,
+    // The cover of a local file is no address but the picture itself, half a megabyte at most.
+    maxWeight: 16 * 1024 * 1024,
+    weight: url => url?.length ?? 0,
+    ttl: CACHE_IDLE_TTL,
+  })
   const inFlight = new Map<string, Promise<string | null>>()
 
   const peek = (musicInfo: LX.Music.MusicInfo | null | undefined): string | null | undefined => {

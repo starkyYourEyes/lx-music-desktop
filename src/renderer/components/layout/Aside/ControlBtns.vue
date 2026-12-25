@@ -1,14 +1,10 @@
 <template>
   <div v-show="!isFullscreen" ref="dom_btns" :class="$style.controlBtn">
     <button type="button" :class="[$style.btn, $style.close]" :aria-label="$t('close')" ignore-tip :title="$t('close')" @click="closeWindow">
-      <svg :class="$style.controlBtniIcon" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" width="100%" viewBox="0 0 24 24" space="preserve">
-        <use xlink:href="#icon-window-close" />
-      </svg>
+      <svg :class="$style.icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6.91 17.09 4 12 9.09 6.91 4 4 6.91 9.09 12 4 17.09 6.91 20 12 14.91 17.09 20 20 17.09 14.91 12z" /></svg>
     </button>
     <button type="button" :class="[$style.btn, $style.min]" :aria-label="$t('min')" ignore-tip :title="$t('min')" @click="minWindow">
-      <svg :class="$style.controlBtniIcon" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" width="100%" viewBox="0 0 24 24" space="preserve">
-        <use xlink:href="#icon-window-minimize" />
-      </svg>
+      <svg :class="$style.icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14H4v-4h16z" /></svg>
     </button>
   </div>
 </template>
@@ -51,26 +47,31 @@ onBeforeUnmount(() => {
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
-@control-btn-width: @height-toolbar * .26;
-@control-btn-height: 6%;
+@control-btn-width: 13px;
 .controlBtn {
+  flex: none;
   box-sizing: border-box;
-  padding: 0 7px;
+  padding: 0 calc(8px * var(--sidebar-scale));
   display: flex;
   align-items: center;
-  justify-content: space-evenly;
-  width: 100%;
-  height: @control-btn-height;
+  gap: 8px;
+  height: 28px;
   -webkit-app-region: no-drag;
-  opacity: .5;
-  transition: opacity @transition-normal;
+  opacity: .8;
+  transition: opacity @transition-fast;
   &.hover {
-    opacity: .8;
-    .controlBtniIcon {
+    opacity: 1;
+    .icon {
       opacity: 1;
     }
   }
 
+}
+@container sidebar (max-width: 6rem) {
+  .controlBtn {
+    justify-content: center;
+    padding: 0;
+  }
 }
 .btn {
   position: relative;
@@ -98,10 +99,11 @@ onBeforeUnmount(() => {
   }
 }
 
-.controlBtniIcon {
+.icon {
+  width: 100%;
+  fill: currentColor;
   opacity: 0;
   transition: opacity 0.2s ease-in-out;
 }
-
 
 </style>

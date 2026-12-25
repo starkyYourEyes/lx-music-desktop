@@ -1,13 +1,25 @@
 <template>
-  <section :class="$style.disabled">
-    <h2>{{ $t('performance_disabled_title') }}</h2>
-    <p>{{ $t('performance_disabled_description') }}</p>
-    <router-link to="/setting?name=SettingPerformance">{{ $t('performance_open_settings') }}</router-link>
-  </section>
+  <common-empty-state icon="ui-ban" :message="message" :detail="$t('performance_disabled_description')">
+    <router-link class="pill-btn" to="/setting?name=SettingPerformance">
+      <svg-icon name="ui-settings" />
+      <span>{{ $t('performance_open_settings') }}</span>
+    </router-link>
+  </common-empty-state>
 </template>
-<style module>
-.disabled { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 30px; box-sizing: border-box; text-align: center; }
-.disabled h2 { font-size: 20px; }
-.disabled p { opacity: .7; line-height: 1.6; }
-.disabled a { color: var(--color-primary); }
-</style>
+
+<script setup lang="ts">
+import { computed } from '@common/utils/vueTools'
+import { useRoute } from '@common/utils/vueRouter'
+import { useI18n } from '@renderer/plugins/i18n'
+import type { FeatureId } from '@common/performance/featurePolicy'
+
+const route = useRoute()
+const t = useI18n()
+
+const message = computed(() => {
+  const feature = route.query.feature as FeatureId | undefined
+  return feature
+    ? t('performance_disabled_name', { name: t(`performance_feature_${feature}`) })
+    : t('performance_disabled_title')
+})
+</script>

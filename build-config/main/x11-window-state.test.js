@@ -7,7 +7,10 @@ const path = require('node:path')
 const load = require('../../scripts/test-utils/load-ts-module')
 const { createTestStorageRoot } = require('../storage/helpers/test-storage-root')
 
-const { setX11SkipTaskbar, readAuthCookie, parseDisplay } = load('src/main/utils/x11WindowState.ts')
+const { isX11WorkAreaOutdated, openX11TaskbarState, shrinkX11Window, readAuthCookie, parseDisplay } = load('src/main/utils/x11WindowState.ts')
+
+const realSetTimeout = setTimeout
+const delay = ms => new Promise(resolve => realSetTimeout(resolve, ms))
 
 const authEntry = (family, address, number, name, data) => {
   const field = value => {
@@ -21,10 +24,16 @@ const authEntry = (family, address, number, name, data) => {
   return Buffer.concat([head, field(address), field(number), field(name), field(data)])
 }
 
-// A fake X server: checks the setup request, answers two InternAtom requests and records the event.
-const fakeXServer = async(dir, { root = 0x7af, atoms = [301, 302, 303], refuse = false, windowPid = 4242, badWindow = false } = {}) => {
-  const seen = { setup: null, atomNames: [], pidQuery: null, event: null }
+// A fake X server: checks the setup request, answers the queries, records the events and applies
+// size and override-redirect changes to `state`. With `mute` it stops answering once it changed something.
+const fakeXServer = async(dir, { root = 0x7af, atoms = [301, 302, 303, 304], refuse = false, windowPid = 4242, badWindow = false, state = {}, mute = false, screens = [0, 0], workArea = null } = {}) => {
+  const seen = { setup: null, atomNames: [], pidQuery: null, events: [] }
+  const sockets = new Set()
+  let changed = false
+  let silent = false
   const server = net.createServer(socket => {
+    sockets.add(socket)
+    socket.on('close', () => { sockets.delete(socket) })
     let buffer = Buffer.alloc(0)
     let stage = 'setup'
     socket.on('data', chunk => {
@@ -74,6 +83,17 @@ const fakeXServer = async(dir, { root = 0x7af, atoms = [301, 302, 303], refuse =
           reply.writeUInt8(1, 0)
           reply.writeUInt32LE(atoms[seen.atomNames.length - 1], 8)
           socket.write(reply)
+        } else if (request[0] == 20 && request.readUInt32LE(4) == root) { // GetProperty of the root window
+          assert.deepEqual([atoms.indexOf(request.readUInt32LE(8)), request.readUInt32LE(12)], [seen.atomNames.indexOf('_NET_WORKAREA'), 6])
+          const values = workArea?.slice(0, request.readUInt32LE(20)) ?? []
+          const reply = Buffer.alloc(32 + values.length * 4)
+          reply.writeUInt8(1, 0)
+          reply.writeUInt8(workArea ? 32 : 0, 1) // format, 0 for a property that does not exist
+          reply.writeUInt32LE(values.length, 4)
+          reply.writeUInt32LE(workArea ? 6 : 0, 8) // CARDINAL
+          reply.writeUInt32LE(values.length, 16)
+          values.forEach((value, i) => { reply.writeUInt32LE(value, 32 + i * 4) })
+          socket.write(reply)
         } else if (request[0] == 20) {
           seen.pidQuery = { window: request.readUInt32LE(4), property: request.readUInt32LE(8), type: request.readUInt32LE(12) }
           const reply = Buffer.alloc(36)
@@ -90,8 +110,17 @@ const fakeXServer = async(dir, { root = 0x7af, atoms = [301, 302, 303], refuse =
           reply.writeUInt32LE(1, 16) // one item
           reply.writeUInt32LE(windowPid, 32)
           socket.write(reply)
-        } else if (request[0] == 25) {
-          seen.event = {
+        } else if (request[0] == 2) { // ChangeWindowAttributes
+          assert.equal(request.readUInt32LE(8), 0x200, 'only override-redirect is changed')
+          state.overrideRedirect = request.readUInt32LE(12) == 1
+          changed = true
+        } else if (request[0] == 12) { // ConfigureWindow
+          assert.equal(request.readUInt16LE(8), 4 | 8, 'only width and height are changed')
+          state.width = request.readUInt32LE(12)
+          state.height = request.readUInt32LE(16)
+          changed = true
+        } else if (request[0] == 25) { // SendEvent
+          seen.events.push({
             destination: request.readUInt32LE(4),
             mask: request.readUInt32LE(8),
             code: request[12],
@@ -99,13 +128,37 @@ const fakeXServer = async(dir, { root = 0x7af, atoms = [301, 302, 303], refuse =
             window: request.readUInt32LE(16),
             type: request.readUInt32LE(20),
             data: [0, 1, 2, 3, 4].map(i => request.readUInt32LE(24 + i * 4)),
-          }
+          })
+        } else if (silent || (mute && changed)) {
+          continue
+        } else if (request[0] == 3) { // GetWindowAttributes
+          const reply = Buffer.alloc(44)
+          reply.writeUInt8(1, 0)
+          reply.writeUInt32LE(3, 4) // three extra 4-byte units
+          reply.writeUInt8(state.mapped ? 2 : 0, 26) // map state: viewable or unmapped
+          reply.writeUInt8(state.overrideRedirect ? 1 : 0, 27)
+          socket.write(reply)
+        } else if (request[0] == 14) { // GetGeometry
+          const reply = Buffer.alloc(32)
+          reply.writeUInt8(1, 0)
+          const [width, height] = request.readUInt32LE(4) == root ? screens : [state.width, state.height]
+          reply.writeUInt16LE(width, 16)
+          reply.writeUInt16LE(height, 18)
+          socket.write(reply)
         }
       }
     })
   })
   await new Promise(resolve => server.listen(path.join(dir, 'X7'), resolve))
-  return { seen, close: () => new Promise(resolve => server.close(resolve)) }
+  const drop = () => { for (const socket of sockets) socket.destroy() }
+  return {
+    seen,
+    connections: () => sockets.size,
+    drop,
+    fallSilent: () => { silent = true },
+    // A test that failed half-way leaves its connection open, and the server would wait for it forever.
+    close: () => new Promise(resolve => { server.close(resolve); drop() }),
+  }
 }
 
 const fixtures = []
@@ -116,7 +169,9 @@ const tempDir = () => {
 }
 test.after(() => { for (const fixture of fixtures) fixture.cleanup() })
 
-test('sends the EWMH skip-taskbar request for a window, authenticated with the display cookie', async() => {
+const openTaskbarState = (dir, options) => openX11TaskbarState(0x1e00013, { display: ':7', socketDir: dir, authFile: path.join(dir, 'missing'), pid: 4242, ...options })
+
+test('asks the window manager to leave a window out of the taskbar, authenticated with the display cookie', async() => {
   const dir = tempDir()
   const authFile = path.join(dir, 'Xauthority')
   fs.writeFileSync(authFile, Buffer.concat([
@@ -125,33 +180,66 @@ test('sends the EWMH skip-taskbar request for a window, authenticated with the d
   ]))
   const x = await fakeXServer(dir)
   try {
-    assert.equal(await setX11SkipTaskbar(0x1e00013, true, { display: ':7', socketDir: dir, authFile, pid: 4242 }), true)
-    await new Promise(resolve => setTimeout(resolve, 50))
+    const taskbar = await openTaskbarState(dir, { authFile })
     assert.deepEqual(x.seen.setup, { byteOrder: 'l', major: 11, name: 'MIT-MAGIC-COOKIE-1', data: 'a1b2c3d4e5f60718' })
-    assert.deepEqual(x.seen.atomNames, ['_NET_WM_STATE', '_NET_WM_STATE_SKIP_TASKBAR', '_NET_WM_PID'])
-    assert.deepEqual(x.seen.pidQuery, { window: 0x1e00013, property: 303, type: 6 })
-    assert.deepEqual(x.seen.event, {
-      destination: 0x7af,
-      mask: 0x80000 | 0x100000,
-      code: 33,
-      format: 32,
-      window: 0x1e00013,
-      type: 301,
-      data: [1, 302, 0, 1, 0],
-    })
+    assert.deepEqual(x.seen.atomNames, ['_NET_WM_STATE', '_NET_WM_STATE_SKIP_TASKBAR', '_NET_WM_STATE_DEMANDS_ATTENTION', '_NET_WM_PID'])
+    assert.deepEqual(x.seen.pidQuery, { window: 0x1e00013, property: 304, type: 6 })
+    assert.deepEqual(x.seen.events, [], 'nothing changes before the window is shown')
+
+    await taskbar.apply(true)
+    await delay(20)
+    const event = data => ({ destination: 0x7af, mask: 0x80000 | 0x100000, code: 33, format: 32, window: 0x1e00013, type: 301, data })
+    assert.deepEqual(x.seen.events.slice(0, 2), [event([1, 302, 0, 1, 0]), event([0, 303, 0, 1, 0])], 'no entry, and no call for attention')
+
+    taskbar.close()
+    await delay(20)
+    assert.equal(x.connections(), 0)
   } finally {
     await x.close()
   }
 })
 
-test('removing the state sends the remove action', async() => {
+test('a window that may have a taskbar entry still does not call for attention', async() => {
   const dir = tempDir()
   const x = await fakeXServer(dir)
   try {
-    assert.equal(await setX11SkipTaskbar(42, false, { display: ':7.0', socketDir: dir, authFile: path.join(dir, 'missing'), pid: 4242 }), true)
-    await new Promise(resolve => setTimeout(resolve, 50))
+    const taskbar = await openTaskbarState(dir, { display: ':7.0' })
     assert.equal(x.seen.setup.name, '')
-    assert.equal(x.seen.event.data[0], 0)
+    await taskbar.apply(false)
+    await delay(20)
+    assert.deepEqual(x.seen.events.slice(0, 2).map(event => event.data.slice(0, 2)), [[0, 302], [0, 303]])
+    taskbar.close()
+  } finally {
+    await x.close()
+  }
+})
+
+test('the taskbar state is sent without waiting for the X server, which may be slower than the taskbar', async() => {
+  const dir = tempDir()
+  const x = await fakeXServer(dir)
+  try {
+    const taskbar = await openTaskbarState(dir)
+    x.fallSilent()
+    const applied = taskbar.apply(true)
+    await delay(20)
+    assert.equal(x.seen.events.length, 2)
+    x.drop()
+    await applied
+  } finally {
+    await x.close()
+  }
+})
+
+test('the taskbar state is sent again, because a window manager ignores it for a window it does not have yet', async() => {
+  const dir = tempDir()
+  const x = await fakeXServer(dir)
+  try {
+    const taskbar = await openTaskbarState(dir)
+    await taskbar.apply(true)
+    await delay(20)
+    assert.equal(x.seen.events.length, 4)
+    assert.deepEqual(x.seen.events.slice(2), x.seen.events.slice(0, 2))
+    taskbar.close()
   } finally {
     await x.close()
   }
@@ -162,26 +250,176 @@ test('a window owned by another process, or no X11 window at all, is left untouc
     const dir = tempDir()
     const x = await fakeXServer(dir, options)
     try {
-      assert.equal(await setX11SkipTaskbar(1, true, { display: ':7', socketDir: dir, authFile: path.join(dir, 'missing'), pid: 4242 }), false)
-      await new Promise(resolve => setTimeout(resolve, 50))
-      assert.equal(x.seen.event, null)
+      assert.equal(await openTaskbarState(dir), null)
+      await delay(20)
+      assert.deepEqual(x.seen.events, [])
+      assert.equal(x.connections(), 0)
     } finally {
       await x.close()
     }
   }
 })
 
-test('a refused connection or a missing display resolves false instead of throwing', async() => {
+test('without an X server there is no taskbar state to change, and losing it later does no harm', async() => {
   const dir = tempDir()
-  const x = await fakeXServer(dir, { refuse: true })
+  const refusing = await fakeXServer(dir, { refuse: true })
   try {
-    assert.equal(await setX11SkipTaskbar(42, true, { display: ':7', socketDir: dir, authFile: path.join(dir, 'missing') }), false)
+    assert.equal(await openTaskbarState(dir), null)
+  } finally {
+    await refusing.close()
+  }
+  for (const display of [':8', '', 'remote.host:0']) assert.equal(await openTaskbarState(dir, { display }), null)
+
+  const x = await fakeXServer(dir)
+  try {
+    const taskbar = await openTaskbarState(dir)
+    x.drop()
+    await delay(20)
+    await taskbar.apply(true)
+    taskbar.close()
+    await taskbar.apply(true)
   } finally {
     await x.close()
   }
-  assert.equal(await setX11SkipTaskbar(42, true, { display: ':8', socketDir: dir }), false)
-  assert.equal(await setX11SkipTaskbar(42, true, { display: '' }), false)
-  assert.equal(await setX11SkipTaskbar(42, true, { display: 'remote.host:0' }), false)
+})
+
+const hiddenWindow = () => ({ mapped: false, overrideRedirect: false, width: 3120, height: 1880 })
+const shrink = (dir, options) => shrinkX11Window(0x1e00013, { display: ':7', socketDir: dir, authFile: path.join(dir, 'missing'), pid: 4242, ...options })
+
+test('a hidden window shrinks to one unmanaged pixel and is put back only after it left the screen', async() => {
+  const dir = tempDir()
+  const state = hiddenWindow()
+  const x = await fakeXServer(dir, { state })
+  try {
+    const restore = await shrink(dir)
+    assert.deepEqual(state, { mapped: false, overrideRedirect: true, width: 1, height: 1 })
+
+    state.mapped = true
+    const restoring = restore()
+    await delay(100)
+    assert.deepEqual(state, { mapped: true, overrideRedirect: true, width: 1, height: 1 }, 'a full-size window the window manager ignores must never be on screen')
+
+    state.mapped = false
+    assert.equal(await restoring, true)
+    assert.deepEqual(state, hiddenWindow())
+    await delay(20)
+    assert.equal(x.connections(), 0)
+  } finally {
+    await x.close()
+  }
+})
+
+test('a window that is on screen, unmanaged already or of another process is not shrunk', async() => {
+  for (const [change, options] of [
+    [{ mapped: true }, {}],
+    [{ overrideRedirect: true }, {}],
+    [{}, { windowPid: 999 }],
+    [{}, { badWindow: true }],
+  ]) {
+    const dir = tempDir()
+    const state = { ...hiddenWindow(), ...change }
+    const x = await fakeXServer(dir, { state, ...options })
+    try {
+      assert.equal(await shrink(dir), null)
+      await delay(20)
+      assert.deepEqual(state, { ...hiddenWindow(), ...change })
+      assert.equal(x.connections(), 0)
+    } finally {
+      await x.close()
+    }
+  }
+  assert.equal(await shrink(tempDir()), null, 'no X server')
+})
+
+test('a window is put back when the X server is too slow to confirm that it shrank', async t => {
+  const dir = tempDir()
+  const state = hiddenWindow()
+  const x = await fakeXServer(dir, { state, mute: true })
+  try {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const shrinking = shrink(dir)
+    while (state.width != 1) await delay(5)
+    t.mock.timers.tick(10_000)
+    assert.equal(await shrinking, null)
+    await delay(20)
+    assert.deepEqual(state, hiddenWindow())
+  } finally {
+    await x.close()
+  }
+})
+
+test('a window that never leaves the screen is put back all the same', async t => {
+  const dir = tempDir()
+  const state = hiddenWindow()
+  const x = await fakeXServer(dir, { state })
+  try {
+    const restore = await shrink(dir)
+    state.mapped = true
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const clock = setInterval(() => { t.mock.timers.tick(10) }, 1)
+    const restored = await restore()
+    clearInterval(clock)
+    assert.equal(restored, true)
+    assert.deepEqual(state, { ...hiddenWindow(), mapped: true })
+  } finally {
+    await x.close()
+  }
+})
+
+test('restoring resolves false when the connection to the X server is gone', async() => {
+  const dir = tempDir()
+  const x = await fakeXServer(dir, { state: hiddenWindow() })
+  try {
+    const restore = await shrink(dir)
+    x.drop()
+    await delay(20)
+    assert.equal(await restore(), false)
+  } finally {
+    await x.close()
+  }
+})
+
+const isOutdated = async options => {
+  const dir = tempDir()
+  const x = await fakeXServer(dir, options)
+  try {
+    const outdated = await isX11WorkAreaOutdated({ display: ':7', socketDir: dir, authFile: path.join(dir, 'missing') })
+    await delay(20)
+    assert.equal(x.connections(), 0)
+    return outdated
+  } finally {
+    await x.close()
+  }
+}
+
+test('a work area still at the scale from before a screen was connected is recognised', async() => {
+  // Read from KWin with a laptop at scale 1.6 and a 4K screen at scale 2, where nothing reserves
+  // space, then with a panel on the laptop, then on one screen whose scale went from 1.25 to 1.6.
+  // The property has the same four numbers for every virtual desktop.
+  assert.equal(await isOutdated({ screens: [7440, 2304], workArea: [0, 0, 5952, 1843, 0, 0, 5952, 1843] }), true)
+  assert.equal(await isOutdated({ screens: [7440, 2304], workArea: [0, 0, 5952, 1773] }), true)
+  assert.equal(await isOutdated({ screens: [2880, 1800], workArea: [0, 0, 2250, 1406] }), true)
+  // The smallest step in the display settings: 100 % to 105 %.
+  assert.equal(await isOutdated({ screens: [4032, 2268], workArea: [0, 0, 3840, 2160] }), true)
+})
+
+test('panels do not make a work area outdated, and neither does one larger than the screens', async() => {
+  const screens = [3840, 2160]
+  for (const [name, workArea] of [
+    ['no panel', [0, 0, 3840, 2160]],
+    ['at the bottom', [0, 0, 3840, 2072]],
+    ['at the top', [0, 88, 3840, 2072]],
+    ['on the right', [0, 0, 3640, 2160]],
+    ['on the left and at the bottom', [200, 0, 3640, 2072]],
+    ['on the right and at the bottom', [0, 0, 3740, 2072]],
+    ['left from a screen that was disconnected', [0, 0, 7440, 2304]],
+  ]) assert.equal(await isOutdated({ screens, workArea }), false, name)
+})
+
+test('without a work area or an X server there is none that could be outdated', async() => {
+  assert.equal(await isOutdated({ screens: [3840, 2160] }), false)
+  assert.equal(await isOutdated({ refuse: true }), false)
+  assert.equal(await isX11WorkAreaOutdated({ display: ':8', socketDir: tempDir() }), false)
 })
 
 test('parses local displays and prefers the cookie for this host', () => {

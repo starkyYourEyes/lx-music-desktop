@@ -121,3 +121,22 @@ test('disabled ignores keyboard and double click', () => {
   assert.deepEqual(emitted.change, [])
   assert.deepEqual(emitted.commit, [])
 })
+
+// The fill of a slider with an origin only covers what lies between the origin and the value.
+for (const { value, fillWidth } of [{ value: 0, fillWidth: 0 }, { value: 6, fillWidth: 24 }]) {
+  test(`a click lands under the pointer with an origin and the value ${value}`, () => {
+    const { container, emitted, fill } = mountSlider({ value, min: -12, max: 12, origin: 0 })
+    fill.clientWidth = fillWidth
+    fill.parent.clientWidth = 96
+    const mask = findAll(container, node => typeof node.props.onMousedown == 'function')[0]
+    mask.props.onMousedown({ clientX: 72, offsetX: 72 })
+    assert.deepEqual(emitted.change, [6])
+  })
+}
+
+test('the thumb sits at the value', () => {
+  const thumbOf = mounted => findAll(mounted.container, node => node.props.class == 'thumb')[0]
+  assert.equal(thumbOf(mountSlider({ value: 0.25, min: 0, max: 1 })).props.style.left, '25%')
+  assert.equal(thumbOf(mountSlider({ value: 6, min: -12, max: 12, origin: 0 })).props.style.left, '75%')
+  assert.equal(thumbOf(mountSlider({ value: 5, min: 0, max: 1 })).props.style.left, '100%')
+})

@@ -1,166 +1,181 @@
 <template>
-  <material-modal :show="show" teleport="#view" bg-close height="100%" @close="handleClose">
-    <main :class="$style.main">
-      <base-tab v-model="source" :class="$style.tab" :list="tabs" />
-      <div class="scroll" :class="$style.list">
-        <template v-if="list.length">
-          <div v-for="item in list" :key="item.id" :class="$style.listItem">
-            <!-- <div :class="$style.num">{{ index + 1 }}</div> -->
-            <div :class="$style.textContent">
-              <h3 :class="$style.text" :aria-label="`${item.name} - ${item.singer}`">{{ item.name }}</h3>
-              <h3 v-if="item.meta.albumName" :class="[$style.text, $style.albumName]" :aria-label="item.meta.albumName">
-                {{ item.singer }}
-                <span v-if="item.meta.albumName"> / {{ item.meta.albumName }}</span>
-              </h3>
-            </div>
-            <div :class="$style.label">{{ item.interval }}</div>
-            <div :class="$style.btns">
-              <button type="button" :class="$style.btn" @click="openDetail(item)">
-                <svg-icon name="share" />
-              </button>
-              <button type="button" :class="$style.btn" @click="handlePlay(item)">
-                <svg v-once version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" height="50%" viewBox="0 0 287.386 287.386" space="preserve">
-                  <use xlink:href="#icon-testPlay" />
-                </svg>
-              </button>
-            </div>
+  <material-modal
+    :show="show" :title="$t('list__toggle_source')" teleport="#view" bg-close
+    width="46rem" max-width="90%" height="min(90%, 42rem)" max-height="90%" @close="handleClose" @after-leave="handleAfterLeave"
+  >
+    <main class="modal-body" :class="$style.main">
+      <common-empty-state v-if="status == 'loading'" :class="$style.state" compact loading :message="$t('music_toggle__searching')" />
+      <common-empty-state v-else-if="status == 'failed'" :class="$style.state" compact icon="ui-warning" :message="$t('list__load_failed')">
+        <button type="button" class="pill-btn" @click="search">{{ $t('retry') }}</button>
+      </common-empty-state>
+      <template v-else>
+        <base-tab v-model="source" :class="$style.tabs" :list="tabs" />
+        <div v-if="list.length" ref="dom_list" class="scroll" :class="$style.list" role="radiogroup">
+          <div v-for="item in list" :key="item.id" :class="[$style.row, { [$style.chosen]: item.id == chosen?.id }]">
+            <base-checkbox
+              :id="`music_toggle_${item.id}`" :class="$style.choice" name="music_toggle" need :model-value="chosen?.id ?? ''" :value="item.id"
+              :aria-label="`${item.name} - ${item.singer}`" :disabled="item.id == musicInfo?.id" @change="chosen = item"
+            >
+              <song-item :music-info="item" />
+            </base-checkbox>
+            <button type="button" class="icon-btn" :aria-label="$t(isPreviewing(item) ? 'player__pause' : 'music_toggle__preview')" @click="handlePreview(item)">
+              <svg-icon :name="isPreviewing(item) ? 'ui-pause' : 'ui-play'" />
+            </button>
+            <button type="button" class="icon-btn" :aria-label="$t('list__source_detail')" @click="openDetail(item)">
+              <svg-icon name="ui-external" />
+            </button>
           </div>
-        </template>
-        <div v-else :class="$style.noItem">
-          <p v-text="noItemLabel" />
         </div>
-      </div>
-      <div :class="$style.footer">
-        <div :class="$style.info">
-          <h2>
-            <div :class="$style.nameLabel">
-              <span :class="$style.name">{{ musicInfo.name }}</span>
-              <span :class="$style.label">{{ musicInfo.source }} {{ musicInfo.interval }}</span>
-            </div>
-            <div :class="$style.singer">
-              {{ musicInfo.singer }}
-              <span v-if="musicInfo.meta.albumName"> / {{ musicInfo.meta.albumName }}</span>
-            </div>
-          </h2>
-          <template v-if="toggleMusicInfo">
-            <span style="flex: none;">→</span>
-            <h2>
-              <div :class="$style.nameLabel">
-                <span :class="$style.name">{{ toggleMusicInfo.name }}</span>
-                <span :class="$style.label">{{ toggleMusicInfo.source }} {{ musicInfo.interval }}</span>
-              </div>
-              <div :class="$style.singer">
-                {{ toggleMusicInfo.singer }}
-                <span v-if="toggleMusicInfo.meta.albumName"> / {{ toggleMusicInfo.meta.albumName }}</span>
-              </div>
-            </h2>
-          </template>
-        </div>
-        <base-btn :disabled="!toggleMusicInfo || musicInfo.id == toggleMusicInfo.id" :class="$style.btn" @click="handleConfirm">{{ $t('music_toggle_confirm') }}</base-btn>
-      </div>
+        <common-empty-state v-else :class="$style.state" compact icon="ui-search" :message="$t('music_toggle__empty')" />
+      </template>
     </main>
+    <template #footer>
+      <dl :class="$style.change">
+        <template v-for="{ label, song } in change" :key="label">
+          <dt>{{ $t(label) }}</dt>
+          <dd v-if="song">
+            <span :class="$style.name">{{ song.name }}</span>
+            <song-tags :music-info="song" show-source />
+            <span :class="$style.detail">{{ [song.singer, song.meta.albumName].filter(Boolean).join(' · ') }}</span>
+            <span :class="$style.time">{{ song.interval }}</span>
+          </dd>
+          <dd v-else class="tip">{{ $t('music_toggle__choose') }}</dd>
+        </template>
+      </dl>
+      <button type="button" class="pill-btn" @click="handleClose">{{ $t('btn_cancel') }}</button>
+      <button type="button" class="pill-btn primary" :disabled="!chosen" @click="handleConfirm">{{ $t('music_toggle_confirm') }}</button>
+    </template>
   </material-modal>
 </template>
 
 <script>
 import { LIST_IDS } from '@common/constants'
 import { openUrl } from '@common/utils/electron'
-import { playNext } from '@renderer/core/player'
+import { computed, markRawList, ref, shallowRef, watch } from '@common/utils/vueTools'
+import { playTempPlayListItem, togglePlay } from '@renderer/core/player'
+import { useI18n } from '@renderer/plugins/i18n'
 import { getSourceI18nPrefix } from '@renderer/store'
 import { addTempPlayList } from '@renderer/store/player/action'
-import { playMusicInfo } from '@renderer/store/player/state'
+import { isPlay, playMusicInfo } from '@renderer/store/player/state'
 import { toNewMusicInfo, toOldMusicInfo } from '@renderer/utils'
 import musicSdk from '@renderer/utils/musicSdk'
-import { markRaw } from 'vue'
+import SongItem from '../../components/SongItem.vue'
+import SongTags from '../../components/SongTags.vue'
 
 export default {
+  name: 'MusicToggleModal',
+  components: {
+    SongItem,
+    SongTags,
+  },
   props: {
     show: {
       type: Boolean,
       default: false,
     },
+    /** The song in the playlist that is to be replaced. */
     musicInfo: {
       type: Object,
-      default() {
-        return {}
-      },
+      default: null,
     },
   },
   emits: ['update:show', 'toggle'],
-  data() {
-    return {
-      tabs: [],
-      lists: {},
-      source: '',
-      isError: false,
-      loading: false,
-      searchKey: 0,
-      toggleMusicInfo: null,
-    }
-  },
-  computed: {
-    list() {
-      return this.lists[this.source] ?? []
-    },
-    noItemLabel() {
-      return this.loading ? this.$t('list__loading') : this.isError ? this.$t('list__load_failed') : this.$t('no_item')
-    },
-  },
-  watch: {
-    show(n) {
-      if (n) {
-        this.isError = false
-        this.toggleMusicInfo = null
-        const musicInfo = this.musicInfo
-        this.tabs = []
-        this.lists = {}
-        this.loading = true
-        const searchKey = this.searchKey = Math.random()
-        void musicSdk.searchMusic({
-          name: musicInfo.name,
-          singer: musicInfo.singer,
-          source: '',
-          albumName: musicInfo.meta.albumName,
-          interval: musicInfo.interval ?? '',
-        }).then((lists) => {
-          if (this.searchKey != searchKey) return
-          const prefix = getSourceI18nPrefix()
-          this.tabs = lists.map(item => {
-            return {
-              id: item.source,
-              label: window.i18n.t(prefix + item.source),
-            }
-          })
-          if (lists.length) this.source = lists[0].source
-          for (const s of lists) this.lists[s.source] = s.list.map(s => markRaw(toNewMusicInfo(s)))
-        }).catch(() => {
-          if (this.searchKey != searchKey) return
-          this.isError = true
-        }).finally(() => {
-          if (this.searchKey != searchKey) return
-          this.loading = false
-        })
+  setup(props, { emit }) {
+    const t = useI18n()
+    /** `loading`, `failed` or `ready` */
+    const status = ref('loading')
+    /** The songs that were found on each platform that has answered */
+    const results = shallowRef({})
+    const source = ref('')
+    const chosen = shallowRef(null)
+    const dom_list = ref(null)
+
+    const tabs = computed(() => {
+      const prefix = getSourceI18nPrefix()
+      return Object.keys(results.value).map(id => ({ id, label: t(prefix + id) }))
+    })
+    const list = computed(() => results.value[source.value] ?? [])
+    const change = computed(() => [
+      { label: 'music_toggle__from', song: props.musicInfo },
+      { label: 'music_toggle__to', song: chosen.value },
+    ])
+
+    let searchId = 0
+    const search = async() => {
+      const id = ++searchId
+      const { name, singer, interval, meta, source: oldSource } = props.musicInfo
+      status.value = 'loading'
+      const found = await musicSdk.searchMusic({ name, singer, source: '', albumName: meta.albumName, interval: interval ?? '' }).catch(() => [])
+      if (id != searchId) return
+      // Platforms that did not answer are left out. If none did, it is more likely the network than the song.
+      if (!found.length) {
+        status.value = 'failed'
+        return
       }
-    },
-  },
-  methods: {
-    handleClose() {
-      this.$emit('update:show', false)
-    },
-    handleConfirm() {
-      this.$emit('toggle', this.toggleMusicInfo)
-    },
-    openDetail(minfo) {
-      const url = musicSdk[minfo.source]?.getMusicDetailPageUrl(toOldMusicInfo(minfo))
+      results.value = Object.fromEntries(found.map(({ source, list }) => [source, markRawList(list.map(toNewMusicInfo))]))
+      // Who opens this wants away from where the song is now.
+      const best = found.filter(({ list }) => list.length)
+      source.value = (best.find(({ source }) => source != oldSource) ?? best[0] ?? found[0]).source
+      status.value = 'ready'
+    }
+    watch(() => props.show, show => {
+      if (!show) return
+      chosen.value = null
+      void search()
+    })
+    watch(source, () => { dom_list.value?.scrollTo(0, 0) })
+
+    const handleClose = () => {
+      emit('update:show', false)
+    }
+    // A hundred songs that nobody looks at any more
+    const handleAfterLeave = () => {
+      if (props.show) return
+      searchId++
+      results.value = {}
+    }
+
+    const handleConfirm = () => {
+      emit('toggle', chosen.value)
+    }
+
+    const openDetail = musicInfo => {
+      const url = musicSdk[musicInfo.source]?.getMusicDetailPageUrl(toOldMusicInfo(musicInfo))
       if (!url) return
       void openUrl(url)
-    },
-    handlePlay(musicInfo) {
-      this.toggleMusicInfo = musicInfo
-      const isPlaying = !!playMusicInfo.musicInfo
+    }
+
+    const isInPlayer = musicInfo => playMusicInfo.musicInfo?.id == musicInfo.id
+    const isPreviewing = musicInfo => isPlay.value && isInPlayer(musicInfo)
+    // Who listens to a song most likely wants it.
+    const handlePreview = musicInfo => {
+      if (musicInfo.id != props.musicInfo.id) chosen.value = musicInfo
+      if (isInPlayer(musicInfo)) {
+        togglePlay()
+        return
+      }
+      const hasSong = !!playMusicInfo.musicInfo
       addTempPlayList([{ listId: LIST_IDS.PLAY_LATER, musicInfo, isTop: true }])
-      if (isPlaying) void playNext()
-    },
+      if (hasSong) playTempPlayListItem(0)
+    }
+
+    return {
+      status,
+      source,
+      tabs,
+      results,
+      list,
+      dom_list,
+      chosen,
+      change,
+      search,
+      handleClose,
+      handleAfterLeave,
+      handleConfirm,
+      openDetail,
+      isPreviewing,
+      handlePreview,
+    }
   },
 }
 </script>
@@ -169,201 +184,106 @@ export default {
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
-.main {
-  padding: 10px 7px 0;
-  width: 560px;
-  max-width: 100%;
-  box-sizing: border-box;
-  // min-width: 280px;
+.main:global(.modal-body) {
   display: flex;
   flex-flow: column nowrap;
-  min-height: 0;
-  // max-height: 100%;
-  // overflow: hidden;
-  height: 100%;
+  padding: 0;
 }
-.tab {
+
+.main .state {
+  flex: auto;
+  justify-content: center;
+}
+
+.tabs {
   flex: none;
+  padding: 0 @modal-padding;
 }
 
 .list {
   flex: auto;
-  min-height: 100px;
-  min-width: 460px;
-  // background-color: @color-search-form-background;
-  font-size: 13px;
-  transition-property: height;
-  margin-top: 10px;
-  padding: 0 7px;
-  // position: relative;
-  .listItem {
-    position: relative;
-    padding: 10px 5px;
-    transition: background-color .2s ease;
-    line-height: 1.4;
-    // height: 100%;
-    // overflow: hidden;
-    display: flex;
-    flex-flow: row nowrap;
-    align-items: center;
-    border-radius: 4px;
+  min-height: 0;
+  margin-top: 6px;
+  padding: 0 6px 0 12px;
+  scrollbar-gutter: stable;
+}
 
-    &:hover {
-      background-color: var(--color-primary-background-hover);
-    }
-    // &:last-child {
-    //   border-bottom-left-radius: 4px;
-    //   border-bottom-right-radius: 4px;
-    // }
+.row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px 0 12px;
+  border-radius: @radius-control;
+
+  &:hover {
+    background-color: var(--color-fill);
   }
 
-  .num {
-    flex: none;
-    font-size: 12px;
-    width: 20px;
-    text-align: center;
+  &.chosen {
+    background-color: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  }
+}
+
+.choice {
+  flex: auto;
+  min-width: 0;
+
+  label {
+    gap: 14px;
+    height: 54px;
+    padding-right: 8px;
+    cursor: pointer;
+  }
+}
+
+.change {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 12px;
+  margin-right: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+
+  dt {
     color: var(--color-font-label);
   }
-  .textContent {
-    flex: auto;
-    min-width: 0;
+  dd {
     display: flex;
-    flex-flow: column nowrap;
-    align-items: flex-start;
-    overflow: hidden;
+    align-items: center;
+    gap: 4px;
   }
-  .text {
-    max-width: 100%;
-    .mixin-ellipsis-1();
-  }
-  .albumName {
-    font-size: 12px;
-    opacity: 0.6;
-    // .mixin-ellipsis-1();
-  }
-  .label {
+
+  // As behind the titles in a list
+  :global(.badge) {
     flex: none;
-    font-size: 12px;
-    opacity: 0.5;
-    padding: 0 5px;
-    display: flex;
-    align-items: center;
-    // transform: rotate(45deg);
-    // background-color:
-  }
-  .btns {
-    flex: none;
-    font-size: 12px;
-    padding: 0 5px;
-    display: flex;
-    align-items: center;
-  }
-  .btn {
-    background-color: transparent;
-    border: none;
-    border-radius: @form-radius;
-    margin-right: 5px;
-    cursor: pointer;
-    padding: 4px 7px;
-    color: var(--color-button-font);
-    outline: none;
-    transition: background-color 0.2s ease;
-    line-height: 0;
-    &:last-child {
-      margin-right: 0;
-    }
-
-    svg {
-      width: 16px;
-      height: 16px;
-    }
-
-    &:hover {
-      background-color: var(--color-primary-background-hover);
-    }
-    &:active {
-      background-color: var(--color-primary-font-active);
-    }
-  }
-
-  .noItem {
-    position: relative;
-    display: flex;
-    flex-flow: column nowrap;
-    justify-content: center;
-    align-items: center;
-    height: 100%;
-
-    p {
-      font-size: 16px;
-      color: var(--color-font-label);
-    }
+    padding: .2em .35em .1em;
+    line-height: 1;
+    font-weight: 500;
   }
 }
 
-.footer {
+.name {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-weight: 550;
+  .mixin-ellipsis-1();
+}
+
+.detail {
+  flex: 0 4 auto;
+  min-width: 0;
+  margin-left: 4px;
+  color: var(--color-font-label);
+  .mixin-ellipsis-1();
+}
+
+.time {
   flex: none;
-  display: flex;
-  flex-flow: row nowrap;
-  justify-content: space-between;
-  align-items: center;
-  padding: 10px 7px;
-  .info {
-    min-width: 0;
-    display: flex;
-    flex-flow: row nowrap;
-    padding-right: 10px;
-    gap: 10px;
-    font-size: 12px;
-    align-items: center;
-
-    h2 {
-      min-width: 0;
-      color: var(--color-font);
-      line-height: 1.5;
-      word-break: break-all;
-    }
-    .nameLabel {
-      display: flex;
-      flex-flow: row nowrap;
-    }
-    .name {
-      .mixin-ellipsis();
-    }
-    .label {
-      flex: none;
-      font-size: 12px;
-      opacity: 0.8;
-      padding: 0 5px;
-      color: var(--color-primary);
-      // display: flex;
-      // align-items: center;
-      // transform: rotate(45deg);
-      // background-color:
-    }
-    .singer {
-      // font-size: 0.9em;
-      color: var(--color-font-label);
-      .mixin-ellipsis();
-    }
-  }
-
-  .btn {
-    flex: none;
-    // box-sizing: border-box;
-    // margin-left: 15px;
-    // margin-bottom: 15px;
-    // height: 36px;
-    // line-height: 36px;
-    // padding: 0 10px !important;
-    min-width: 70px;
-    // .mixin-ellipsis-1();
-
-    +.btn {
-      margin-left: 10px;
-    }
-  }
+  margin-left: auto;
+  padding-left: 8px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-font-label);
 }
-
-
 </style>

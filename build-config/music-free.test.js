@@ -223,31 +223,28 @@ test('MF media headers stay scoped to the exact playback URL and never persist w
   assert.equal(listener, undefined)
 })
 
-test('MF search discards old pages after switching plugins and confirms sheet import into the default list', async() => {
+test('MF search discards old pages after switching plugins and asks for the playlist an imported sheet goes to', async() => {
   const { loadVueSfc } = require('../scripts/test-utils/load-vue-sfc')
   const vue = require('vue')
   const searchText = vue.ref('demo')
   const searches = []
-  const additions = []
+  const dialogs = []
+  const sheets = []
   const plugins = [{ id: 'a', search: true, platform: '猫耳FM', version: '0.1.4' }, { id: 'b', platform: '快手', search: true, importSheet: true }]
   let unmount
-  let allowed = false
-  const dialog = async() => {}
-  dialog.confirm = async() => allowed
   const { default: component } = loadVueSfc(path.resolve(__dirname, '../src/renderer/views/Search/MusicFreeSearch.vue'), {
     '@common/utils/vueTools': { ...vue, onBeforeUnmount: fn => { unmount = fn } },
-    '@common/constants': { LIST_IDS: { DEFAULT: 'default' } },
     '@common/musicFree': fromSource('common/musicFree'),
     '@common/utils/electron': { openUrl: assert.fail },
+    '@common/utils/vueRouter': { useRouter() {} },
     '@renderer/store/search/state': { searchText },
     '@renderer/store/search/action': { addHistoryWord() {} },
-    '@renderer/store/list/action': { async addListMusics(...args) { additions.push(args) } },
     '@renderer/plugins/i18n': { useI18n: () => key => key },
-    '@renderer/plugins/Dialog': { dialog },
+    '@renderer/plugins/Dialog': { async dialog(message) { dialogs.push(message) } },
     '@renderer/utils/ipc': {
       async musicFree(action, data) {
         if (action == 'list') return plugins
-        if (action == 'sheet') return [{ id: data.id }]
+        if (action == 'sheet') return sheets.shift()
         return new Promise(resolve => { searches.push({ ...data, resolve }) })
       },
     },
@@ -274,11 +271,11 @@ test('MF search discards old pages after switching plugins and confirms sheet im
   assert.deepEqual(state.songs.value, [{ id: 2 }])
   assert.equal(state.isEnd.value, false)
   state.url.value = 'https://example.org/playlist'
+  sheets.push([], [{ id: 'b' }])
   await state.importSheet()
-  assert.deepEqual(additions, [])
-  allowed = true
+  assert.deepEqual([dialogs, state.isShowSheet.value], [['no_item'], false])
   await state.importSheet()
-  assert.deepEqual(additions, [['default', [{ id: 'b' }]]])
+  assert.deepEqual([dialogs.length, state.isShowSheet.value, state.sheetSongs.value], [1, true, [{ id: 'b' }]])
   const next = state.loadPage(2)
   assert.equal(searches[3].page, 2)
   assert.equal(searches[3].cursor, 'next-video')
@@ -326,6 +323,57 @@ test('cancelling active and queued MF downloads preserves other jobs and waits f
   await host.stop()
 })
 
+// Catches a skipped song keeping its place in the plugin queue, where it delays the chosen song or gets it refused as busy.
+test('MF songs skipped while a plugin is busy are not requested, the chosen song and the next preload are', async() => {
+  const { EventEmitter } = require('node:events')
+  const { createHost } = fromSource('main/modules/musicFree/host')
+  const { songsFrom } = fromSource('main/modules/musicFree/adapter')
+  const { createPlaybackResolutionCoordinator } = fromSource('renderer/core/music/playback/coordinator')
+  const { createMusicFacadeHarness, createFakeClock } = require('./test-utils/playback-fallback-harness')
+  const songs = songsFrom('a'.repeat(32), Array.from({ length: 10 }, (_, id) => ({ id: id + 1, title: 'Song ' + id })))
+  const requested = []
+  let answer
+  const answering = new Promise(resolve => { answer = resolve })
+  const worker = Object.assign(new EventEmitter(), {
+    postMessage({ command }) {
+      const { id } = JSON.parse(command.data.track)
+      requested.push(id)
+      answering.then(() => worker.emit('message', { result: { url: 'https://media.example/' + id, quality: '320k' } }))
+    },
+    async terminate() {},
+  })
+  const host = createHost(() => worker)
+  const { getMedia } = fromSource('renderer/core/music/musicFree', {
+    '@renderer/utils/ipc': { musicFree: async(action, data) => host.submit({ action, data }) },
+    '@renderer/store/setting': { appSetting: { 'player.playQuality': '320k', 'player.strictQuality': false } },
+    './utils': { buildLyricInfo: value => value },
+  })
+  const coordinator = createPlaybackResolutionCoordinator({
+    clock: createFakeClock(),
+    createRequest: createMusicFacadeHarness({ getMFMedia: getMedia }).createPlaybackRequest,
+    createPreloadAudio: () => ({ addEventListener() {}, removeEventListener() {}, removeAttribute() {}, pause() {}, load() {} }),
+    detachForegroundResource() {},
+  })
+  coordinator.setForegroundHandlers({ resource() {}, failure() {} })
+  const settle = async() => new Promise(resolve => setImmediate(resolve))
+  const skipped = []
+  for (const musicInfo of songs.slice(0, 8)) {
+    skipped.push(assert.rejects(coordinator.startForeground({ musicInfo, reason: 'initial' }), /cancelled/))
+    await settle()
+  }
+  const chosen = coordinator.startForeground({ musicInfo: songs[8], reason: 'initial' })
+  await settle()
+  const next = coordinator.startPreload(songs[9])
+  await settle()
+  answer()
+  assert.equal((await chosen).url, 'https://media.example/9')
+  assert.equal((await next).url, 'https://media.example/10')
+  await Promise.all(skipped)
+  assert.deepEqual(requested, [1, 9, 10])
+  coordinator.dispose()
+  await host.stop()
+})
+
 test('MF offline playback respects quality confirmation and missing downloads resolve via their original plugin', async() => {
   const { createMusicFacadeHarness } = require('./test-utils/playback-fallback-harness')
   const { songsFrom } = fromSource('main/modules/musicFree/adapter')
@@ -342,8 +390,12 @@ test('MF offline playback respects quality confirmation and missing downloads re
   assert.equal((await play({ downloadedFileExists: false }, file)).resource.url, 'https://media.example/live')
   assert.match((await play({ framework: () => 'lx' }, file)).resource.url, /^encoded:/)
   await assert.rejects(play({ framework: () => 'lx', downloadedFileExists: false }, file), /disabled/)
-  file.metadata.quality = '128k'
-  assert.match((await play({ getMFMedia: async() => { throw new Error('offline') } })).resource.url, /^encoded:/)
+  for (const quality of ['128k', 'flac']) {
+    file.metadata.quality = quality
+    const offline = { getMFMedia: async() => { throw new Error('offline') } }
+    assert.match((await play(offline)).resource.url, /^encoded:/)
+    await assert.rejects(play({ ...offline, strictQuality: true }), /offline/)
+  }
 })
 
 test('MF plugins use sandbox-only libraries, axios interceptors and nested query strings', async() => {
@@ -700,12 +752,11 @@ test('MF search opens one album page and discards a lyric preview after switchin
   const song = { id: 'item', name: 'Name', meta: { track: '{"id":1}' } }
   const { default: component } = loadVueSfc(path.resolve(__dirname, '../src/renderer/views/Search/MusicFreeSearch.vue'), {
     '@common/utils/vueTools': { ...vue, onBeforeUnmount: fn => { unmount = fn } },
-    '@common/constants': { LIST_IDS: { DEFAULT: 'default' } },
     '@common/musicFree': fromSource('common/musicFree'),
     '@common/utils/electron': { openUrl: assert.fail },
+    '@common/utils/vueRouter': { useRouter() {} },
     '@renderer/store/search/state': { searchText: text },
     '@renderer/store/search/action': { addHistoryWord() {} },
-    '@renderer/store/list/action': { addListMusics: assert.fail },
     '@renderer/plugins/i18n': { useI18n: () => key => key },
     '@renderer/plugins/Dialog': { dialog: async message => dialogs.push(message) },
     '@renderer/utils/ipc': {

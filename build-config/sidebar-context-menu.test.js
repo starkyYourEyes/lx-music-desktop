@@ -53,7 +53,7 @@ test('playlist reveal uses the playlist viewport, including targets near the top
   let targetTop = -60
   const target = { dataset: { listId: 'custom' }, getBoundingClientRect: () => ({ top: targetTop, bottom: targetTop + 46 }) }
   const container = {
-    scrollTop: 400, clientHeight: 100,
+    scrollTop: 400, clientHeight: 100, scrollHeight: 1000,
     getBoundingClientRect: () => ({ top: 40, bottom: 140 }),
     querySelectorAll: () => [target],
   }
@@ -70,4 +70,13 @@ test('playlist reveal uses the playlist viewport, including targets near the top
   targetTop = 170
   scrollToList('custom')
   assert.ok(container.scrollTop > before, 'reveals a playlist below the visible region')
+
+  // In a small window the list is as high as its playlists, and the whole sidebar scrolls.
+  const sidebar = { scrollTop: 0, clientHeight: 100, getBoundingClientRect: () => ({ top: 40, bottom: 140 }) }
+  container.scrollHeight = container.clientHeight
+  container.closest = selector => selector == '.sidebar-scroll' ? sidebar : null
+  container.scrollTop = 0
+  scrollToList('custom')
+  assert.equal(container.scrollTop, 0)
+  assert.ok(sidebar.scrollTop > 0)
 })

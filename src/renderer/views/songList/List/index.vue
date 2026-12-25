@@ -1,15 +1,16 @@
 <template>
   <div :class="$style.container">
-    <div :class="$style.header">
-      <div :class="$style.left">
-        <tag-list :source="source" :tag-id="tagId" :sort-id="sortId" />
-        <sort-tab :source="source" :tag-id="tagId" :sort-id="sortId" />
-      </div>
-      <base-btn :class="$style.btn" outline min @click="visibleOpenSongListModal = true">{{ $t('songlist__import_input_show_btn') }}</base-btn>
-      <base-selection :model-value="source" :class="$style.select" :list="sourceList" item-key="id" item-name="name" @update:model-value="handleToggleSource" />
+    <div :class="$style.toolbar">
+      <tag-list :source="source" :tag-id="tagId" :sort-id="sortId" />
+      <sort-tab :class="$style.sort" :source="source" :tag-id="tagId" :sort-id="sortId" />
+      <button type="button" class="tool-btn" @click="visibleOpenSongListModal = true">
+        <svg-icon name="ui-link" />
+        <span>{{ $t('songlist__import_input_show_btn') }}</span>
+      </button>
+      <base-selection :model-value="source" :list="sourceList" item-key="id" item-name="name" @update:model-value="handleToggleSource" />
     </div>
     <list-view :source="source" :tag-id="tagId" :sort-id="sortId" :page="page" />
-    <open-list-modal v-model="visibleOpenSongListModal" :source-list="sourceList" />
+    <open-list-modal v-model="visibleOpenSongListModal" />
   </div>
 </template>
 
@@ -23,6 +24,7 @@ import ListView from './ListView.vue'
 import { sources, listInfo, isVisibleListDetail } from '@renderer/store/songList/state'
 import { sourceNames } from '@renderer/store'
 import { useRoute, useRouter } from '@common/utils/vueRouter'
+import { unlessOutdated } from '@renderer/router'
 
 const source = ref<LX.OnlineSource>('kw')
 const tagId = ref<string>('')
@@ -82,8 +84,8 @@ export default {
     ListView,
     OpenListModal,
   },
-  beforeRouteEnter: verifyQueryParams,
-  beforeRouteUpdate: verifyQueryParams,
+  beforeRouteEnter: unlessOutdated(verifyQueryParams),
+  beforeRouteUpdate: unlessOutdated(verifyQueryParams),
   setup() {
     const visibleOpenSongListModal = ref(false)
 
@@ -125,90 +127,25 @@ export default {
   flex-flow: column nowrap;
   position: relative;
 }
-.header {
+
+.toolbar {
+  anchor-name: --songlist-toolbar;
   flex: none;
-  width: 100%;
   display: flex;
-  flex-flow: row nowrap;
-  // padding-right: 5px;
-  // box-sizing: border-box;
-  padding-bottom: 5px;
+  align-items: center;
+  gap: 8px;
+  padding: 4px @page-padding 8px;
 }
-.left {
+
+.sort {
   flex: auto;
-  display: flex;
-  flex-flow: row nowrap;
+  margin-left: 14px;
 }
 
-.btn {
-  color: var(--color-font);
-  transition: color @transition-fast;
-  background: none !important;
-  &:hover {
-    color: var(--color-primary-font-hover);
+@media (max-height: 640px) {
+  .toolbar {
+    padding-left: 18px;
+    padding-right: 18px;
   }
 }
-
-
-.select {
-  font-size: 12px;
-  width: auto;
-  flex: none;
-  padding: 0 5px;
-
-  &:hover {
-    :global(.icon) {
-      opacity: 1;
-    }
-  }
-
-
-  :global {
-    .label-content {
-      background-color: transparent !important;
-      transition: color @transition-fast;
-      color: var(--color-font);
-      // line-height: 38px;
-      // height: 38px;
-      border-radius: 0;
-      &:hover {
-        // background: none !important;
-        color: var(--color-primary-font-hover);
-        .icon {
-          opacity: 1;
-          // color: var(--color-primary-font-hover);
-        }
-      }
-    }
-    // .label {
-    //   color: var(--color-font) !important;
-    // }
-    .icon {
-      svg {
-        width: .8em;
-      }
-      // opacity: .6;
-      // transition: color @transition-fast;
-      // color: var(--color-font-label);
-    }
-
-    .selection-list {
-      max-height: 500px;
-      box-shadow: 0 1px 4px 0 rgba(0,0,0,.2);
-      li {
-        // background-color: var(--color-main-background);
-        text-align: center;
-        line-height: 38px;
-        font-size: 13px;
-        &:hover {
-          background-color: var(--color-button-background-hover);
-        }
-        &:active {
-          background-color: var(--color-button-background-active);
-        }
-      }
-    }
-  }
-}
-
 </style>

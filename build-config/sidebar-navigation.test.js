@@ -10,6 +10,7 @@ const less = require('less')
 const postcss = require('postcss')
 const { loadVueSfc } = require('../scripts/test-utils/load-vue-sfc')
 const loadTsModule = require('../scripts/test-utils/load-ts-module')
+const { mountNodes } = require('../scripts/test-utils/mount-nodes')
 
 const root = path.resolve(__dirname, '..')
 const navBarPath = path.join(root, 'src/renderer/components/layout/Aside/NavBar.vue')
@@ -76,36 +77,50 @@ const compileNavBarStyle = async() => {
   return { modules: result.modules, stylesheet: postcss.parse(result.code) }
 }
 
-const renderNavBar = async(settingOverrides = {}, route = { path: '/recommend', meta: { name: 'Recommend' }, query: {} }) => {
+const providerLogos = {
+  '@renderer/assets/images/icon.svg': 'icon.svg',
+  '@renderer/assets/images/providers/netease-music.svg': 'netease.svg',
+  '@renderer/assets/images/providers/qq-music.svg': 'qq.svg',
+  '@renderer/assets/images/providers/kugou-music.svg': 'kugou.svg',
+}
+
+const loadNavBar = (settingOverrides = {}, route = { path: '/recommend', meta: { name: 'Recommend' }, query: {} }) => {
   const appSetting = reactive({
     'download.enable': true,
     'common.isShowSidebarScrollbar': true,
     'common.sidebarSettingLocation': 'bottom',
     ...settingOverrides,
   })
-  const NavBar = loadVueSfc(navBarPath, {
+  return loadVueSfc(navBarPath, {
     '@common/performance/featurePolicy': loadTsModule(path.join(root, 'src/common/performance/featurePolicy.ts')),
     '@renderer/store/setting': { appSetting },
     '@root/lang': { useI18n: () => key => key },
     '@common/utils/vueTools': require('vue'),
     '@common/utils/vueRouter': { useRoute: () => route },
     '@common/constants': { LIST_IDS: { LOVE: 'love' } },
-    '@renderer/assets/images/providers/netease-music.svg': 'netease.svg',
-    '@renderer/assets/images/providers/qq-music.svg': 'qq.svg',
-    '@renderer/assets/images/providers/kugou-music.svg': 'kugou.svg',
+    ...providerLogos,
     '@renderer/views/List/MyList/index.vue': {
       props: ['listId'],
       setup: props => () => h('div', { 'data-active-playlist': props.listId }),
     },
+    '@renderer/views/songList/List/components/OpenListModal.vue': {
+      props: ['modelValue'],
+      emits: ['update:model-value'],
+      setup: (props, { emit }) => () => h('dialog', { open: props.modelValue, onClose: () => emit('update:model-value', false) }),
+    },
   }).default
-  const RouterLink = {
-    props: ['to'],
-    setup: (props, { slots }) => () => h('a', { href: props.to }, slots.default?.()),
-  }
-  const app = createSSRApp({ render: () => h(NavBar) })
+}
+const RouterLink = {
+  props: ['to'],
+  setup: (props, { slots }) => () => h('a', { href: props.to }, slots.default?.()),
+}
+
+const renderNavBar = async(settingOverrides, route) => {
+  const app = createSSRApp({ render: () => h(loadNavBar(settingOverrides, route)) })
   app.config.globalProperties.$style = styleProxy
-  app.config.globalProperties.$route = route
+  app.config.globalProperties.$t = key => key
   app.component('RouterLink', RouterLink)
+  app.component('svg-icon', { props: ['name'], render() { return h('i', { 'data-icon': this.name }) } })
   return renderToString(app)
 }
 
@@ -167,6 +182,32 @@ test('navigation delegates playlist selection without duplicating the fixed Favo
   assert.match(otherPage, /data-active-playlist(?:="")?>/)
 })
 
+test('a shared playlist is opened from the sidebar, right above the playlists', async t => {
+  const NavBar = loadNavBar()
+  const { root, unmount } = mountNodes({ render: () => h(NavBar) }, {}, app => {
+    app.component('RouterLink', RouterLink)
+    app.component('svg-icon', { props: ['name'], render() { return h('i', { 'data-icon': this.name }) } })
+  })
+  t.after(unmount)
+  await nextTick()
+  const dialog = () => root.find(node => node.type == 'dialog')
+  assert.equal(dialog().props.open, false)
+
+  const pages = root.find(node => node.hasClass('pages')).findAll(node => ['a', 'button'].includes(node.type))
+  assert.deepEqual(pages.map(node => node.label), ['local_music', 'cloud_disk', 'recent_play', 'download', 'songlist__import_input_show_btn'])
+  const entry = pages.at(-1)
+  assert.equal(entry.type, 'button', 'it leads to a dialog and not to a page')
+  assert.equal(entry.find(node => node.hasClass('label')).textContent, 'songlist__import_input_show_btn')
+  assert.ok('data-leads-away' in entry.props, 'the sidebar of a small window makes room for the dialog')
+
+  entry.fire('click')
+  await nextTick()
+  assert.equal(dialog().props.open, true)
+  dialog().fire('close')
+  await nextTick()
+  assert.equal(dialog().props.open, false)
+})
+
 test('left window controls keep the avatar and account-menu Settings action navigates', async() => {
   const asidePath = path.join(root, 'src/renderer/components/layout/Aside/index.vue')
   const pushes = []
@@ -217,12 +258,15 @@ test('left window controls keep the avatar and account-menu Settings action navi
       logoutKugouMusicAccount: async() => {},
       profile: ref(null),
     },
+    '@renderer/plugins/i18n': { useI18n: () => key => key },
+    ...providerLogos,
     './ControlBtns.vue': ControlBtns,
     './NavBar.vue': NavBar,
   }).default
   const app = renderer.createApp({ render: () => h(Aside) })
   app.config.globalProperties.$style = styleProxy
   app.config.globalProperties.$t = key => key
+  app.component('svg-icon', { render: () => null })
   const container = createNode('#root')
   app.mount(container)
 
@@ -239,7 +283,7 @@ test('left window controls keep the avatar and account-menu Settings action navi
 
   assert.ok(findNode(container, node => node.props?.['data-test'] == 'window-controls'))
   const avatar = findNode(container, node =>
-    node.type == 'button' && node.props?.['aria-label'] == 'LX Music')
+    node.type == 'button' && node.props?.['aria-label'] == 'Nyatune')
   assert.ok(avatar)
   avatar.props.onClick()
   await nextTick()
@@ -325,6 +369,8 @@ test('account avatar displays the first logged-in enabled platform in menu order
       profile: kugouProfile,
       accountStatus: ref({ isLoggedIn: false, profile: null }),
     },
+    '@renderer/plugins/i18n': { useI18n: () => key => key },
+    ...providerLogos,
     './ControlBtns.vue': ControlBtns,
     './NavBar.vue': NavBar,
   }).default
@@ -332,6 +378,7 @@ test('account avatar displays the first logged-in enabled platform in menu order
   const app = renderer.createApp({ render: () => h(Aside) })
   app.config.globalProperties.$style = styleProxy
   app.config.globalProperties.$t = key => key
+  app.component('svg-icon', { render: () => null })
   const container = createNode('#root')
   app.mount(container)
 
@@ -339,9 +386,9 @@ test('account avatar displays the first logged-in enabled platform in menu order
     node.type == 'button' && String(node.props?.class ?? '').split(' ').includes('logo'))
   const getAvatarImg = () => findNode(getLogoButton(), node => node.type == 'img')
 
-  // Logged out -> L X
-  assert.equal(getLogoButton().props['aria-label'], 'LX Music')
-  assert.equal(getAvatarImg(), null)
+  // Logged out -> the app icon
+  assert.equal(getLogoButton().props['aria-label'], 'Nyatune')
+  assert.equal(getAvatarImg().props.src, 'icon.svg')
 
   // Only KuGou logged in -> KuGou avatar (with {size} normalized)
   kugouIsLoggedIn.value = true
@@ -375,7 +422,7 @@ test('account avatar displays the first logged-in enabled platform in menu order
   await nextTick()
   assert.equal(getAvatarImg().props.src, 'https://q.qlogo.cn/g?b=qq&nk=123456&s=640')
 
-  // Avatar load error cascades through remaining logged-in platforms, then L X
+  // Avatar load error cascades through remaining logged-in platforms, then the app icon
   getAvatarImg().props.onError()
   await nextTick()
   assert.equal(getLogoButton().props['aria-label'], 'NeteaseUser')
@@ -388,7 +435,7 @@ test('account avatar displays the first logged-in enabled platform in menu order
 
   getAvatarImg().props.onError()
   await nextTick()
-  assert.equal(getAvatarImg(), null)
+  assert.equal(getAvatarImg().props.src, 'icon.svg')
   assert.equal(getLogoButton().props['aria-label'], 'QQ 音乐账号')
 
   // Logging out of QQ and logging back in resets the failed avatar state
@@ -411,17 +458,17 @@ test('account avatar displays the first logged-in enabled platform in menu order
   assert.equal(getLogoButton().props['aria-label'], 'KugouUser')
   assert.equal(getAvatarImg().props.src, 'https://img.kugou.com/240/kg.jpg')
 
-  // Logging out of all platforms restores L X
+  // Logging out of all platforms restores the app icon
   kugouIsLoggedIn.value = false
   kugouProfile.value = null
   await nextTick()
-  assert.equal(getLogoButton().props['aria-label'], 'LX Music')
-  assert.equal(getAvatarImg(), null)
+  assert.equal(getLogoButton().props['aria-label'], 'Nyatune')
+  assert.equal(getAvatarImg().props.src, 'icon.svg')
 
   // Online status dots reflect active logged-in platforms and hide when all providers are disabled
   const hasClass = (node, name) => String(node.props?.class ?? '').split(' ').includes(name)
   const getText = node => (node.children ?? []).map(child => child.type == '#text' ? child.text : getText(child)).join('')
-  assert.equal(getText(findNode(getLogoButton(), node => hasClass(node, 'accountName'))), 'LX Music')
+  assert.equal(getText(findNode(getLogoButton(), node => hasClass(node, 'accountName'))), 'Nyatune')
   assert.equal(getText(findNode(getLogoButton(), node => hasClass(node, 'statusText'))).trim(), 'kugou_account_logged_out')
 
   qqIsLoggedIn.value = true
@@ -448,22 +495,26 @@ test('account avatar displays the first logged-in enabled platform in menu order
   assert.equal(listeners.size, 0)
 })
 
-test('provider segmented capsule adapts columns to 3, 2, 1, and 0 enabled providers', async() => {
+test('platforms are named and share the row in 3, 2, 1, or no columns', async() => {
   const three = await renderNavBar()
+  assert.match(three, />sidebar_platforms<\/h2>/)
   assert.match(three, /--provider-cols:3/)
-  assert.doesNotMatch(three, /class="providerLabel"/)
+  for (const provider of ['netease', 'qq_music', 'kugou']) {
+    assert.match(three, new RegExp(`class="providerLabel">sidebar_provider_${provider}</span>`))
+  }
 
   const two = await renderNavBar({ 'performance.features.kugouRecommend': 'off' })
   assert.match(two, /--provider-cols:2/)
-  assert.match(two, /class="providerLabel">platform_playlist__provider_netease<\/span>/)
-  assert.match(two, /class="providerLabel">platform_playlist__provider_qq_music<\/span>/)
+  assert.match(two, /class="providerLabel">sidebar_provider_netease<\/span>/)
+  assert.match(two, /class="providerLabel">sidebar_provider_qq_music<\/span>/)
+  assert.doesNotMatch(two, /sidebar_provider_kugou/)
 
   const one = await renderNavBar({
     'performance.features.qqRecommend': 'off',
     'performance.features.kugouRecommend': 'off',
   })
   assert.match(one, /--provider-cols:1/)
-  assert.match(one, /class="providerLabel">platform_playlist__provider_netease<\/span>/)
+  assert.match(one, /class="providerLabel">sidebar_provider_netease<\/span>/)
 
   const zero = await renderNavBar({
     'performance.features.neteaseRecommend': 'off',
@@ -471,4 +522,90 @@ test('provider segmented capsule adapts columns to 3, 2, 1, and 0 enabled provid
     'performance.features.kugouRecommend': 'off',
   })
   assert.doesNotMatch(zero, /class="list providers"/)
+  assert.doesNotMatch(zero, /sidebar_platforms/)
+})
+
+test('in a small window the sidebar opens on demand or for typing, and closes once a click leads somewhere', async() => {
+  const listeners = new Map()
+  global.window = {
+    addEventListener: (name, handler) => listeners.set(name, handler),
+    removeEventListener: name => listeners.delete(name),
+    dispatchEvent() {},
+  }
+  class FakeElement {
+    constructor(tagName, ...matches) {
+      this.tagName = tagName
+      this.matches = matches
+    }
+
+    closest(selectors) {
+      return selectors.split(', ').some(selector => this.matches.includes(selector)) ? this : null
+    }
+  }
+  global.Element = FakeElement
+  const account = () => ({ isLoggedIn: ref(false), profile: ref(null), accountStatus: ref({}) })
+  const NavBar = {
+    props: ['expanded'],
+    emits: ['update:expanded'],
+    setup: (props, { emit }) => () => h('nav', { expanded: props.expanded, toggle: () => emit('update:expanded', !props.expanded) }),
+  }
+  const Aside = loadVueSfc(path.join(root, 'src/renderer/components/layout/Aside/index.vue'), {
+    '@common/performance/featurePolicy': loadTsModule(path.join(root, 'src/common/performance/featurePolicy.ts')),
+    '@common/utils/sidebarFontSize': loadTsModule(path.join(root, 'src/common/utils/sidebarFontSize.ts')),
+    '@renderer/store/platformPlaylists/action': { refreshPlatformUserPlaylists: async() => {} },
+    vue: { ...vue, Transition: { setup: (props, { slots }) => () => slots.default?.() } },
+    '@common/utils/vueTools': vue,
+    '@common/utils/vueRouter': { useRoute: () => ({ path: '/list' }), useRouter: () => ({ push: async() => {} }) },
+    '@renderer/plugins/i18n': { useI18n: () => key => key },
+    '@renderer/store': { isFullscreen: ref(false) },
+    '@renderer/store/setting': { appSetting: reactive({}) },
+    '@renderer/store/netease': { initNeteaseAccount: async() => {}, logoutNeteaseAccount: async() => {}, ...account() },
+    '@renderer/store/qqMusic': { initQQMusicAccount: async() => {}, logoutQQMusicAccount: async() => {}, ...account() },
+    '@renderer/store/kugouMusic': { initKugouMusicAccount: async() => {}, logoutKugouMusicAccount: async() => {}, ...account() },
+    ...providerLogos,
+    './ControlBtns.vue': { render: () => null },
+    './NavBar.vue': NavBar,
+  }).default
+  const app = renderer.createApp({ render: () => h(Aside, { id: 'left' }) })
+  app.config.globalProperties.$style = styleProxy
+  app.config.globalProperties.$t = key => key
+  app.component('svg-icon', { render: () => null })
+  const container = createNode('#root')
+  app.mount(container)
+  const aside = findNode(container, node => node.props?.id == 'left')
+  const isExpanded = async() => {
+    await nextTick()
+    const nav = findNode(container, node => node.type == 'nav')
+    assert.equal(nav.props.expanded, aside.props['data-expanded'] === true, 'the button knows which way it leads')
+    return nav.props.expanded
+  }
+  const toggle = () => findNode(container, node => node.type == 'nav').props.toggle()
+  try {
+    assert.equal(await isExpanded(), false)
+    toggle()
+    assert.equal(await isExpanded(), true)
+
+    aside.props.onClick({ target: new FakeElement('BUTTON') })
+    listeners.get('click')({ target: new FakeElement('BUTTON', '#left') })
+    assert.equal(await isExpanded(), true, 'folding a group keeps it open')
+    aside.props.onClick({ target: new FakeElement('INPUT', 'input', '[data-list-id]') })
+    assert.equal(await isExpanded(), true, 'so does typing in the name of a playlist')
+    aside.props.onClick({ target: new FakeElement('SPAN', '[data-list-id]') })
+    assert.equal(await isExpanded(), false, 'opening a playlist closes it')
+
+    aside.props.onFocusin({ target: new FakeElement('BUTTON') })
+    assert.equal(await isExpanded(), false)
+    aside.props.onFocusin({ target: new FakeElement('INPUT') })
+    assert.equal(await isExpanded(), true, 'a name cannot be typed in a bar of icons')
+    listeners.get('click')({ target: new FakeElement('DIV') })
+    assert.equal(await isExpanded(), false, 'a click on the page closes it')
+
+    toggle()
+    await nextTick()
+    toggle()
+    assert.equal(await isExpanded(), false)
+  } finally {
+    app.unmount()
+    delete global.Element
+  }
 })

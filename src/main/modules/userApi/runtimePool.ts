@@ -657,10 +657,11 @@ export const createUserApiRuntimePool: CreateUserApiRuntimePool = deps => {
   }
 
   disposeIfIdle = async(apiId: string) => {
-    if ((pendingByApiId.get(apiId)?.size ?? 0) > 0 || hasLeases(apiId) || apiId == primaryApiId) {
+    if ((pendingByApiId.get(apiId)?.size ?? 0) > 0 || apiId == primaryApiId) {
       cancelIdleTimer(apiId)
       return
     }
+    if (hasLeases(apiId)) return
     const record = recordsByApiId.get(apiId)
     if (configuredApiIds.has(apiId)) {
       // Configuration keeps capabilities discoverable, but only the primary source is pinned.
@@ -751,9 +752,10 @@ export const createUserApiRuntimePool: CreateUserApiRuntimePool = deps => {
     settlePending(params.apiId, params.requestId, { ok: false, error })
   }
 
+  // Every song holds all sources it might need. Only a request counts as use: a lease does not stop
+  // the idle timer, it keeps the runtime from being released while the song may still ask for it.
   const acquireLease: UserApiRuntimePool['acquireLease'] = (params, ownerWebContentsId) => {
     for (const apiId of params.apiIds) {
-      cancelIdleTimer(apiId)
       let owners = leasesByApiId.get(apiId)
       if (!owners) leasesByApiId.set(apiId, owners = new Map())
       let leases = owners.get(ownerWebContentsId)
@@ -769,8 +771,9 @@ export const createUserApiRuntimePool: CreateUserApiRuntimePool = deps => {
       leases?.delete(params.leaseId)
       if (leases && !leases.size) owners!.delete(ownerWebContentsId)
       if (owners && !owners.size) leasesByApiId.delete(apiId)
-      await disposeIfIdle(apiId)
     }
+    // Not before all of them are free, or the ones that the song has used would have to go first.
+    for (const apiId of params.apiIds) await disposeIfIdle(apiId)
   }
 
   const releaseOwner: UserApiRuntimePool['releaseOwner'] = async ownerWebContentsId => {

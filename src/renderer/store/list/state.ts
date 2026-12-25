@@ -32,9 +32,10 @@ export {
 //   meta: {},
 // })
 
-export const tempListMeta = {
+/** Which songs the temporary list holds. Reactive, because one set of them can follow another in the same list. */
+export const tempListMeta = reactive({
   id: '',
-}
+})
 
 
 // export const userLists: LX.List.UserListInfo[] = window.lxData.userLists = reactive([])

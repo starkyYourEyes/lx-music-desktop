@@ -439,7 +439,7 @@ const testProviderSwitchCloseInvalidatesInflightQrCheck = async() => {
 
     assert.deepStrictEqual(harness.statusUpdates, [])
     assert.strictEqual(harness.loginSuccessCount, 0)
-    assert.strictEqual(harness.state.qrStatusText.value, '请使用 WY App 扫码登录')
+    assert.strictEqual(harness.state.qrStatusText.value, '等待扫码')
     assert.strictEqual(harness.timers.size, 0)
   } finally {
     harness.restore()
@@ -569,7 +569,7 @@ const testPendingAndFailedQrChecksKeepPolling = async() => {
   })
   try {
     await harness.state.handleCreateLoginQr()
-    for (const text of ['waiting', '已扫码，请在手机上确认登录', 'Failed to check login QR status']) {
+    for (const text of ['waiting', '已扫码，请在手机上确认登录', '检查登录状态失败，正在重试']) {
       harness.fireTimer()
       await settle()
       assert.strictEqual(harness.timers.size, 1)

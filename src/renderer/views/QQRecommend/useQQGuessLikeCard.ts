@@ -43,10 +43,5 @@ export const useQQGuessLikeCard = ({
     }
   })
 
-  const getKicker = () => 'QQ Music'
-
-  return {
-    card,
-    getKicker,
-  }
+  return { card }
 }

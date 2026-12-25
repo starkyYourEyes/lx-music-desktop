@@ -117,6 +117,14 @@ const changed = () => {
   persistNow()
 }
 
+/** Device ids are different ones in every installation: a device from a backup is recognized by its label, last used first. */
+const findDevice = (list: Record<string, DeviceSoundState>, key: string, label: string): DeviceSoundState | undefined => {
+  if (Object.hasOwn(list, key) || !label) return list[key]
+  return Object.values(list)
+    .filter(device => device.label == label)
+    .sort((a, b) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0))[0]
+}
+
 export const setActiveDevice = (key: string, label: string) => {
   if (!soundEffectState.loaded) {
     pendingDevice = { key, label }
@@ -131,7 +139,7 @@ export const setActiveDevice = (key: string, label: string) => {
   const now = Date.now()
   // The device switched away from was in use until now.
   if (soundEffectState.deviceKey) devices[soundEffectState.deviceKey] = { ...cloneDevice(current), lastSeen: now }
-  const known = devices[key]
+  const known = findDevice(devices, key, label)
   const next = known
     ? { ...cloneDevice(known), label, lastSeen: now }
     : { ...cloneDevice(lastUsed), label, correctionId: null, correctionEnabled: false, lastSeen: now }
@@ -164,6 +172,39 @@ export const initSoundEffectState = async(): Promise<void> => {
   if (soundEffectState.loaded) return
   loading ??= loadState().finally(() => { loading = null })
   return loading
+}
+
+/** A copy of everything that is saved. */
+export const getSavedState = async(): Promise<SoundEffectStateV1> => {
+  await initSoundEffectState()
+  return buildState()
+}
+
+const mergeById = <T extends { id: string }>(list: T[], added: T[], limit: number): T[] => {
+  const merged = new Map(list.map(item => [item.id, item]))
+  for (const item of added) {
+    if (merged.has(item.id) || merged.size < limit) merged.set(item.id, item)
+  }
+  return [...merged.values()]
+}
+
+/** Adds a saved state to the current one. It wins where both have a scene, a correction or a device; the rest stays. */
+export const mergeSavedState = async(saved: SoundEffectStateV1): Promise<void> => {
+  await initSoundEffectState()
+  const { deviceKey, deviceLabel } = soundEffectState
+  const { correctionId, correctionEnabled, lastSeen } = current
+  userScenes = mergeById(userScenes, saved.scenes, STATE_LIMITS.scenes)
+  corrections = mergeById(corrections, saved.corrections, STATE_LIMITS.corrections)
+  const merged = { ...saved.devices }
+  for (const [key, device] of Object.entries(devices)) {
+    if (!findDevice(saved.devices, key, device.label)) merged[key] = device
+  }
+  Reflect.deleteProperty(merged, deviceKey)
+  devices = capDevices(merged, STATE_LIMITS.devices - 1)
+  // A device it does not know gets the sound used last, but keeps its correction: that one was made for the device.
+  const next = findDevice(saved.devices, deviceKey, deviceLabel) ?? { ...saved.lastUsed, correctionId, correctionEnabled }
+  applyDevice({ ...next, label: deviceLabel, lastSeen })
+  changed()
 }
 
 export const selectScene = (id: string) => {

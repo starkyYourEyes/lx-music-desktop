@@ -1,40 +1,63 @@
 <template>
   <div :class="$style.menu">
-    <div class="scroll" :class="[$style.mainMenus, { [$style.scrollbarHidden]: !appSetting['common.isShowSidebarScrollbar'] }]">
-      <ul
-        v-if="providerMenus.length"
-        :class="[$style.list, $style.providers]"
-        :style="{ '--provider-cols': providerMenus.length }"
-        role="toolbar"
-      >
-        <li v-for="item in providerMenus" :key="item.to" :class="$style.navItem" role="presentation">
-          <router-link :class="[$style.link, $style.providerLink, { [$style.active]: isActive(item.name) }]" :to="item.to" :aria-label="item.tips" :aria-current="isActive(item.name) ? 'page' : undefined">
-            <img :class="$style.providerLogo" :src="item.logo" alt="" draggable="false">
-            <span v-if="providerMenus.length <= 2" :class="$style.providerLabel">{{ item.label }}</span>
-          </router-link>
-        </li>
-      </ul>
-      <ul :class="[$style.list, $style.pages]" role="toolbar">
-        <li v-for="item in mainMenus" v-show="item.enable" :key="item.to" :class="$style.navItem" role="presentation">
-          <router-link
-            :class="[$style.link, { [$style.active]: isActive(item.name) }]" :to="item.to"
-            :aria-label="item.tips" :aria-current="isActive(item.name) ? 'page' : undefined"
+    <button
+      type="button" :class="[$style.link, $style.drawerToggle]" :aria-expanded="expanded"
+      :aria-label="$t(expanded ? 'sidebar_collapse' : 'sidebar_expand')" @click="$emit('update:expanded', !expanded)"
+    >
+      <svg-icon name="ui-sidebar" :class="$style.pageIcon" />
+      <span :class="$style.label">{{ $t('sidebar_collapse') }}</span>
+    </button>
+    <div class="scroll sidebar-scroll" :class="[$style.scrollArea, { [$style.scrollbarHidden]: !appSetting['common.isShowSidebarScrollbar'] }]">
+      <div class="scroll" :class="[$style.mainMenus, { [$style.scrollbarHidden]: !appSetting['common.isShowSidebarScrollbar'] }]">
+        <template v-if="providerMenus.length">
+          <h2 :class="$style.caption">{{ $t('sidebar_platforms') }}</h2>
+          <button
+            type="button" :class="[$style.link, $style.compass, { [$style.active]: providerMenus.some(item => isActive(item.name)) }]"
+            :aria-label="$t('sidebar_platforms')" @click="$emit('update:expanded', true)"
           >
-            <svg :class="$style.pageIcon" xmlns="http://www.w3.org/2000/svg" :viewBox="item.iconSize" aria-hidden="true"><use :xlink:href="item.icon" /></svg>
-            <span :class="$style.label">{{ item.tips }}</span>
-          </router-link>
-        </li>
-      </ul>
+            <svg-icon name="ui-compass" :class="$style.pageIcon" />
+          </button>
+          <ul :class="[$style.list, $style.providers]" :style="{ '--provider-cols': providerMenus.length }" role="toolbar">
+            <li v-for="item in providerMenus" :key="item.to" :class="$style.navItem" role="presentation">
+              <router-link :class="[$style.link, $style.providerLink, { [$style.active]: isActive(item.name) }]" :to="item.to" :aria-label="item.tips" :aria-current="isActive(item.name) ? 'page' : undefined">
+                <img :class="$style.providerLogo" :src="item.logo" alt="" draggable="false">
+                <span :class="$style.providerLabel">{{ item.label }}</span>
+              </router-link>
+            </li>
+          </ul>
+        </template>
+        <ul :class="[$style.list, $style.pages]" role="toolbar">
+          <li v-for="item in mainMenus" v-show="item.enable" :key="item.to" :class="$style.navItem" role="presentation">
+            <router-link
+              :class="[$style.link, { [$style.active]: isActive(item.name) }]" :to="item.to"
+              :aria-label="item.tips" :aria-current="isActive(item.name) ? 'page' : undefined"
+            >
+              <svg-icon :name="item.icon" :class="$style.pageIcon" />
+              <span :class="$style.label">{{ item.tips }}</span>
+            </router-link>
+          </li>
+          <li :class="$style.navItem" role="presentation">
+            <button
+              type="button" :class="$style.link" :aria-label="$t('songlist__import_input_show_btn')" aria-haspopup="dialog"
+              data-leads-away @click="isShowOpenList = true"
+            >
+              <svg-icon name="ui-link" :class="$style.pageIcon" />
+              <span :class="$style.label">{{ $t('songlist__import_input_show_btn') }}</span>
+            </button>
+          </li>
+        </ul>
+      </div>
+      <MyList :list-id="activeListId" />
     </div>
-    <MyList :list-id="activeListId" />
     <ul v-if="!isSettingInAccountMenu" :class="[$style.list, $style.bottomMenus]" role="toolbar">
       <li v-for="item in bottomMenus" :key="item.to" :class="$style.navItem" role="presentation">
         <router-link :class="[$style.link, { [$style.active]: isActive(item.name) }]" :to="item.to" :aria-label="item.tips" :aria-current="isActive(item.name) ? 'page' : undefined">
-          <svg :class="$style.pageIcon" xmlns="http://www.w3.org/2000/svg" :viewBox="item.iconSize" aria-hidden="true"><use :xlink:href="item.icon" /></svg>
+          <svg-icon :name="item.icon" :class="$style.pageIcon" />
           <span :class="$style.label">{{ item.tips }}</span>
         </router-link>
       </li>
     </ul>
+    <OpenListModal v-if="isMounted" v-model="isShowOpenList" />
   </div>
 </template>
 
@@ -42,30 +65,39 @@
 import { getFeatureForPath, isFeatureEnabled } from '@common/performance/featurePolicy'
 import { appSetting } from '@renderer/store/setting'
 import { useI18n } from '@root/lang'
-import { computed } from '@common/utils/vueTools'
+import { computed, onMounted, ref } from '@common/utils/vueTools'
 import { useRoute } from '@common/utils/vueRouter'
 import MyList from '@renderer/views/List/MyList/index.vue'
+import OpenListModal from '@renderer/views/songList/List/components/OpenListModal.vue'
 import neteaseMusicLogo from '@renderer/assets/images/providers/netease-music.svg'
 import qqMusicLogo from '@renderer/assets/images/providers/qq-music.svg'
 import kugouMusicLogo from '@renderer/assets/images/providers/kugou-music.svg'
 
 const providers = [
-  { to: '/recommend', tips: 'netease_recommend', shortLabel: 'platform_playlist__provider_netease', logo: neteaseMusicLogo, name: 'Recommend' },
-  { to: '/qq-recommend', tips: 'qq_recommend', shortLabel: 'platform_playlist__provider_qq_music', logo: qqMusicLogo, name: 'QQRecommend' },
-  { to: '/kg-recommend', tips: 'kugou_recommend', shortLabel: 'platform_playlist__provider_kugou', logo: kugouMusicLogo, name: 'KugouRecommend' },
+  { to: '/recommend', tips: 'netease_recommend', shortLabel: 'sidebar_provider_netease', logo: neteaseMusicLogo, name: 'Recommend' },
+  { to: '/qq-recommend', tips: 'qq_recommend', shortLabel: 'sidebar_provider_qq_music', logo: qqMusicLogo, name: 'QQRecommend' },
+  { to: '/kg-recommend', tips: 'kugou_recommend', shortLabel: 'sidebar_provider_kugou', logo: kugouMusicLogo, name: 'KugouRecommend' },
 ] as const
 
 const menuList = [
-  { to: '/cloud-disk', tips: 'cloud_disk', icon: '#icon-cloud-outline', iconSize: '0 0 24 24', name: 'CloudDisk' },
-  { to: '/local-music', tips: 'local_music', icon: '#icon-musicFolder', iconSize: '0 0 247.498 247.498', name: 'LocalMusic' },
-  { to: '/recent-play', tips: 'recent_play', icon: '#icon-recent-play', iconSize: '0 0 24 24', name: 'RecentPlay' },
-  { to: '/download', tips: 'download', icon: '#icon-download-2', iconSize: '0 0 425.2 425.2', name: 'Download' },
-  { to: '/setting', tips: 'setting', icon: '#icon-setting', iconSize: '0 0 493.23 436.47', name: 'Setting' },
+  { to: '/local-music', tips: 'local_music', icon: 'ui-music-folder', name: 'LocalMusic' },
+  { to: '/cloud-disk', tips: 'cloud_disk', icon: 'ui-cloud', name: 'CloudDisk' },
+  { to: '/recent-play', tips: 'recent_play', icon: 'ui-clock', name: 'RecentPlay' },
+  { to: '/download', tips: 'download', icon: 'ui-download', name: 'Download' },
+  { to: '/setting', tips: 'setting', icon: 'ui-settings', name: 'Setting' },
 ] as const
 
 export default {
   name: 'NavBar',
-  components: { MyList },
+  components: { MyList, OpenListModal },
+  props: {
+    // Only small windows, where the sidebar is a bar of icons, make a difference between the two.
+    expanded: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  emits: ['update:expanded'],
   setup() {
     const t = useI18n()
     const route = useRoute()
@@ -80,7 +112,11 @@ export default {
     const mainMenus = computed(() => menus.value.filter(item => item.name != 'Setting'))
     const bottomMenus = computed(() => menus.value.filter(item => item.name == 'Setting'))
     const isSettingInAccountMenu = computed(() => appSetting['common.sidebarSettingLocation'] == 'accountMenu')
-    return { appSetting, activeListId, isActive, providerMenus, mainMenus, bottomMenus, isSettingInAccountMenu }
+    const isShowOpenList = ref(false)
+    // The sidebar mounts before #view, which the dialog goes to.
+    const isMounted = ref(false)
+    onMounted(() => { isMounted.value = true })
+    return { appSetting, activeListId, isActive, providerMenus, mainMenus, bottomMenus, isSettingInAccountMenu, isShowOpenList, isMounted }
   },
 }
 </script>
@@ -102,6 +138,8 @@ export default {
   padding: 0;
   list-style: none;
 }
+// Pages and playlists scroll on their own, except in the small windows below.
+.scrollArea { display: contents; }
 .mainMenus {
   flex: 0 1 auto;
   min-height: 0;
@@ -112,22 +150,25 @@ export default {
     height: 0;
   }
 }
+.caption {
+  margin-top: calc(4px * var(--sidebar-scale));
+  padding: 0 calc(8px * var(--sidebar-scale));
+  color: var(--color-font-label);
+  font-size: var(--sidebar-title-font-size);
+  font-weight: 400;
+  line-height: max(calc(30px * var(--sidebar-scale)), calc(1.4 * var(--sidebar-title-font-size)));
+  .mixin-ellipsis-1();
+}
 .providers {
   display: grid;
   grid-template-columns: repeat(var(--provider-cols, 3), minmax(0, 1fr));
-  gap: calc(4px * var(--sidebar-scale));
-  padding: calc(3px * var(--sidebar-scale));
-  margin-bottom: var(--sidebar-gap);
-  box-sizing: border-box;
-  border-radius: 10px;
-  background-color: transparent;
-  border: 1px solid color-mix(in srgb, var(--color-font) 12%, transparent);
+  gap: 2px;
 }
 .pages {
   display: flex;
   flex-flow: column nowrap;
-  gap: calc(3px * var(--sidebar-scale));
-  padding-bottom: var(--sidebar-gap);
+  gap: 1px;
+  padding: calc(6px * var(--sidebar-scale)) 0;
 }
 .navItem {
   min-width: 0;
@@ -135,8 +176,9 @@ export default {
 }
 .bottomMenus {
   flex: none;
+  margin-top: calc(6px * var(--sidebar-scale));
   padding-top: calc(6px * var(--sidebar-scale));
-  border-top: var(--color-list-header-border-bottom);
+  border-top: 1px solid var(--color-line);
 }
 .link {
   width: 100%;
@@ -144,48 +186,32 @@ export default {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: var(--sidebar-gap);
-  padding: calc(6px * var(--sidebar-scale)) var(--sidebar-gap);
-  border-radius: 8px;
+  gap: calc(12px * var(--sidebar-scale));
+  padding: calc(4px * var(--sidebar-scale)) calc(8px * var(--sidebar-scale));
+  border: none;
+  border-radius: @radius-control;
+  background-color: transparent;
   color: var(--color-nav-font);
-  cursor: pointer;
+  text-align: left;
   text-decoration: none;
-  transition: background-color @transition-fast, box-shadow @transition-fast, color @transition-fast;
+  cursor: pointer;
 
   &.active {
-    background-color: rgba(255, 255, 255, .72);
-    box-shadow: var(--shadow-soft);
-    &:hover { background-color: rgba(255, 255, 255, .86); }
+    background-color: var(--color-fill-strong);
+    font-weight: 600;
   }
   &:hover {
     color: var(--color-nav-font);
-    &:not(.active) { background-color: rgba(255, 255, 255, .38); }
+    &:not(.active) { background-color: var(--color-fill); }
   }
-  &:active:not(.active) { background-color: var(--color-primary-light-300-alpha-600); }
-  &:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+  &:active:not(.active) { background-color: var(--color-fill-strong); }
+  &:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 }
 .providerLink {
-  min-height: calc(32px * var(--sidebar-scale));
-  height: calc(32px * var(--sidebar-scale));
-  padding: 0 calc(6px * var(--sidebar-scale));
-  gap: calc(6px * var(--sidebar-scale));
+  flex-direction: column;
   justify-content: center;
-  border-radius: 7px;
-  background-color: transparent;
-
-  &:hover:not(.active) {
-    background-color: color-mix(in srgb, var(--color-font) 6%, transparent);
-  }
-
-  &:active:not(.active) {
-    background-color: color-mix(in srgb, var(--color-font) 10%, transparent);
-  }
-
-  &.active {
-    background-color: color-mix(in srgb, var(--color-font) 11%, transparent);
-    box-shadow: none;
-    &:hover { background-color: color-mix(in srgb, var(--color-font) 14%, transparent); }
-  }
+  gap: calc(4px * var(--sidebar-scale));
+  padding: calc(8px * var(--sidebar-scale)) 2px calc(7px * var(--sidebar-scale));
 }
 .providerLogo {
   flex: none;
@@ -195,12 +221,12 @@ export default {
   object-fit: contain;
 }
 .providerLabel {
-  min-width: 0;
+  max-width: 100%;
   font-size: calc(12px * var(--sidebar-scale));
-  line-height: 1.2;
+  line-height: 1.3;
   .mixin-ellipsis-1();
 }
-.pageIcon {
+.link .pageIcon {
   flex: none;
   width: calc(20px * var(--sidebar-scale));
   height: calc(20px * var(--sidebar-scale));
@@ -210,5 +236,48 @@ export default {
   font-size: var(--sidebar-navigation-font-size);
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+// The bar of icons of small windows, see #left in App.vue.
+.menu .drawerToggle,
+.menu .compass {
+  display: none;
+}
+@container player-region (max-width: 56rem) {
+  .menu .drawerToggle { display: flex; }
+  .menu .scrollArea {
+    flex: auto;
+    display: flex;
+    flex-flow: column nowrap;
+    min-height: 0;
+    // The scrollbar lies in the padding of the sidebar.
+    scrollbar-gutter: stable;
+    margin-right: -6px;
+    &.scrollbarHidden {
+      margin-right: 0;
+      &::-webkit-scrollbar { width: 0; }
+    }
+  }
+  .scrollArea .mainMenus {
+    flex: none;
+    overflow: visible;
+  }
+}
+@container sidebar (max-width: 6rem) {
+  .menu .scrollArea {
+    margin-right: 0;
+    &::-webkit-scrollbar { width: 0; }
+  }
+  .caption,
+  .label,
+  .list.providers {
+    display: none;
+  }
+  .menu .compass { display: flex; }
+  .link {
+    justify-content: center;
+    padding: 0;
+  }
+  .pages { padding-top: 0; }
 }
 </style>

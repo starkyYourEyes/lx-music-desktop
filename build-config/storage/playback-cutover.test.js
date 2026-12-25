@@ -901,6 +901,7 @@ describe('query-backed renderer state', () => {
       daily: [],
       tracks: [],
       updatedAtMs: 0,
+      devices: [],
     }
     const result = {
       version: 1,
@@ -908,6 +909,7 @@ describe('query-backed renderer state', () => {
       daily: [{ localDay: '2026-08-01', baselinePlayedMs: 0, livePlayedMs: 2_000, baselineActiveMs: 0, liveActiveMs: 2_500, playedMs: 2_000, activeMs: 2_500 }],
       tracks: [{ ...track(null), baselinePlayedMs: 0, livePlayedMs: 2_000, baselineActiveMs: 0, liveActiveMs: 2_500, playedMs: 2_000, activeMs: 2_500 }],
       updatedAtMs: 99,
+      devices: [{ name: '手机', playedMs: 1_000 }],
     }
     const { initListeningTimeStats } = loadFeature(listeningActionPath, {
       '@common/utils': { throttle: callback => callback },
@@ -963,8 +965,9 @@ describe('query-backed renderer state', () => {
 
   it('disables both play and add-to-list controls for a nullable recent payload', () => {
     const source = fs.readFileSync(recentViewPath, 'utf8')
-    assert.match(source, /:play-btn="item\.playablePayload != null"/)
-    assert.match(source, /:list-add-btn="item\.playablePayload != null"/)
+    // A row without `musicInfo` has its other buttons switched off, see song-row.test.js.
+    assert.match(source, /:playable="item\.playablePayload != null"/)
+    assert.match(source, /:music-info="item\.playablePayload"/)
     assert.match(source, /const musicInfo = recentPlayItems\.value\[index\]\?\.playablePayload/)
   })
 })

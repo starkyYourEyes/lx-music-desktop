@@ -1,5 +1,5 @@
 import { onMounted, onBeforeUnmount } from '@common/utils/vueTools'
-import { setWindowBounds, setWindowResizeable } from '@lyric/utils/ipc'
+import { updateWindowBounds, setWindowResizeable } from '@lyric/utils/ipc'
 import { isWin } from '@common/utils'
 
 export default () => {
@@ -7,16 +7,12 @@ export default () => {
     isMsDown: false,
     msDownX: 0,
     msDownY: 0,
-    windowW: 0,
-    windowH: 0,
   }
 
   const handleLyricDown = (target, x, y) => {
     winEvent.isMsDown = true
     winEvent.msDownX = x
     winEvent.msDownY = y
-    winEvent.windowW = window.innerWidth
-    winEvent.windowH = window.innerHeight
     // Windows requires resize to be disabled while moving the lyric window.
     if (isWin) setWindowResizeable(false)
   }
@@ -39,22 +35,7 @@ export default () => {
 
   const handleMove = (x, y) => {
     if (!winEvent.isMsDown) return
-    // Windows requires resize to be disabled while moving the lyric window.
-    if (isWin) {
-      setWindowBounds({
-        x: x - winEvent.msDownX,
-        y: y - winEvent.msDownY,
-        w: winEvent.windowW,
-        h: winEvent.windowH,
-      })
-    } else {
-      setWindowBounds({
-        x: x - winEvent.msDownX,
-        y: y - winEvent.msDownY,
-        w: window.innerWidth,
-        h: window.innerHeight,
-      })
-    }
+    updateWindowBounds({ x: x - winEvent.msDownX, y: y - winEvent.msDownY, w: 0, h: 0 })
   }
   const handleMouseMsMove = event => {
     handleMove(event.clientX, event.clientY)

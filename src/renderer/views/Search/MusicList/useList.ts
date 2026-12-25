@@ -2,6 +2,7 @@ import { LIST_IDS } from '@common/constants'
 import { ref } from '@common/utils/vueTools'
 import { playList } from '@renderer/core/player/action'
 import { getListMusics, addListMusics } from '@renderer/store/list/action'
+import { partyPlayer } from '@renderer/store/party'
 import { addHistoryWord } from '@renderer/store/search/action'
 // import { useI18n } from '@renderer/plugins/i18n'
 // import { } from '@renderer/store/search/state'
@@ -12,7 +13,8 @@ import { retainMusicList } from '@renderer/store/list/listManage/state'
 export type SearchSource = LX.OnlineSource | 'all'
 
 export const playSearchSong = async(targetSong: LX.Music.MusicInfo) => {
-  if (!canStartPlayback(targetSong.source)) return
+  // 放不了就不用加到试听列表
+  if (!canStartPlayback(targetSong.source) || partyPlayer.handleSelect()) return
   const release = retainMusicList(LIST_IDS.DEFAULT)
   try {
     const defaultListMusics = await getListMusics(LIST_IDS.DEFAULT)

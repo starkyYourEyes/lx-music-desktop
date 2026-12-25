@@ -1,38 +1,45 @@
 <template>
   <div :class="$style.space">
     <section :class="$style.section">
-      <h3 :class="$style.title">{{ $t('player__sound_effect_reverb') }}</h3>
-      <div :class="$style.list" role="radiogroup" :aria-label="$t('player__sound_effect_reverb')">
-        <button
-          type="button"
-          role="radio"
-          data-reverb=""
-          :class="[$style.option, { [$style.selected]: space.reverb == '' }]"
-          :aria-checked="space.reverb == ''"
-          @click="handleSelect('')"
-        >
-          {{ $t('player__sound_effect_reverb_off') }}
-        </button>
-        <template v-for="group in groups" :key="group.id">
-          <h4 :class="$style.group" :data-group="group.id">{{ $t(`player__sound_effect_reverb_group_${group.id}`) }}</h4>
-          <button
-            v-for="item in group.items"
-            :key="item.file"
-            type="button"
-            role="radio"
-            :data-reverb="item.file"
-            :class="[$style.option, { [$style.selected]: space.reverb == item.file }]"
-            :aria-checked="space.reverb == item.file"
-            @click="handleSelect(item.file)"
-          >
-            {{ showDecay(item) ? `${$t(item.nameKey)} · ${item.rt60.toFixed(1)} s` : $t(item.nameKey) }}
-          </button>
-        </template>
+      <div :class="$style.groups" role="radiogroup" aria-labelledby="sound_effect_reverb">
+        <div :class="$style.group">
+          <h3 id="sound_effect_reverb" :class="$style.title">{{ $t('player__sound_effect_reverb') }}</h3>
+          <div :class="$style.options">
+            <button
+              type="button"
+              role="radio"
+              data-reverb=""
+              :class="[$style.option, { [$style.selected]: space.reverb == '' }]"
+              :aria-checked="space.reverb == ''"
+              @click="handleSelect('')"
+            >
+              {{ $t('player__sound_effect_reverb_off') }}
+            </button>
+          </div>
+        </div>
+        <div v-for="group in groups" :key="group.id" :class="$style.group">
+          <h4 :class="$style.name" :data-group="group.id">{{ $t(`player__sound_effect_reverb_group_${group.id}`) }}</h4>
+          <div :class="$style.options">
+            <button
+              v-for="item in group.items"
+              :key="item.file"
+              type="button"
+              role="radio"
+              :data-reverb="item.file"
+              :class="[$style.option, { [$style.selected]: space.reverb == item.file }]"
+              :aria-checked="space.reverb == item.file"
+              @click="handleSelect(item.file)"
+            >
+              {{ showDecay(item) ? `${$t(item.nameKey)} · ${item.rt60.toFixed(1)} s` : $t(item.nameKey) }}
+            </button>
+          </div>
+        </div>
       </div>
       <div :class="$style.row">
-        <span :class="$style.label">{{ $t('player__sound_effect_reverb_mix') }}</span>
+        <span id="sound_effect_reverb_mix" :class="$style.name">{{ $t('player__sound_effect_reverb_mix') }}</span>
         <base-slider-bar
           :class="$style.slider"
+          aria-labelledby="sound_effect_reverb_mix"
           :value="space.mix"
           :min="0"
           :max="100"
@@ -51,20 +58,25 @@
         <h3 :class="$style.title">{{ $t('player__sound_effect_panner') }}</h3>
         <base-checkbox
           id="player__sound_effect_panner_enabled"
-          :class="$style.checkbox"
           :label="$t('player__sound_effect_panner_enabled')"
           :model-value="space.panner.enable"
           @update:model-value="handleEnable"
         />
       </div>
       <div :class="$style.row">
-        <span :class="$style.label">{{ $t('player__sound_effect_panner_sound_speed') }}</span>
-        <base-slider-bar :class="$style.slider" :value="space.panner.speed" :min="1" :max="50" :step="1" :default-value="25" :keyboard="true" @change="handleSpeed" @commit="commitParams" />
+        <span id="sound_effect_panner_speed" :class="$style.name">{{ $t('player__sound_effect_panner_sound_speed') }}</span>
+        <base-slider-bar
+          :class="$style.slider" aria-labelledby="sound_effect_panner_speed" :value="space.panner.speed" :min="1" :max="50" :step="1"
+          :default-value="25" :keyboard="true" @change="handleSpeed" @commit="commitParams"
+        />
         <span :class="$style.value">{{ space.panner.speed }}</span>
       </div>
       <div :class="$style.row">
-        <span :class="$style.label">{{ $t('player__sound_effect_panner_sound_r') }}</span>
-        <base-slider-bar :class="$style.slider" :value="space.panner.radius" :min="1" :max="30" :step="1" :default-value="5" :keyboard="true" @change="handleRadius" @commit="commitParams" />
+        <span id="sound_effect_panner_radius" :class="$style.name">{{ $t('player__sound_effect_panner_sound_r') }}</span>
+        <base-slider-bar
+          :class="$style.slider" aria-labelledby="sound_effect_panner_radius" :value="space.panner.radius" :min="1" :max="30" :step="1"
+          :default-value="5" :keyboard="true" @change="handleRadius" @commit="commitParams"
+        />
         <span :class="$style.value">{{ space.panner.radius }}</span>
       </div>
     </section>
@@ -103,84 +115,118 @@ const handleRadius = value => {
 </script>
 
 <style lang="less" module>
+@import './controls.less';
+
 .space {
   display: flex;
   flex-flow: column nowrap;
-  gap: 15px;
+  gap: 18px;
 }
+
 .section {
   display: flex;
   flex-flow: column nowrap;
   gap: 10px;
 }
+
 .divided {
-  padding-top: 15px;
-  border-top: 1px dashed var(--color-primary-light-100-alpha-700);
+  padding-top: 18px;
+  border-top: 1px solid var(--color-line);
 }
+
 .header {
   display: flex;
-  flex-flow: row nowrap;
+  align-items: center;
   justify-content: space-between;
-  align-items: center;
+  gap: 12px;
+  font-size: 13.5px;
 }
+
 .title {
-  font-size: 14px;
-  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
 }
-.list {
+
+.groups {
   display: flex;
-  flex-flow: row wrap;
-  align-items: center;
-  gap: 6px;
+  flex-flow: column nowrap;
+  gap: 4px;
 }
+
 .group {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+
+  > h3 {
+    flex: none;
+    width: 76px;
+  }
+}
+
+// The names stand in one column, whatever they belong to.
+.name {
   flex: none;
-  width: 100%;
-  margin: 4px 0 0;
-  font-size: 12px;
+  width: 76px;
+  font-size: 13px;
   font-weight: normal;
   color: var(--color-font-label);
 }
+
+.options {
+  flex: auto;
+  min-width: 0;
+  display: flex;
+  flex-flow: row wrap;
+  gap: 2px;
+}
+
 .option {
-  border: 1px solid var(--color-primary-light-100-alpha-700);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--color-font);
-  padding: 3px 10px;
-  font-size: 12px;
-  cursor: pointer;
-  &:hover {
-    background-color: var(--color-primary-light-200-alpha-700);
-  }
+  .mixin-tag();
+
   &.selected {
-    color: var(--color-primary-font);
-    border-color: var(--color-primary);
-    background-color: var(--color-primary-light-200-alpha-700);
+    font-weight: 550;
+    color: var(--color-on-accent);
+    background-color: var(--color-accent);
   }
 }
+
 .row {
   display: flex;
-  flex-flow: row nowrap;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  min-height: 30px;
 }
-.label {
-  flex: none;
-  min-width: 70px;
-  font-size: 12px;
-}
-.slider {
+
+.row > .slider {
+  .mixin-slider();
   flex: auto;
 }
+
 .value {
   flex: none;
-  width: 40px;
-  font-size: 12px;
-  text-align: center;
+  width: 28px;
+  font-size: 13px;
+  text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.checkbox {
-  margin-right: 10px;
-  font-size: 13px;
+
+// Closer together, so that all of it fits into the lowest window
+@media (max-height: 640px) {
+  .space {
+    gap: 10px;
+  }
+  .divided {
+    padding-top: 10px;
+  }
+  .section {
+    gap: 4px;
+  }
+  .groups {
+    gap: 1px;
+  }
+  .row {
+    min-height: 28px;
+  }
 }
 </style>

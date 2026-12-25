@@ -1,52 +1,51 @@
 <template lang="pug">
-material-modal(:show="modelValue" :bg-close="!githubAction" :close-btn="!githubAction" teleport="#view" @close="handleClose")
-  main.scroll(:class="$style.main")
-    h2 {{ $t('user_api__title') }}
+material-modal(:show="modelValue" :title="$t('user_api__title')" :bg-close="!githubAction" :close-btn="!githubAction" width="44rem" max-height="max(84%, min(94%, 28rem))" teleport="#view" @close="handleClose")
+  main.modal-body.scroll(:class="$style.main")
     div.scroll(:class="$style.content")
       section(v-for="section in apiSections" :key="section.key" :class="$style.section")
         div(:class="$style.sectionHeader")
           button(type="button" :class="$style.sectionToggle" :aria-expanded="!collapsedGroups.has(section.key)" @click="toggleGroup(section.key)")
-            span(:class="$style.groupName")
-              | {{ section.repo ? section.repo.label : $t('user_api__github_local_group') }}
-              span(v-if="section.version" :class="$style.sectionVersion") {{ section.version }}
+            svg-icon(name="ui-chevron-down" :class="[$style.groupIcon, { [$style.collapsed]: collapsedGroups.has(section.key) }]")
+            span(:class="$style.groupName") {{ section.repo ? section.repo.label : $t('user_api__github_local_group') }}
             span(:class="$style.groupCount") {{ section.apis.length }}
-            svg(:class="[$style.groupIcon, { [$style.collapsed]: collapsedGroups.has(section.key) }]" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024")
-              use(xlink:href="#icon-down")
+            span(v-if="section.version" :class="$style.sectionVersion") {{ section.version }}
           div(v-if="section.repo" :class="$style.sectionActions")
-            base-btn(:class="$style.sectionBtn" outline :disabled="!!githubAction" @click="handleGitHubTest(section.repo.repository)") {{ $t(githubAction == 'test:' + section.repo.repository ? 'user_api__github_testing' : 'user_api__github_repo_test') }}
-            base-btn(:class="$style.sectionBtn" outline :disabled="!!githubAction" @click="handleGitHubImport(section.repo.repository)") {{ $t(githubAction == 'import:' + section.repo.repository ? 'user_api__github_importing' : 'user_api__github_repo_update') }}
-        div(v-show="!collapsedGroups.has(section.key)" :class="$style.sectionBody")
-          p(v-if="section.repo && !section.apis.length" :class="$style.sectionEmpty") {{ $t('user_api__github_repo_empty') }}
-          section(v-for="group in section.groups" :key="group.key" :class="$style.group")
-            button(v-if="section.repo" type="button" :class="$style.groupHeader" :aria-expanded="!collapsedGroups.has(group.key)" @click="toggleGroup(group.key)")
+            button.tool-btn(type="button" :disabled="!!githubAction" @click="handleGitHubTest(section.repo.repository)") {{ $t(githubAction == 'test:' + section.repo.repository ? 'user_api__github_testing' : 'user_api__github_repo_test') }}
+            button.tool-btn(type="button" :disabled="!!githubAction" @click="handleGitHubImport(section.repo.repository)") {{ $t(githubAction == 'import:' + section.repo.repository ? 'user_api__github_importing' : 'user_api__github_repo_update') }}
+        div(v-show="!collapsedGroups.has(section.key)")
+          p.tip(v-if="section.repo && !section.apis.length" :class="$style.sectionEmpty") {{ $t('user_api__github_repo_empty') }}
+          section(v-for="group in section.groups" :key="group.key")
+            //- Every folder of a repository with the layout "latest" is one source: it needs no heading.
+            button(v-if="section.repo && section.repo.layout != 'latest'" type="button" :class="$style.groupHeader" :aria-expanded="!collapsedGroups.has(group.key)" @click="toggleGroup(group.key)")
+              svg-icon(name="ui-chevron-down" :class="[$style.groupIcon, { [$style.collapsed]: collapsedGroups.has(group.key) }]")
               span(:class="$style.groupName") {{ group.name }}
               span(:class="$style.groupCount") {{ group.apis.length }}
-              svg(:class="[$style.groupIcon, { [$style.collapsed]: collapsedGroups.has(group.key) }]" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024")
-                use(xlink:href="#icon-down")
             ul(v-show="!section.repo || !collapsedGroups.has(group.key)")
-              li(v-for="api in group.apis" :key="api.id" :class="[$style.listItem, {[$style.active]: appSetting['common.apiSource'] == api.id}]")
+              li(v-for="api in group.apis" :key="api.id" :class="$style.listItem" :aria-current="appSetting['common.apiSource'] == api.id || undefined")
                 div(:class="$style.listLeft")
                   h3
-                    | {{ formatUserApiName(api.name) }}
+                    span(:class="$style.name") {{ formatUserApiName(api.name) }}
+                    span(v-if="appSetting['common.apiSource'] == api.id" :class="$style.current") {{ $t('user_api__in_use') }}
                     span(v-if="api.version") {{ /^\d/.test(api.version) ? `v${api.version}` : api.version }}
                     span(v-if="api.author") {{ api.author }}
-                  p {{ api.description }}
-                  div
-                    base-checkbox(:id="`user_api_${api.id}`" v-model="api.allowShowUpdateAlert" :class="$style.checkbox" :disabled="!!githubAction" :label="$t('user_api__allow_show_update_alert')" @change="handleChangeAllowUpdateAlert(api, $event)")
-                base-btn(:class="$style.listBtn" outline :disabled="!!githubAction" :aria-label="$t('user_api__btn_remove')" @click.stop="handleRemove(api)")
-                  svg(v-once version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 212.982 212.982" space="preserve")
-                    use(xlink:href="#icon-delete")
+                  p(v-if="api.description") {{ api.description }}
+                base-checkbox(:id="`user_api_${api.id}`" v-model="api.allowShowUpdateAlert" :class="$style.checkbox" :disabled="!!githubAction" :label="$t('user_api__allow_show_update_alert')" @change="handleChangeAllowUpdateAlert(api, $event)")
+                button.icon-btn(type="button" :disabled="!!githubAction" :aria-label="$t('user_api__btn_remove')" @click.stop="handleRemove(api)")
+                  svg-icon(name="ui-trash")
     div(:class="$style.note")
-      p(:class="[$style.ruleLink]")
+      p {{ $t('user_api__note') }}
+      p
         | {{ $t('user_api__readme') }}
         span.hover.underline(:aria-label="projectIdentity.repositoryUrl + '#readme'" @click="handleOpenUrl(projectIdentity.repositoryUrl + '#readme')") 项目说明
-      p {{ $t('user_api__note') }}
-    div(v-if="githubStatus" :class="$style.githubStatus" role="status" aria-live="polite") {{ githubStatus }}
-    div(:class="$style.footer")
-      base-btn(:class="$style.footerBtn" :disabled="!!githubAction" @click="isShowOnlineImportModal = true") {{ $t('user_api__btn_import_online') }}
-      base-btn(:class="$style.footerBtn" :disabled="!!githubAction" @click="handleImport") {{ $t('user_api__btn_import') }}
-      //- base-btn(:class="$style.footerBtn" @click="handleExport") {{ $t('user_api__btn_export') }}
-    UserApiOnlineImportModal(v-model:show="isShowOnlineImportModal" @import="importUserApi")
+  template(#footer)
+    p(v-if="githubStatus" :class="$style.githubStatus" role="status" aria-live="polite") {{ githubStatus }}
+    button.pill-btn(type="button" :disabled="!!githubAction" @click="isShowOnlineImportModal = true")
+      svg-icon(name="ui-link")
+      span {{ $t('user_api__btn_import_online') }}
+    button.pill-btn.primary(type="button" :disabled="!!githubAction" @click="handleImport")
+      svg-icon(name="ui-folder")
+      span {{ $t('user_api__btn_import') }}
+  UserApiOnlineImportModal(v-model:show="isShowOnlineImportModal" @import="importUserApi")
 </template>
 
 <script>
@@ -282,9 +281,6 @@ export default {
         })
       })
     },
-    handleExport() {
-
-    },
     async handleRemove(api) {
       if (this.githubAction) return
       if (appSetting['common.apiSource'] == api.id) {
@@ -316,253 +312,178 @@ export default {
 @import '@renderer/assets/styles/layout.less';
 
 .main {
-  padding: 15px 8px;
-  max-width: 550px;
-  min-width: 300px;
   display: flex;
   flex-flow: column nowrap;
-  min-height: 0;
-  // max-height: 100%;
-  // overflow: hidden;
-  h2 {
-    font-size: 16px;
-    color: var(--color-font);
-    line-height: 1.3;
-    text-align: center;
-  }
-}
-
-.name {
-  color: var(--color-primary);
-}
-
-.checkbox {
-  margin-top: 3px;
-  font-size: 14px;
-  opacity: .86;
 }
 
 .content {
   flex: auto;
   min-height: 80px;
-  max-height: 100%;
-  margin-top: 15px;
-  padding: 0 7px;
+  margin: 0 -12px;
 }
-.section {
-  + .section {
-    margin-top: 8px;
+// In a low window the list needs the room of the note, which then scrolls with it.
+@media (max-height: 640px) {
+  .main {
+    display: block;
+  }
+  .main > .content {
+    overflow: visible;
   }
 }
+
+.section + .section {
+  margin-top: 8px;
+}
+// Stays at the top while its sources scroll by.
 .sectionHeader {
-  position: relative;
-  width: 100%;
-  min-width: 0;
-  min-height: 38px;
-  border-radius: @radius-border;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
   align-items: center;
+  gap: 10px;
+  padding-right: 12px;
+  background-color: var(--color-raised-background);
+}
+// A heading that shows and hides what is below it
+.mixin-toggle() {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: @radius-control;
+  text-align: left;
   color: var(--color-font);
-  font-size: 14px;
-  transition: background-color 0.2s ease;
-  &:hover,
-  &:focus-within {
-    background-color: var(--color-primary-background-hover);
+  background-color: transparent;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-fill);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
   }
 }
 .sectionToggle {
-  grid-column: 1 / -1;
-  grid-row: 1;
-  width: 100%;
+  .mixin-toggle();
+  flex: auto;
   min-width: 0;
-  min-height: 38px;
-  padding: 4px 10px;
-  border: 0;
-  background-color: transparent;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: inherit;
-  font-size: inherit;
-  text-align: left;
-  cursor: pointer;
-  outline: none;
-  > svg {
-    margin-left: auto;
-  }
+  min-height: 44px;
+  font-size: 15px;
 }
 .sectionVersion {
-  margin-left: 6px;
+  margin-left: 4px;
+  font-size: 12.5px;
   color: var(--color-font-label);
-  font-size: 12px;
 }
 .sectionActions {
-  grid-column: 2;
-  grid-row: 1;
-  z-index: 1;
-  margin-right: 38px;
+  flex: none;
   display: flex;
   gap: 6px;
 }
-.sectionBtn {
-  min-width: 0;
-  min-height: 26px;
-  padding: 0 10px !important;
-  font-size: 12px;
-  white-space: nowrap;
-}
-.sectionBody {
-  padding-left: 8px;
-}
 .sectionEmpty {
-  padding: 8px 10px;
-  color: var(--color-font-label);
-  font-size: 13px;
+  padding: 4px 12px 8px 36px;
+  font-size: 13.5px;
 }
-.group {
-  + .group {
-    margin-top: 8px;
-  }
-}
+
 .groupHeader {
+  .mixin-toggle();
   width: 100%;
   min-width: 0;
   min-height: 34px;
-  padding: 7px 10px;
-  border: 0;
-  border-radius: @radius-border;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 16px;
-  gap: 8px;
-  align-items: center;
-  color: var(--color-font);
-  background-color: transparent;
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 0.2s ease;
-  &:hover,
-  &:focus-visible {
-    background-color: var(--color-primary-background-hover);
-    outline: none;
-  }
+  padding-left: 36px;
+  font-size: 13.5px;
 }
 .groupName {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 600;
+  .mixin-ellipsis-1();
 }
 .groupCount {
-  color: var(--color-font-label);
+  flex: none;
   font-size: 12px;
+  color: var(--color-font-label);
 }
 .groupIcon {
+  flex: none;
   width: 16px;
   height: 16px;
   color: var(--color-font-label);
-  fill: currentColor;
-  transition: transform 0.2s ease;
+  transition: transform @transition-fast;
+
   &.collapsed {
     transform: rotate(-90deg);
   }
 }
+
 .listItem {
   display: flex;
-  flex-flow: row nowrap;
   align-items: center;
-  transition: background-color 0.2s ease;
-  padding: 15px 10px;
-  border-radius: @radius-border;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 6px 8px 6px 36px;
+  border-radius: @radius-control;
+
   &:hover {
-    background-color: var(--color-primary-background-hover);
+    background-color: var(--color-fill);
   }
-  &.active {
-    background-color: var(--color-primary-background-active);
-  }
-  h3 {
-    font-size: 15px;
-    color: var(--color-font);
-    word-break: break-all;
-    span {
-      font-size: 12px;
-      color: var(--color-font-label);
-      margin-left: 6px;
-    }
-  }
-  p {
-    margin-top: 5px;
-    font-size: 14px;
-    color: var(--color-font-label);
-    word-break: break-all;
+
+  .groupHeader + ul > & {
+    padding-left: 60px;
   }
 }
 .listLeft {
   flex: auto;
   min-width: 0;
-  display: flex;
-  flex-flow: column nowrap;
-  justify-content: center;
-}
-.listBtn {
-  flex: none;
-  height: 30px;
-  width: 30px;
-  padding: 0;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  svg {
-    width: 60%;
+  overflow-wrap: anywhere;
+
+  h3 {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: baseline;
+    gap: 0 10px;
+    font-size: 12.5px;
+    font-weight: normal;
+    color: var(--color-font-label);
   }
-}
-.note {
-  padding: 0 7px;
-  margin-top: 15px;
-  font-size: 12px;
-  line-height: 1.25;
-  color: var(--color-font);
   p {
-    + p {
-      margin-top: 5px;
-    }
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--color-font-label);
   }
+}
+.name {
+  font-size: 14.5px;
+  color: var(--color-font);
+}
+.current {
+  align-self: center;
+  padding: 0 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--color-on-accent);
+  background-color: var(--color-accent);
+}
+.checkbox {
+  flex: none;
+  font-size: 13px;
+}
+
+.note {
+  flex: none;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--color-font-label);
 }
 .githubStatus {
+  flex: 1 1 220px;
   min-width: 0;
-  padding: 0 7px;
-  margin-top: 10px;
-  color: var(--color-font-label);
-  font-size: 12px;
-  line-height: 1.4;
+  margin-right: 8px;
+  font-size: 13px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.footer {
-  padding: 0 7px;
-  margin-top: 15px;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-.footerBtn {
-  width: 100%;
-  min-width: 0;
-  min-height: 38px;
-  line-height: 1.2;
-  padding: 0 10px !important;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.ruleLink {
-  .mixin-ellipsis-1();
-}
-
-@media (max-width: 420px) {
-  .footer {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-
 </style>

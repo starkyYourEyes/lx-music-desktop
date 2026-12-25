@@ -111,6 +111,7 @@ const modules = {
     playback_preplay_failure: 'playback_preplay_failure',
     playback_recent_get: 'playback_recent_get',
     playback_listening_get: 'playback_listening_get',
+    playback_listening_changed: 'playback_listening_changed',
     playback_resume_get: 'playback_resume_get',
     storage_shutdown_flush_request: 'storage_shutdown_flush_request',
     storage_shutdown_flush_ack: 'storage_shutdown_flush_ack',

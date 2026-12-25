@@ -877,9 +877,9 @@ export const lookupAudioCacheComplete = async(
 }
 
 export const findBestAudioCacheComplete = async(
-  input: { provider: LX.OnlineSource, sourceTrackId: string, maxQuality?: LX.Quality },
+  input: { provider: LX.OnlineSource, sourceTrackId: string },
 ): Promise<AudioCacheFileMatch | null> => {
-  return rendererInvoke<{ provider: LX.OnlineSource, sourceTrackId: string, maxQuality?: LX.Quality }, AudioCacheFileMatch | null>(
+  return rendererInvoke<{ provider: LX.OnlineSource, sourceTrackId: string }, AudioCacheFileMatch | null>(
     WIN_MAIN_RENDERER_EVENT_NAME.audio_cache_find_best_complete,
     input,
   )
@@ -1333,7 +1333,7 @@ export const sendSyncAction = async(action: LX.Sync.SyncServiceActions) => {
 }
 
 export const sendPartyAction = async<T = LX.Party.StatePayload>(action: LX.Party.ServiceActions) => {
-  return rendererInvoke<LX.Party.ServiceActions, T>(WIN_MAIN_RENDERER_EVENT_NAME.party_action, action)
+  return rendererInvoke<LX.Party.ServiceActions, T>(WIN_MAIN_RENDERER_EVENT_NAME.party_action, toCloneable(action))
 }
 
 /**
@@ -1378,8 +1378,8 @@ export const onNewDesktopLyricProcess = (listener: LX.IpcRendererEventListener):
 }
 
 
-export const downloadTasksGet = async(mfId?: string) => {
-  return rendererInvoke<string | undefined, LX.Download.ListItem[]>(WIN_MAIN_RENDERER_EVENT_NAME.download_list_get, mfId)
+export const downloadTasksGet = async(musicId?: string) => {
+  return rendererInvoke<string | undefined, LX.Download.ListItem[]>(WIN_MAIN_RENDERER_EVENT_NAME.download_list_get, musicId)
 }
 export const downloadTasksCreate = async(list: LX.Download.ListItem[], addMusicLocationType: LX.AddMusicLocationType) => {
   return rendererInvoke<LX.Download.saveDownloadMusicInfo>(WIN_MAIN_RENDERER_EVENT_NAME.download_list_add, {

@@ -1,6 +1,8 @@
 // import {  } from '@renderer/utils/ipc'
 
 import { appSetting } from '@renderer/store/setting'
+import { partyPlayer } from '@renderer/store/party'
+import { playInfo } from '@renderer/store/player/state'
 import { fetchingListStatus, listUpdateTimes, allMusicList, userLists, tempListMeta } from './state'
 import {
   registerListAction,
@@ -164,6 +166,8 @@ export const createUserList = async({ name, id = `userlist_${Date.now()}`, list 
 
 
 export const setTempList = async(id: string, list: LX.Music.MusicInfo[]) => {
+  // 一起听时没有控制权，换不了歌。正在放的临时列表也要留着，不然房间接下来会放新列表里的歌
+  if (id != tempListMeta.id && playInfo.playerListId == LIST_IDS.TEMP && partyPlayer.isLocked()) return
   tempListMeta.id = id
   stageMusicList(LIST_IDS.TEMP, list)
   await overwriteListMusics({

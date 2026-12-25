@@ -40,6 +40,7 @@ const assertProviderNavigation = (feature, routePath) => {
     '@renderer/assets/images/providers/qq-music.svg': 'qq.svg',
     '@renderer/assets/images/providers/kugou-music.svg': 'kugou.svg',
     '@renderer/views/List/MyList/index.vue': {},
+    '@renderer/views/songList/List/components/OpenListModal.vue': {},
   }).default
   const enabled = nav.setup()
   assert.deepEqual(enabled.providerMenus.value.map(item => item.to), ['/recommend', '/qq-recommend', '/kg-recommend'])

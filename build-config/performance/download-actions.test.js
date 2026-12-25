@@ -61,7 +61,7 @@ const harness = (options = {}) => {
     '@renderer/utils/ipc': {
       musicFree: options.musicFree,
       downloadTasksGet: options.list ?? (async() => []),
-      downloadTasksCreate: async() => {},
+      downloadTasksCreate: options.create ?? (async() => {}),
       downloadTasksRemove: async() => {},
       downloadTasksUpdate: async tasks => { await options.save?.(); saved = Array.from(tasks, item => ({ id: item.id, status: item.status })) },
     },
@@ -84,6 +84,7 @@ const harness = (options = {}) => {
     '@renderer/core/features/downloadRuntime': runtime,
   }, {
     URL,
+    Error,
     window: { lx: { worker: { download: manager.facade } }, app_event: { downloadListUpdate() {} }, i18n: { t: key => key } },
   })
   return { actions, runtime, list, settings, calls, manager, states, event: (id, action, data) => events.get(id)({ action, data }), get created() { return created }, get disposed() { return disposed }, get saved() { return saved } }
@@ -186,6 +187,23 @@ test('failure after disable does not start the next task and removal affects onl
   assert.equal(first.status, STATUS.ERROR)
   assert.equal(h.disposed, 1)
 })
+
+// Catches an error without a text being taken for success. Node reports one when every address of a host is unreachable.
+for (const [name, options, fail] of [
+  ['the audio host is unreachable', {}, h => { h.event('one', 'error', { message: '' }) }],
+  ['no URL can be requested', { url: async() => { throw new Error('') } }],
+  ['the tags cannot be written', { meta: async() => { throw new Error('') } }, h => { h.event('one', 'complete') }],
+]) {
+  test('a download ends as failed when ' + name + ' and the error has no text', async() => {
+    const h = harness(options)
+    const first = task('one', null); h.list.push(first)
+    await h.runtime.prepareDownloadRuntime()
+    await h.actions.startDownloadTasks([first]); await tick()
+    fail?.(h); await tick()
+    assert.equal(first.status, STATUS.ERROR)
+    assert.equal(first.statusText, 'download___status_error')
+  })
+}
 
 test('re-enable during drain reuses the Worker without resuming the preserved queue', async() => {
   const meta = deferred()
@@ -350,6 +368,18 @@ test('a reported downgrade changes download quality and filename before the work
   await h.actions.pauseDownloadTasks(h.list)
 })
 
+test('an MP4 or DASH audio address is saved with an extension that matches its container', async() => {
+  for (const url of ['https://audio.test/song.mp4', 'https://audio.test/26494174859-1-30280.m4s?agrr=1&build=0']) {
+    const h = harness({ url: async() => ({ url, quality: '320k' }) })
+    const item = task('song', null)
+    h.list.push(item)
+    await h.actions.startDownloadTasks(h.list)
+    await tick()
+    assert.equal(item.metadata.filePath, 'out/song.m4a')
+    await h.actions.pauseDownloadTasks(h.list)
+  }
+})
+
 const mfTask = () => {
   const info = task('mf', null)
   Object.assign(info.metadata.musicInfo, { source: 'mf', meta: { pluginId: 'test', track: '{"id":1}' } })
@@ -444,4 +474,45 @@ test('paused MF downloads request a fresh URL and reject a changed file format o
   assert.equal(item.statusText, 'download_status_error_quality')
   assert.equal(item.metadata.url, null)
   assert.deepEqual(h.calls, ['start:mf', 'pause:mf'])
+})
+
+test('archiving a cached song loads the stored downloads first, so the page and later downloads still know them', async() => {
+  const inserted = []
+  const h = harness({
+    list: async() => [task('stored')],
+    create: async list => { inserted.push(...list.map(({ id }) => id)) },
+  })
+  await h.actions.upsertCompletedDownloadTask({ ...task('archived'), status: STATUS.COMPLETED })
+  assert.deepEqual((await h.actions.getDownloadList()).map(({ id }) => id), ['stored', 'archived'])
+  // The id is unique in the database: inserting a stored song again would reject the whole batch.
+  await h.actions.createDownloadTasks([{ id: 'stored' }, { id: 'new' }], '320k')
+  assert.deepEqual(inserted, ['archived', 'new'])
+  await h.actions.pauseDownloadTasks(h.list)
+})
+
+test('archiving a song whose download is already stored updates that row', async() => {
+  const inserted = []
+  const h = harness({
+    list: async() => [task('stored')],
+    create: async list => { inserted.push(...list.map(({ id }) => id)) },
+  })
+  await h.actions.upsertCompletedDownloadTask({ ...task('stored'), total: 5000, downloaded: 5000 })
+  assert.deepEqual(inserted, [])
+  assert.deepEqual(h.list.map(({ id, status, total }) => ({ id, status, total })), [{ id: 'stored', status: STATUS.COMPLETED, total: 5000 }])
+})
+
+test('opening the page while the very first song is being archived does not list it twice', async() => {
+  const saved = deferred()
+  const rows = []
+  const h = harness({
+    list: async() => [...rows],
+    create: async list => { rows.push(...list); await saved.promise },
+  })
+  const archiving = h.actions.upsertCompletedDownloadTask({ ...task('archived'), status: STATUS.COMPLETED })
+  await tick()
+  assert.equal(rows.length, 1)
+  await h.actions.getDownloadList()
+  saved.resolve()
+  await archiving
+  assert.deepEqual(h.list.map(({ id }) => id), ['archived'])
 })

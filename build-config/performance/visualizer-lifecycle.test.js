@@ -80,6 +80,7 @@ const harness = (t, lyric = false) => {
         '@common/performance/featurePolicy': policy,
         '@renderer/store/player/lyric': {},
         '@renderer/store/player/state': { isPlay, musicInfo: {} },
+        '@renderer/store/player/playbackRate': {},
         '@renderer/store/player/action': {},
         '@common/utils/vueTools': vue,
         '@renderer/store/setting': { appSetting: setting },

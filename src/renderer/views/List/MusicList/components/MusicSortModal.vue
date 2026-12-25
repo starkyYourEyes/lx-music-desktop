@@ -1,19 +1,22 @@
 <template>
-  <material-modal :show="show" teleport="#view" @close="handleClose" @after-enter="$refs.input.focus()">
-    <main :class="$style.main">
-      <h2>{{ selectedNum > 0 ? $t('music_sort__title_multiple', { num: selectedNum }) : $t('music_sort__title', { name: musicInfo ? musicInfo.name : '' }) }}</h2>
+  <material-modal
+    :show="show" :title="$t('list__sort')" teleport="#view" width="26rem" max-width="90%"
+    @close="handleClose" @after-enter="$refs.input.focus()"
+  >
+    <main class="modal-body">
+      <label :class="$style.label" for="music_sort_num">
+        {{ selectedNum > 0 ? $t('music_sort__title_multiple', { num: selectedNum }) : $t('music_sort__title', { name: musicInfo?.name ?? '' }) }}
+      </label>
       <base-input
-        ref="input"
-        v-model="sortNum"
-        :class="$style.input"
-        type="number"
-        :placeholder="$t('music_sort__input_tip')"
-        @submit="handleSubmit" @blur="verify"
+        id="music_sort_num" ref="input" v-model="sortNum" :class="$style.input" type="number" min="1"
+        :placeholder="$t('music_sort__input_tip')" @submit="handleSubmit" @blur="verify"
       />
-      <div :class="$style.footer">
-        <base-btn :class="$style.btn" @click="handleSubmit">{{ $t('btn_confirm') }}</base-btn>
-      </div>
+      <p class="tip" :class="$style.tip">{{ $t('music_sort__tip') }}</p>
     </main>
+    <template #footer>
+      <button type="button" class="pill-btn" @click="handleClose">{{ $t('btn_cancel') }}</button>
+      <button type="button" class="pill-btn primary" :disabled="!canSubmit" @click="handleSubmit">{{ $t('btn_confirm') }}</button>
+    </template>
   </material-modal>
 </template>
 
@@ -40,6 +43,11 @@ export default {
     return {
       sortNum: '',
     }
+  },
+  computed: {
+    canSubmit() {
+      return /^[1-9]/.test(this.sortNum)
+    },
   },
   watch: {
     show(n) {
@@ -70,49 +78,23 @@ export default {
 
 
 <style lang="less" module>
-@import '@renderer/assets/styles/layout.less';
-
-.main {
-  padding: 0 15px;
-  max-width: 530px;
-  min-width: 280px;
-  display: flex;
-  flex-flow: column nowrap;
-  min-height: 0;
-  // max-height: 100%;
-  // overflow: hidden;
-  h2 {
-    font-size: 13px;
-    color: var(--color-font);
-    line-height: 1.3;
-    word-break: break-all;
-    // text-align: center;
-    padding: 15px 0 8px;
-  }
+.label {
+  display: block;
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
 .input {
-  // width: 100%;
-  // height: 26px;
-  padding: 8px 8px;
-}
-.footer {
-  margin: 20px 0 15px auto;
-}
-.btn {
-  // box-sizing: border-box;
-  // margin-left: 15px;
-  // margin-bottom: 15px;
-  // height: 36px;
-  // line-height: 36px;
-  // padding: 0 10px !important;
-  min-width: 70px;
-  // .mixin-ellipsis-1();
-
-  +.btn {
-    margin-left: 10px;
-  }
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  margin: 8px 0;
+  padding: 0 12px;
+  font-size: 14px;
 }
 
-
+.tip {
+  font-size: 13px;
+}
 </style>

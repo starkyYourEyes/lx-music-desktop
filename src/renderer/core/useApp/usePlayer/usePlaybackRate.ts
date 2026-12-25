@@ -5,6 +5,7 @@ import { debounce } from '@common/utils'
 // import { HOTKEY_PLAYER } from '@common/hotKey'
 import { playbackRate, setPlaybackRate } from '@renderer/store/player/playbackRate'
 import { appSetting, savePlaybackRate } from '@renderer/store/setting'
+import { partyPlayer } from '@renderer/store/party'
 
 export default () => {
   const handleSavePlaybackRate = debounce(savePlaybackRate, 300)
@@ -34,7 +35,7 @@ export default () => {
   // }
 
   watch(playbackRate, rate => {
-    handleSavePlaybackRate(rate)
+    if (!partyPlayer.onRate(rate)) handleSavePlaybackRate(rate)
     setPlayerPlaybackRate(rate)
   })
   watch(() => appSetting['player.playbackRate'], rate => {

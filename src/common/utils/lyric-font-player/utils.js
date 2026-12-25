@@ -51,3 +51,10 @@ export class TimeoutTools {
   }
 }
 
+
+/** An animation that is at its start when the clock of getNow says startTime, which may be over already. */
+export const animate = (dom, keyframes, duration, startTime) => {
+  const animation = new window.Animation(new window.KeyframeEffect(dom, keyframes, { duration, fill: 'both' }), document.timeline)
+  animation.startTime = startTime
+  return animation
+}

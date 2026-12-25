@@ -41,9 +41,15 @@ export const playbackNotice = ref('')
 
 export const isShowPlayerDetail = ref(false)
 
+/** The now playing page has come in and hides everything below it. */
+export const isPlayerDetailCovering = ref(false)
+
 export const isShowPlayComment = ref(false)
 
 export const isShowLrcSelectContent = ref(false)
+
+/** The play queue docked beside the page. The now playing page keeps its own. */
+export const isShowPlayQueue = ref(false)
 
 export const playMusicInfo = shallowReactive<{
   /**

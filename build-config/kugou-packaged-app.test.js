@@ -152,11 +152,13 @@ test('playSongListDetail forwards source kg to both unified detail loaders', asy
   assert.deepEqual(tempCalls.map(call => call.id), ['kg__kg-playlist'])
 })
 
-test('Kugou recommendation playlists open and play through source kg', () => {
-  const playback = readSource('src/renderer/views/KugouRecommend/useKugouRecommendPlayback.ts')
+test('Kugou recommendation playlists open and play through their own source', () => {
+  const page = readSource('src/renderer/views/KugouRecommend/index.vue')
+  const card = readSource('src/renderer/views/songList/PlaylistCard.vue')
 
-  assert.match(playback, /query:\s*\{[\s\S]*?source: 'kg',[\s\S]*?id: playlist\.id,/)
-  assert.match(playback, /playSongListDetail\(playlist\.id, 'kg'\)/)
+  assert.match(page, /<playlist-card v-for="playlist in playlists" [^>]*:playlist="playlist"/)
+  assert.match(card, /const \{ source, id, name, img \} = props\.playlist[\s\S]*?query: \{\s*source,\s*id,/)
+  assert.match(card, /togglePlaylist\(playlist\.id, playlist\.source\)/)
 })
 
 test('packaged main chunks include the shared Kugou client and PNG encoder', t => {

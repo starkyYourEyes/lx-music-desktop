@@ -2,26 +2,34 @@ import { onMounted, onBeforeUnmount, watch, reactive, ref } from '@common/utils/
 
 
 export default ({ visible, location, onHide }) => {
-  const transition1 = 'transform, opacity'
-  const transition2 = 'transform, opacity, top, left'
+  // `visibility` keeps a closed menu out of the tab order. It changes at once when the menu opens, so
+  // that the menu can take the focus, and at the end of the transition when it closes.
+  const transitionShow = 'transform, opacity'
+  const transitionMove = 'transform, opacity, top, left'
+  const transitionHide = 'transform, opacity, visibility'
   let show = false
   const dom_menu = ref(null)
   const menuStyles = reactive({
     left: 0,
     top: 0,
     opacity: 0,
-    transitionProperty: 'transform, opacity',
+    visibility: 'hidden',
+    transitionProperty: transitionHide,
     transform: 'scale(.8, .7) translate(0,0)',
     pointerEvents: 'none',
   })
 
   const handleShow = () => {
     show = true
+    menuStyles.transitionProperty = transitionShow
+    menuStyles.visibility = 'visible'
     menuStyles.opacity = 1
     menuStyles.transform = `scale(1) translate(${handleGetOffsetXY(location.value.x, location.value.y)})`
     menuStyles.pointerEvents = 'auto'
   }
   const handleHide = () => {
+    menuStyles.transitionProperty = transitionHide
+    menuStyles.visibility = 'hidden'
     menuStyles.opacity = 0
     menuStyles.transform = 'scale(.8, .7) translate(0, 0)'
     menuStyles.pointerEvents = 'none'
@@ -50,8 +58,6 @@ export default ({ visible, location, onHide }) => {
 
     if (event.target == dom_menu.value || dom_menu.value.contains(event.target)) return
 
-    if (show && menuStyles.transitionProperty != transition1) menuStyles.transitionProperty = transition1
-
     onHide()
   }
 
@@ -64,19 +70,20 @@ export default ({ visible, location, onHide }) => {
     menuStyles.top = location.y - window.lx.rootOffset + 'px'
     // nextTick(() => {
     if (show) {
-      if (menuStyles.transitionProperty != transition2) menuStyles.transitionProperty = transition2
+      menuStyles.transitionProperty = transitionMove
       menuStyles.transform = `scale(1) translate(${handleGetOffsetXY(location.x, location.y)})`
     }
     // })
   }, { deep: true })
 
+  // On the way down: a modal does not let the clicks inside it through to the page.
   onMounted(() => {
-    document.addEventListener('click', handleDocumentClick)
+    document.addEventListener('click', handleDocumentClick, true)
     document.addEventListener('contextmenu', handleDocumentClick, true)
   })
 
   onBeforeUnmount(() => {
-    document.removeEventListener('click', handleDocumentClick)
+    document.removeEventListener('click', handleDocumentClick, true)
     document.removeEventListener('contextmenu', handleDocumentClick, true)
   })
 

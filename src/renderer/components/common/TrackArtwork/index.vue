@@ -7,7 +7,7 @@
     <img
       v-if="artworkUrl"
       :key="`${artworkIdentity}:${artworkUrl}`"
-      :src="artworkUrl"
+      :src="getCoverThumbnail(artworkUrl, 'row')"
       :data-artwork-identity="artworkIdentity"
       :data-artwork-url="artworkUrl"
       alt=""
@@ -16,12 +16,13 @@
       draggable="false"
       @error="handleArtworkError"
     >
-    <svg-icon v-else name="album" aria-hidden="true" />
+    <svg-icon v-else name="ui-disc" aria-hidden="true" />
   </div>
 </template>
 
 <script lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from '@common/utils/vueTools'
+import { getCoverThumbnail } from '@renderer/utils/coverThumbnail'
 import { artworkSession, getArtworkIdentity, getInitialArtworkUrl } from './artworkSession'
 
 type ArtworkVisibilityHandler = () => void

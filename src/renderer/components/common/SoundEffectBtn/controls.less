@@ -1,0 +1,80 @@
+// What the pages of the sound effect panel have in common
+@import '@renderer/assets/styles/layout.less';
+
+// A field to type in, as high as the select boxes beside it
+.mixin-field() {
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 10px;
+  border: none;
+  border-radius: @radius-control;
+  font-size: 13px;
+  color: var(--color-font);
+  background-color: var(--color-fill);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+  outline: none;
+
+  &:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1px var(--color-line-strong);
+  }
+
+  &:focus {
+    box-shadow: inset 0 0 0 1px var(--color-accent);
+  }
+
+  &:disabled {
+    opacity: .5;
+  }
+}
+
+// One of several to choose from, in the look of the playlist tags (songList/List/components/TagList.vue)
+.mixin-tag() {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: none;
+  border-radius: @radius-control;
+  font-size: 13.5px;
+  white-space: nowrap;
+  color: var(--color-font);
+  background-color: transparent;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-fill);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+  }
+}
+
+// base/SliderBar.vue like the sliders of the settings: in the accent colour, its thumb always there
+.mixin-slider() {
+  > div:first-child > div,
+  > span {
+    background-color: var(--color-accent-font);
+  }
+
+  > span {
+    opacity: 1;
+  }
+}
+
+// What went wrong, behind a warning sign
+.mixin-error() {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+
+  > :global(.svg-icon) {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+  }
+}

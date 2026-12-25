@@ -1,8 +1,9 @@
 import { onBeforeUnmount } from '@common/utils/vueTools'
 import { useI18n } from '@renderer/plugins/i18n'
 import { musicInfo, playMusicInfo } from '@renderer/store/player/state'
-import { isEmpty, setStop } from '@renderer/plugins/player'
+import { getPlaybackIntent, isEmpty, setStop } from '@renderer/plugins/player'
 import { playNext, setMusicUrl, type SetMusicUrlOptions } from '@renderer/core/player'
+import { partyPlayer } from '@renderer/store/party'
 import { setAllStatus } from '@renderer/store/player/action'
 import { appSetting } from '@renderer/store/setting'
 import {
@@ -38,6 +39,8 @@ export type CreateValidationAwarePlayEventHandlers = (deps: {
   autoSkipOnError: () => boolean
   isDocumentHidden: () => boolean
   isPlayerEmpty: () => boolean
+  getPlaybackIntent: () => boolean
+  isWaitingForOthers: () => boolean
   setStop: () => void
   setMusicUrl: (info: NonNullable<LX.Player.PlayMusicInfo['musicInfo']>, options: SetMusicUrlOptions) => void
   playNext: (reason: PlaybackAutoAdvanceReason) => Promise<void>
@@ -88,6 +91,11 @@ export const createValidationAwarePlayEventHandlers: CreateValidationAwarePlayEv
     const id = deps.currentMusicId()
     loadingTimer = deps.clock.setTimeout(() => {
       if (deps.isPlayedStop()) return
+      // Nobody waits for a song that should not sound yet, but it may still hang when it should.
+      if (!deps.getPlaybackIntent()) {
+        startWatchdog()
+        return
+      }
       const info = deps.currentMusicInfo()
       if (previousTimeoutMusicId == id) {
         deps.reportPlaybackError?.({ stage: 'load', code: null, recoverable: false, attempt: 2 })
@@ -107,7 +115,14 @@ export const createValidationAwarePlayEventHandlers: CreateValidationAwarePlayEv
       deps.setAllStatus(deps.translate('player__loading'))
     },
     loadeddata() {
-      if (!deps.coordinator.isForegroundValidating()) deps.setAllStatus(deps.translate('player__loading'))
+      if (deps.coordinator.isForegroundValidating()) return
+      if (deps.getPlaybackIntent()) {
+        deps.setAllStatus(deps.translate('player__loading'))
+        return
+      }
+      // A silent song never reports that it is playing. It has loaded, that is all there is to wait for.
+      clearLoading()
+      deps.setAllStatus('')
     },
     playing() {
       deps.setAllStatus('')
@@ -135,14 +150,17 @@ export const createValidationAwarePlayEventHandlers: CreateValidationAwarePlayEv
       })
       if (recoverable && info) {
         retryNum++
-        deps.setMusicUrl(info, { reason: 'postCommitError' })
+        deps.setMusicUrl(info, { reason: 'postCommitError', shouldPlay: deps.getPlaybackIntent() })
         deps.setAllStatus(deps.translate('player__refresh_url'))
         return
       }
+      // Others in the room still listen to this song. A notice says so, the next song starts for all at once.
+      const isWaiting = deps.isWaitingForOthers()
+      if (isWaiting) deps.setAllStatus('')
       if (!deps.autoSkipOnError()) return
       if (deps.isDocumentHidden()) void deps.playNext('error')
       else {
-        deps.setAllStatus(deps.translate('player__error'))
+        if (!isWaiting) deps.setAllStatus(deps.translate('player__error'))
         scheduleNextAfterStop()
       }
     },
@@ -171,6 +189,8 @@ export default () => {
     autoSkipOnError: () => appSetting['player.autoSkipOnError'],
     isDocumentHidden: () => document.hidden,
     isPlayerEmpty: isEmpty,
+    getPlaybackIntent,
+    isWaitingForOthers: () => partyPlayer.isWaitingForOthers(),
     setStop,
     setMusicUrl,
     playNext: reason => playNext({ automatic: true, reason, startReason: 'auto' }),

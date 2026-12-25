@@ -2,7 +2,7 @@ import { ref, onMounted, onBeforeUnmount, watch, nextTick } from '@common/utils/
 import { scrollXRTo } from '@common/utils/renderer'
 import { lyric } from '@lyric/store/lyric'
 import { isPlay, setting } from '@lyric/store/state'
-import { setWindowBounds, setWindowResizeable } from '@lyric/utils/ipc'
+import { updateWindowBounds, setWindowResizeable } from '@lyric/utils/ipc'
 import { isWin } from '@common/utils'
 
 const getOffsetTop = (contentWidth, lineWidth) => {
@@ -22,8 +22,6 @@ export default (isComputeWidth) => {
     isMsDown: false,
     msDownX: 0,
     msDownY: 0,
-    windowW: 0,
-    windowH: 0,
   }
 
   let msDownX = 0
@@ -85,8 +83,6 @@ export default (isComputeWidth) => {
       winEvent.isMsDown = true
       winEvent.msDownX = x
       winEvent.msDownY = y
-      winEvent.windowW = window.innerWidth
-      winEvent.windowH = window.innerHeight
       // Windows requires resize to be disabled while moving the lyric window.
       if (isWin) setWindowResizeable(false)
     }
@@ -116,22 +112,7 @@ export default (isComputeWidth) => {
       dom_lyric.value.scrollLeft = msDownScrollX + msDownX - x
       startLyricScrollTimeout()
     } else if (winEvent.isMsDown) {
-      // Windows requires resize to be disabled while moving the lyric window.
-      if (isWin) {
-        setWindowBounds({
-          x: x - winEvent.msDownX,
-          y: y - winEvent.msDownY,
-          w: winEvent.windowW,
-          h: winEvent.windowH,
-        })
-      } else {
-        setWindowBounds({
-          x: x - winEvent.msDownX,
-          y: y - winEvent.msDownY,
-          w: window.innerWidth,
-          h: window.innerHeight,
-        })
-      }
+      updateWindowBounds({ x: x - winEvent.msDownX, y: y - winEvent.msDownY, w: 0, h: 0 })
     }
   }
   const handleMouseMsMove = event => {

@@ -4,6 +4,8 @@ const vue = require('vue')
 const { EventEmitter } = require('node:events')
 const { loadTs, deferred, tick } = require('./download-harness')
 
+const errorMessage = loadTs('src/renderer/utils/errorMessage.ts')
+
 const featurePolicy = { getFeatureMode: (settings, feature) => settings['performance.features.' + feature] ?? 'onDemand' }
 const mainHarness = () => {
   const settings = { 'performance.features.qqRecommend': 'onDemand', 'performance.features.neteaseRecommend': 'onDemand' }
@@ -138,6 +140,7 @@ test('NetEase and Kugou pages discard pending responses when disabled', async() 
         '@renderer/store/privateFm/state': { isPrivateFmMode: vue.ref(false) },
         '@renderer/store/privateFm/action': {},
         '@renderer/store/dailyRecommend/action': {},
+        '@renderer/utils/errorMessage': errorMessage,
         './constants': { RECOMMEND_CACHE_TTL: 10000, EXPLORE_PLAYLIST_LIMIT: 30 },
         '@renderer/core/features/recommendationAccess': h.api,
       })
@@ -245,6 +248,68 @@ test('daily recommendation results cannot refill a cache after disable/re-enable
   response.resolve([{ id: 'late' }]); await pending
   assert.equal(state.dailyRecommendSongs.length, 0)
   assert.equal(requests, 1)
+})
+
+// Catches an update emptying a saved daily playlist, here and on synced devices, when the platform list cannot be loaded.
+test('updating a saved daily playlist keeps its songs while recommendations are off or the account is logged out', async() => {
+  const h = rendererHarness()
+  let account = 'account'
+  let today = ['monday']
+  const saved = {}
+  const songs = async() => today.map(id => ({ id, meta: {} }))
+  const mocks = {
+    '@common/utils/vueTools': { ...vue, markRawList: value => value },
+    '@common/constants': { LIST_IDS: { TEMP: 'temp' } },
+    '@renderer/core/player': {},
+    '@renderer/store/player/action': {},
+    '@renderer/store/player/state': { playInfo: {}, playMusicInfo: {} },
+    '@renderer/store/list/action': {},
+    '@renderer/store/list/state': { tempListMeta: {} },
+    '@renderer/store/qqMusic': { getQQMusicAccountKey: () => account },
+    '@renderer/store/kugouMusic': {},
+    '@renderer/utils': { deduplicationList: list => [...list] },
+    '@renderer/utils/musicSdk': {},
+    '@renderer/utils/ipc': { getNeteaseRecommendSongs: songs, getQQMusicDailyRecommendSongs: songs },
+    '@renderer/core/features/recommendationAccess': h.api,
+    '@common/performance/boundedCache': loadTs('src/common/performance/boundedCache.ts'),
+    '@common/performance/cacheProfile': { getCacheProfile: () => ({ onlineEntries: 1, onlineSongs: 1 }), registerCacheProfile() {} },
+    '@common/kugouMusic': {},
+  }
+  for (const store of ['dailyRecommend', 'qqDailyRecommend']) {
+    const state = loadTs(`src/renderer/store/${store}/state.ts`, mocks)
+    mocks[`@renderer/store/${store}/state`] = state
+    mocks[`@renderer/store/${store}/action`] = loadTs(`src/renderer/store/${store}/action.ts`, { ...mocks, './state': state })
+  }
+  const { default: update } = loadTs('src/renderer/store/list/syncSourceList.ts', {
+    '@renderer/utils/data': { setListUpdateTime() {} },
+    './action': {
+      setFetchingListStatus() {},
+      setUpdateTime() {},
+      overwriteListMusics: ({ listId, musicInfos }) => { saved[listId] = musicInfos.map(song => song.id) },
+    },
+    '@renderer/store/songList/action': loadTs('src/renderer/store/songList/action.ts', { ...mocks, './state': {} }),
+    '@renderer/store/leaderboard/action': {},
+    '@common/utils/common': { dateFormat: String },
+  })
+  const netease = { id: 'netease', source: 'wy', sourceListId: 'wy__wy_daily_recommend' }
+  const qq = { id: 'qq', source: 'tx', sourceListId: 'qq_daily_30' }
+  await update(netease)
+  await update(qq)
+  assert.deepEqual(saved, { netease: ['monday'], qq: ['monday'] })
+
+  today = ['tuesday']
+  h.settings['performance.features.neteaseRecommend'] = 'off'
+  h.settings['performance.features.qqRecommend'] = 'off'
+  await assert.rejects(update(netease), /unavailable/)
+  await assert.rejects(update(qq), /unavailable/)
+  h.settings['performance.features.qqRecommend'] = 'onDemand'
+  account = null
+  await assert.rejects(update(qq), /unavailable/)
+  assert.deepEqual(saved, { netease: ['monday'], qq: ['monday'] })
+
+  account = 'account'
+  await update(qq)
+  assert.deepEqual(saved, { netease: ['monday'], qq: ['tuesday'] })
 })
 
 test('disable during a session registration revokes the marker and never reports active playback', async() => {
@@ -358,6 +423,7 @@ test('NetEase page keeps its loaded recommendation across leave and re-entry, an
     '@renderer/store/privateFm/state': { isPrivateFmMode: vue.ref(false) },
     '@renderer/store/privateFm/action': {},
     '@renderer/store/dailyRecommend/action': {},
+    '@renderer/utils/errorMessage': errorMessage,
     './constants': { RECOMMEND_CACHE_TTL: Number.POSITIVE_INFINITY, EXPLORE_PLAYLIST_LIMIT: 30, HOME_RECOMMEND_PLAYLIST_LIMIT: 12, HOME_SONG_LIMIT: 12 },
     '@renderer/core/features/recommendationAccess': h.api,
   })

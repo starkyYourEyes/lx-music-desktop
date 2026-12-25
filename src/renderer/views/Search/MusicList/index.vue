@@ -11,6 +11,7 @@
       check-api-source
       @toggle-page="handleTogglePage"
       @play-list="handlePlayList"
+      @retry="search(searchText, sourceId, page)"
     />
   </div>
 </template>
@@ -63,7 +64,6 @@ const handleTogglePage = (page: number) => {
 
 </script>
 
-
 <style lang="less" module>
 .container {
   position: absolute;
@@ -72,11 +72,4 @@ const handleTogglePage = (page: number) => {
   width: 100%;
   height: 100%;
 }
-
-.list {
-  overflow: hidden;
-  height: 100%;
-  flex: auto;
-}
-
 </style>

@@ -40,7 +40,12 @@ test('mp3 metadata waits for cover download, tag write, and temporary cover remo
   const write = loadJs('src/common/utils/musicMeta/mp3Meta.js', {
     'node-id3': { create: () => Buffer.from('tag') },
     './rewrite': { tempPath: () => 'cover.tmp', rewrite: async() => { calls.push('tag') } },
-    fs: { promises: { unlink: () => { calls.push('unlink'); return unlink.promise } } },
+    fs: {
+      promises: {
+        open: async() => ({ read: async() => ({ bytesRead: 0 }), close: async() => {} }),
+        unlink: () => { calls.push('unlink'); return unlink.promise },
+      },
+    },
     './downloader': () => download.promise,
   })
   let settled = false
@@ -204,4 +209,21 @@ test('MP3 rewrite leaves the original file intact when a leading ID3 tag is trun
   await assert.rejects(require('../../src/common/utils/musicMeta/mp3Meta')(file, { title: 'Test' }), /Incomplete/)
   assert.deepEqual(fs.readFileSync(file), original)
   assert.deepEqual(fs.readdirSync(fixture.path), files)
+})
+
+test('tagging leaves MP4 and WebM audio untouched when a source delivers it under an MP3 name', async t => {
+  const fixture = require('../storage/helpers/test-storage-root').createTestStorageRoot('mf-container')
+  t.after(() => fixture.cleanup())
+  const file = path.join(fixture.path, 'song.mp3')
+  const { setMeta } = require('../../src/common/utils/musicMeta')
+  for (const header of ['000000246674797069736f35', '1a45dfa39f4286810142f781']) {
+    const original = Buffer.concat([Buffer.from(header, 'hex'), Buffer.alloc(4096, 7)])
+    fs.writeFileSync(file, original)
+    const files = fs.readdirSync(fixture.path)
+    await setMeta(file, { title: 'Test', artist: 'Artist', album: 'Album', APIC: null, lyrics: 'line' })
+    const saved = fs.readFileSync(file)
+    assert.equal(saved.subarray(0, 12).toString('hex'), header)
+    assert.ok(saved.equals(original))
+    assert.deepEqual(fs.readdirSync(fixture.path), files)
+  }
 })

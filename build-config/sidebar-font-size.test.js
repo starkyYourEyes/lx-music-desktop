@@ -65,6 +65,7 @@ test('controls save only the changed region, normalize drafts, reset independent
       mergeSetting: patch => Object.assign(appSetting, patch),
       updateSetting: patch => saved.push(patch),
     },
+    './common/SettingRow.vue': {},
   }).default
   const scope = vue.effectScope()
   try {

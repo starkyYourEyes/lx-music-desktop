@@ -1,50 +1,42 @@
 <template>
   <dt>{{ $t('setting__performance') }}</dt>
-  <dd :class="$style.intro">{{ $t('performance_intro') }}</dd>
+  <p class="tip" :class="$style.intro">{{ $t('performance_intro') }}</p>
   <dd v-if="restartFeatures.length" :class="$style.notice" role="status">
     <p>{{ $t('performance_restart_pending') }}: {{ restartFeatures.map(id => $t(`performance_feature_${id}`)).join('、') }}</p>
     <base-btn min @click="showRestartNotice = true">{{ $t('performance_restart_review') }}</base-btn>
   </dd>
   <SettingGroup :title="$t('performance_loading')" title-id="performance_loading">
-    <div class="setting-block">
-      <fieldset :disabled="performanceSaving" :class="$style.fields">
-        <div v-for="feature in FEATURE_IDS" :key="feature" :class="$style.feature">
-          <div>
-            <label :for="`policy-${feature}`">{{ $t(`performance_feature_${feature}`) }}</label>
-            <p :class="$style.detail">{{ $t(`performance_description_${feature}`) }}</p>
-            <p :class="$style.status" role="status">{{ statusLabel(feature) }}</p>
-            <base-btn v-if="performanceStates[feature].error" min @click="retryFeature(feature)">{{ $t('performance_retry') }}</base-btn>
-          </div>
-          <select :id="`policy-${feature}`" :value="performanceDraft[featureSettingKey(feature)]" @change="editMode(feature, $event)">
+    <template v-for="feature in FEATURE_IDS" :key="feature">
+      <SettingRow :label="$t(`performance_feature_${feature}`)" :description="$t(`performance_description_${feature}`)" :label-for="`policy-${feature}`">
+        <template #control>
+          <span :class="$style.status" role="status">{{ statusLabel(feature) }}</span>
+          <base-btn v-if="performanceStates[feature].error" min @click="retryFeature(feature)">{{ $t('performance_retry') }}</base-btn>
+          <select :id="`policy-${feature}`" class="select-box" :disabled="performanceSaving" :value="performanceDraft[featureSettingKey(feature)]" @change="editMode(feature, $event)">
             <option v-for="mode in FEATURE_MODES" :key="mode" :value="mode">{{ $t(`performance_mode_${mode}`) }}</option>
           </select>
-        </div>
-      </fieldset>
-      <div v-if="performanceStates.download.draining" :class="$style.notice" role="status">
+        </template>
+      </SettingRow>
+      <div v-if="feature == 'download' && performanceStates.download.draining" :class="$style.draining" role="status">
         <p>{{ $t('performance_download_draining', { count: performanceStates.download.activeCount }) }}</p>
         <base-btn min @click="pauseDownloads">{{ $t('performance_pause_downloads') }}</base-btn>
       </div>
-    </div>
+    </template>
   </SettingGroup>
   <SettingGroup :title="$t('performance_cache')" title-id="performance_cache">
-    <div class="setting-block">
-      <fieldset :disabled="performanceSaving" :class="$style.fields">
-        <label :class="$style.control">
-          {{ $t('performance_cache_profile') }}
-          <select :value="performanceDraft['performance.cacheProfile']" @change="editProfile">
-            <option v-for="profile in ['compact', 'balanced', 'generous']" :key="profile" :value="profile">{{ $t(`performance_profile_${profile}`) }}</option>
-          </select>
-        </label>
-        <p :class="$style.detail">{{ $t('performance_cache_description') }}</p>
-        <label :class="$style.control">
-          {{ $t('performance_source_idle') }}
-          <select :value="performanceDraft['performance.sourceIdleMinutes']" @change="editIdle">
-            <option v-for="minutes in [1, 5, 15, 0]" :key="minutes" :value="minutes">{{ minutes ? $t('performance_minutes', { count: minutes }) : $t('performance_never') }}</option>
-          </select>
-        </label>
-        <p :class="$style.detail">{{ $t('performance_source_description') }}</p>
-      </fieldset>
-    </div>
+    <SettingRow :label="$t('performance_cache_profile')" :description="$t('performance_cache_description')" label-for="performance_cache_profile">
+      <template #control>
+        <select id="performance_cache_profile" class="select-box" :disabled="performanceSaving" :value="performanceDraft['performance.cacheProfile']" @change="editProfile">
+          <option v-for="profile in ['compact', 'balanced', 'generous']" :key="profile" :value="profile">{{ $t(`performance_profile_${profile}`) }}</option>
+        </select>
+      </template>
+    </SettingRow>
+    <SettingRow :label="$t('performance_source_idle')" :description="$t('performance_source_description')" label-for="performance_source_idle">
+      <template #control>
+        <select id="performance_source_idle" class="select-box" :disabled="performanceSaving" :value="performanceDraft['performance.sourceIdleMinutes']" @change="editIdle">
+          <option v-for="minutes in [1, 5, 15, 0]" :key="minutes" :value="minutes">{{ minutes ? $t('performance_minutes', { count: minutes }) : $t('performance_never') }}</option>
+        </select>
+      </template>
+    </SettingRow>
   </SettingGroup>
   <SettingGroup :title="$t('performance_visuals')" title-id="performance_visuals">
     <SettingRow :label="$t('performance_simplify')" :description="$t('performance_simplify_description')" label-for="performance_simple_visuals">
@@ -53,11 +45,15 @@
       </template>
     </SettingRow>
   </SettingGroup>
-  <dd :class="$style.actions">
-    <p v-if="performanceConflicts.length" role="alert">{{ $t('performance_conflict') }} <base-btn min @click="confirmPerformanceConflicts">{{ $t('performance_confirm_draft') }}</base-btn></p>
-    <p v-if="performanceError" role="alert">{{ $t(performanceError) }}</p>
-    <base-btn :disabled="!performanceDirty || performanceSaving || performanceConflicts.length > 0" @click="applyPerformanceDraft">{{ $t(performanceSaving ? 'performance_saving' : 'performance_apply') }}</base-btn>
-    <base-btn :disabled="!performanceDirty || performanceSaving" @click="revertPerformanceDraft">{{ $t('performance_revert') }}</base-btn>
+  <!-- Floats at the bottom of the page as long as something waits to be applied. -->
+  <dd v-if="performanceDirty || performanceSaving || performanceConflicts.length || performanceError" :class="$style.actions">
+    <div :class="$style.message">
+      <p v-if="performanceConflicts.length" role="alert">{{ $t('performance_conflict') }} <base-btn min @click="confirmPerformanceConflicts">{{ $t('performance_confirm_draft') }}</base-btn></p>
+      <p v-else-if="performanceError" role="alert">{{ $t(performanceError) }}</p>
+      <p v-else>{{ $t('performance_unsaved') }}</p>
+    </div>
+    <button type="button" class="pill-btn" :disabled="!performanceDirty || performanceSaving" @click="revertPerformanceDraft">{{ $t('performance_revert') }}</button>
+    <button type="button" class="pill-btn primary" :disabled="!performanceDirty || performanceSaving || performanceConflicts.length > 0" @click="applyPerformanceDraft">{{ $t(performanceSaving ? 'performance_saving' : 'performance_apply') }}</button>
   </dd>
 </template>
 
@@ -99,16 +95,55 @@ onMounted(() => {
 onBeforeUnmount(() => { clearInterval(timer) })
 </script>
 
-<style module lang="less">
-.intro { line-height: 1.6; opacity: .8; }
-.fields { border: 0; padding: 0; margin: 0; min-width: 0; }
-.feature { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 14px 0; border-bottom: 1px solid var(--color-primary-alpha-100); }
-.feature label { font-size: 14px; }
-.detail { margin-top: 6px; opacity: .65; line-height: 1.55; font-size: 12px; }
-.status { font-size: 12px; margin-top: 6px; color: var(--color-primary); }
-.fields select { flex: none; color: var(--color-font); background: var(--color-content-background); border: 1px solid var(--color-primary-alpha-300); border-radius: 5px; padding: 7px 9px; min-width: 120px; }
-.fields select:focus-visible { outline: 2px solid var(--color-primary); }
-.control { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 16px; }
-.notice { padding: 14px; border-left: 3px solid var(--color-primary); background: var(--color-primary-alpha-100); line-height: 1.6; }
-.actions.actions { position: sticky; bottom: 0; z-index: 1; padding: 14px 24px; &, &:hover { background: var(--color-primary-light-1000); } > button { margin-right: 12px; } p { margin-bottom: 12px; } }
+<style lang="less" module>
+@import '@renderer/assets/styles/layout.less';
+
+.intro {
+  margin: -6px 0 14px;
+  line-height: 1.6;
+}
+
+.status {
+  font-size: 12.5px;
+  color: var(--color-font-label);
+}
+
+.notice,
+.draining {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  line-height: 1.6;
+}
+.draining {
+  margin: 0 20px 12px;
+  padding: 8px 12px;
+  border-radius: @radius-control;
+  background-color: var(--color-fill);
+
+  + div {
+    border-top: 1px solid var(--color-line);
+  }
+}
+
+.actions.actions {
+  position: sticky;
+  bottom: 14px;
+  z-index: 1;
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 14px 12px 20px;
+  background-color: var(--color-raised-background);
+  box-shadow: var(--shadow-pop);
+}
+.message {
+  flex: 1 1 200px;
+  min-width: 0;
+  line-height: 1.6;
+}
 </style>

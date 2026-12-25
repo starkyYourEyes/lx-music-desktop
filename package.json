@@ -1,6 +1,6 @@
 {
   "name": "starky-lx-music-desktop",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "一个免费的音乐查找助手",
   "main": "./dist/main.js",
   "scripts": {
@@ -91,16 +91,16 @@
   },
   "macLanguagesInfoPlistStrings": {
     "en": {
-      "CFBundleDisplayName": "LX Music",
-      "CFBundleName": "LX Music"
+      "CFBundleDisplayName": "Nyatune",
+      "CFBundleName": "Nyatune"
     },
     "zh_CN": {
-      "CFBundleDisplayName": "LX Music",
-      "CFBundleName": "LX Music"
+      "CFBundleDisplayName": "Nyatune",
+      "CFBundleName": "Nyatune"
     },
     "zh_TW": {
-      "CFBundleDisplayName": "LX Music",
-      "CFBundleName": "LX Music"
+      "CFBundleDisplayName": "Nyatune",
+      "CFBundleName": "Nyatune"
     }
   },
   "repository": {

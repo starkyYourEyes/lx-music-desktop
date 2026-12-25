@@ -33,6 +33,23 @@ export const filterPlaylistTracks = (
   return result
 }
 
+/**
+ * How long all songs take together, in seconds. A few songs without a length count as average ones;
+ * the result is 0 if more than one in five has none.
+ */
+export const sumDuration = (list: readonly LX.Music.MusicInfo[]): number => {
+  let known = 0
+  let seconds = 0
+  for (const { interval } of list) {
+    const length = (interval ?? '').split(':').reduce((sum, part) => sum * 60 + parseInt(part), 0)
+    if (!(length > 0)) continue
+    known++
+    seconds += length
+  }
+  if (!known || known < list.length * 0.8) return 0
+  return Math.round(seconds / known * list.length)
+}
+
 export const parsePlatformPlaylistIdentity = (
   listId: string,
 ): { provider: LX.PlatformPlaylistProvider, kind: LX.PlatformPlaylistKind } | null => {

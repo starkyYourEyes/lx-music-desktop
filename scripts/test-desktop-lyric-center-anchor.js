@@ -1,26 +1,17 @@
 const assert = require('node:assert')
-const fs = require('node:fs')
-const path = require('node:path')
+const openLyrics = require('../build-config/test-utils/lyric-window')
 
-const root = path.resolve(__dirname, '..')
-const horizontalLyric = fs.readFileSync(
-  path.join(root, 'src/renderer-lyric/components/layout/LyricHorizontal/useLyric.js'),
-  'utf8',
-)
+const test = async() => {
+  const lyrics = await openLyrics({ scale: 1, bounds: [480, 405, 544, 38] })
+  lyrics.showLine(69)
+  await lyrics.settle()
+  assert.deepStrictEqual(lyrics.saved, [480, 390, 544, 69], 'Desktop lyrics should grow around their vertical centre')
 
-assert(
-  /const\s+getAutoHeightBounds\s*=\s*\(\s*windowWidth\s*,\s*targetHeight\s*\)/.test(horizontalLyric),
-  'Horizontal desktop lyric should centralize automatic height bounds calculation',
-)
+  lyrics.showLine(38)
+  await lyrics.settle()
+  assert.deepStrictEqual(lyrics.saved, [480, 405, 544, 38], 'Desktop lyrics should return to where they were')
 
-assert(
-  /anchor:\s*'center'/.test(horizontalLyric),
-  'Automatic desktop lyric height changes should keep the vertical centre anchored',
-)
+  console.log('desktop lyric center anchor tests passed')
+}
 
-assert(
-  /setWindowBounds\(\s*getAutoHeightBounds\(\s*window\.innerWidth\s*,\s*targetHeight\s*\)\s*\)/s.test(horizontalLyric),
-  'Horizontal desktop lyric should use centre-anchored bounds when syncing height',
-)
-
-console.log('desktop lyric center anchor tests passed')
+test()

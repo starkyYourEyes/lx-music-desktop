@@ -2,18 +2,12 @@
   <div ref="dom_lists" :class="$style.lists">
     <div :class="$style.listHeader">
       <h2 :class="$style.listsTitle">{{ $t('my_list') }}</h2>
-      <div :class="$style.headerBtns">
-        <button :class="$style.listsAdd" :aria-label="$t('lists__new_list_btn')" @click="handleShowNewList">
-          <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" height="70%" viewBox="0 0 24 24" space="preserve">
-            <use xlink:href="#icon-list-add" />
-          </svg>
-        </button>
-        <button :class="$style.listsAdd" :aria-label="$t('list_update_modal__title')" @click="isShowListUpdateModal = true">
-          <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" style="transform: rotate(45deg);" height="70%" viewBox="0 0 24 24" space="preserve">
-            <use xlink:href="#icon-refresh" />
-          </svg>
-        </button>
-      </div>
+      <button type="button" class="icon-btn" :class="$style.headerBtn" :aria-label="$t('lists__new_list_btn')" @click="handleShowNewList">
+        <svg-icon name="ui-plus" />
+      </button>
+      <button type="button" class="icon-btn" :class="[$style.headerBtn, $style.updateBtn]" :aria-label="$t('list_update_modal__title')" data-leads-away @click="isShowListUpdateModal = true">
+        <svg-icon name="ui-sync" />
+      </button>
     </div>
     <button
       type="button" :class="[$style.listsItem, $style.favorites, { [$style.active]: listId == loveList.id, [$style.clicked]: rightClickItemId == loveList.id }]"
@@ -21,44 +15,50 @@
       @click="handleListToggle(loveList.id)" @contextmenu="handleFavoritesRightClick"
     >
       <span :class="$style.listsLabel">
-        <span :class="$style.coverBox">
-          <img v-if="getListCover(loveList)" :class="$style.coverImg" :src="getListCover(loveList)" alt="" loading="lazy">
-          <svg v-else xmlns="http://www.w3.org/2000/svg" viewBox="0 0 247.498 247.498" aria-hidden="true"><use xlink:href="#icon-musicFolder" /></svg>
-        </span>
+        <span :class="$style.coverBox"><common-cover-image :src="getListCover(loveList)" icon="ui-heart" /></span>
         <span :class="$style.listName">{{ $t('sidebar_favorites') }}</span>
+        <material-playing-bars v-if="playingListId == loveList.id" :class="$style.playing" />
       </span>
     </button>
     <div ref="dom_lists_list" class="scroll" :class="[$style.listsContent, { [$style.sortable]: isModDown, [$style.scrollbarHidden]: !appSetting['common.isShowSidebarScrollbar'] }]">
       <ul ref="dom_mine_list" class="my-list-group" :class="$style.groupRoot" data-group="mine">
         <li class="my-list-group-heading">
           <button type="button" :class="$style.groupHeading" :aria-expanded="String(!collapsed.mine)" @click="toggle('mine')">
-            <span :class="[$style.groupDisclosure, { [$style.groupCollapsed]: collapsed.mine }]">&#9662;</span>
+            <svg-icon name="ui-chevron-down" :class="[$style.groupDisclosure, { [$style.groupCollapsed]: collapsed.mine }]" />
             <span :class="$style.groupName">{{ $t('lists__group_mine') }}</span>
             <span :class="$style.groupCount">{{ groups.mine.count }}</span>
           </button>
         </li>
         <template v-if="!collapsed.mine">
           <li v-for="item in groups.mine.lists" :key="item.id" class="user-list" :class="[$style.listsItem, {[$style.active]: item.id == listId}, {[$style.clicked]: rightClickItemId == item.id}, {[$style.fetching]: fetchingListStatus[item.id]}]" :data-list-id="item.id" :aria-label="item.name" :aria-selected="item.id == listId" @contextmenu="handleListsItemRigthClick($event, item)">
-            <span :class="$style.listsLabel" @click="handleListToggle(item.id)"><span :class="$style.coverBox"><img v-if="getListCover(item)" :class="$style.coverImg" :src="getListCover(item)" loading="lazy"><svg v-else version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 247.498 247.498" space="preserve"><use xlink:href="#icon-musicFolder" /></svg></span><span :class="$style.listName">{{ item.name }}</span></span>
-            <base-input :class="$style.listsInput" type="text" :value="item.name" :placeholder="item.name" @keyup.enter="handleSaveListName" @blur="handleSaveListName" />
+            <span :class="$style.listsLabel" @click="handleListToggle(item.id)">
+              <span :class="$style.coverBox"><common-cover-image :src="getListCover(item)" /></span>
+              <span :class="$style.listName">{{ item.name }}</span>
+              <material-playing-bars v-if="playingListId == item.id" :class="$style.playing" />
+            </span>
+            <base-input :class="$style.listsInput" type="text" :value="item.name" :placeholder="item.name" @submit="handleSaveListName" @blur="handleSaveListName" />
           </li>
           <transition enter-active-class="animated-fast slideInLeft" leave-active-class="animated-fast fadeOut" @after-leave="isNewListLeave = false" @after-enter="$refs.dom_listsNewInput.focus()">
-            <li v-if="isShowNewList" class="new-list-input" :class="[$style.listsItem, $style.listsNew, {[$style.newLeave]: isNewListLeave}]"><base-input ref="dom_listsNewInput" :class="$style.listsInput" type="text" :placeholder="$t('lists__new_list_input')" @keyup.enter="handleCreateList" @blur="handleCreateList" /></li>
+            <li v-if="isShowNewList" class="new-list-input" :class="[$style.listsItem, $style.listsNew, {[$style.newLeave]: isNewListLeave}]"><base-input ref="dom_listsNewInput" :class="$style.listsInput" type="text" :placeholder="$t('lists__new_list_input')" @keydown.enter="$event.isComposing || $event.repeat || handleCreateList($event)" @blur="handleCreateList" /></li>
           </transition>
         </template>
       </ul>
       <ul ref="dom_external_list" class="my-list-group" :class="$style.groupRoot" data-group="external">
         <li class="my-list-group-heading">
           <button type="button" :class="$style.groupHeading" :aria-expanded="String(!collapsed.external)" @click="toggle('external')">
-            <span :class="[$style.groupDisclosure, { [$style.groupCollapsed]: collapsed.external }]">&#9662;</span>
+            <svg-icon name="ui-chevron-down" :class="[$style.groupDisclosure, { [$style.groupCollapsed]: collapsed.external }]" />
             <span :class="$style.groupName">{{ $t('lists__group_external') }}</span>
             <span :class="$style.groupCount">{{ groups.external.count }}</span>
           </button>
         </li>
         <template v-if="!collapsed.external">
           <li v-for="item in groups.external.lists" :key="item.id" class="user-list" :class="[$style.listsItem, {[$style.active]: item.id == listId}, {[$style.clicked]: rightClickItemId == item.id}, {[$style.fetching]: fetchingListStatus[item.id]}]" :data-list-id="item.id" :aria-label="item.name" :aria-selected="item.id == listId" @contextmenu="handleListsItemRigthClick($event, item)">
-            <span :class="$style.listsLabel" @click="handleListToggle(item.id)"><span :class="$style.coverBox"><img v-if="getListCover(item)" :class="$style.coverImg" :src="getListCover(item)" loading="lazy"><svg v-else version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 247.498 247.498" space="preserve"><use xlink:href="#icon-musicFolder" /></svg></span><span :class="$style.listName">{{ item.name }}</span></span>
-            <base-input :class="$style.listsInput" type="text" :value="item.name" :placeholder="item.name" @keyup.enter="handleSaveListName" @blur="handleSaveListName" />
+            <span :class="$style.listsLabel" @click="handleListToggle(item.id)">
+              <span :class="$style.coverBox"><common-cover-image :src="getListCover(item)" /></span>
+              <span :class="$style.listName">{{ item.name }}</span>
+              <material-playing-bars v-if="playingListId == item.id" :class="$style.playing" />
+            </span>
+            <base-input :class="$style.listsInput" type="text" :value="item.name" :placeholder="item.name" @submit="handleSaveListName" @blur="handleSaveListName" />
           </li>
         </template>
       </ul>
@@ -66,7 +66,7 @@
       <ul v-if="platformProviderVisible(provider)" class="my-list-group" :class="$style.groupRoot" :data-group="`platform-${provider}`">
         <li class="my-list-group-heading">
           <button type="button" :class="$style.groupHeading" :aria-expanded="String(!platformCollapsed[provider])" @click="togglePlatform(provider)">
-            <span :class="[$style.groupDisclosure, { [$style.groupCollapsed]: platformCollapsed[provider] }]">&#9662;</span>
+            <svg-icon name="ui-chevron-down" :class="[$style.groupDisclosure, { [$style.groupCollapsed]: platformCollapsed[provider] }]" />
             <span :class="$style.groupName" :title="$t(`platform_playlist__import_${provider}`)">{{ $t(`platform_playlist__import_${provider}`) }}</span>
             <span :class="$style.groupCount">{{ platformProviderCount(provider) }}</span>
           </button>
@@ -75,7 +75,7 @@
           <template v-for="kind in platformKinds" :key="`${provider}-${kind}`">
             <li v-if="platformGroup(provider, kind)?.accountKey" :class="$style.platformSection">
               <button type="button" :class="[$style.groupHeading, $style.platformKindHeading]" :data-platform-kind="`${provider}:${kind}`" :aria-expanded="String(!platformKindCollapsed[`${provider}:${kind}`])" @click="togglePlatformKind(provider, kind)">
-                <span :class="[$style.groupDisclosure, { [$style.groupCollapsed]: platformKindCollapsed[`${provider}:${kind}`] }]" aria-hidden="true">&#9662;</span>
+                <svg-icon name="ui-chevron-down" :class="[$style.groupDisclosure, { [$style.groupCollapsed]: platformKindCollapsed[`${provider}:${kind}`] }]" />
                 <span :class="$style.groupName" :title="$t(`platform_playlist__kind_${kind}`)">{{ $t(`platform_playlist__kind_${kind}`) }}</span>
                 <span :class="$style.groupCount" aria-hidden="true">{{ platformGroup(provider, kind)?.lists.length || 0 }}</span>
               </button>
@@ -87,13 +87,13 @@
                 <span v-else-if="platformGroup(provider, kind)?.status == 'error'" :class="$style.platformStatus" :title="platformGroup(provider, kind)?.errorMessage || $t('platform_playlist__error')">{{ $t(platformGroup(provider, kind)?.errorStage == 'songs' ? 'platform_playlist__sync_error' : 'platform_playlist__directory_error') }}</span>
                 <span v-else-if="platformGroup(provider, kind)?.status == 'ready'" :class="$style.platformStatus" :title="$t('platform_playlist__empty')">{{ $t('platform_playlist__empty') }}</span>
                 <button v-if="['partial', 'error', 'unsupported'].includes(platformGroup(provider, kind)?.status)" type="button" :class="$style.platformRetry" :aria-label="$t(platformGroup(provider, kind)?.status == 'partial' ? 'platform_playlist__retry_failed' : 'platform_playlist__retry')" :title="$t(platformGroup(provider, kind)?.status == 'partial' ? 'platform_playlist__retry_failed' : 'platform_playlist__retry')" @click="retryPlatformGroup(provider, kind)">
-                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24"><use xlink:href="#icon-refresh" /></svg>
+                  <svg-icon name="ui-sync" />
                 </button>
               </div>
             </li>
             <li v-for="item in platformKindCollapsed[`${provider}:${kind}`] ? [] : platformGroup(provider, kind)?.lists || []" :key="item.id" class="user-list" :class="[$style.listsItem, $style.platformPlaylistItem, {[$style.active]: item.id == listId}, {[$style.clicked]: rightClickItemId == item.id}, {[$style.fetching]: fetchingListStatus[item.id]}]" :data-list-id="item.id" :aria-label="item.name" :aria-selected="item.id == listId" @contextmenu="handleListsItemRigthClick($event, item)">
               <span :class="$style.listsLabel" @click="handleListToggle(item.id)">
-                <span :class="$style.coverBox"><img v-if="getListCover(item)" :class="$style.coverImg" :src="getListCover(item)" loading="lazy"><svg v-else version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 247.498 247.498"><use xlink:href="#icon-musicFolder" /></svg></span>
+                <span :class="$style.coverBox"><common-cover-image :src="getListCover(item)" /></span>
                 <span :class="$style.platformListText">
                   <span :class="$style.listName">{{ item.name }}</span>
                   <span v-if="getPlatformPlaylistFailure(item.id) && !getPlatformPlaylistFailure(item.id).hasCache" :class="$style.platformUnavailable">{{ $t('platform_playlist__songs_unavailable') }}</span>
@@ -102,7 +102,8 @@
                   v-if="getPlatformPlaylistFailure(item.id)" :class="$style.platformWarning" :data-playlist-sync-error="item.id" role="img" tabindex="0"
                   :title="$t('platform_playlist__failure_detail', { name: item.name, message: getPlatformPlaylistFailure(item.id).message, id: item.sourceListId })"
                   :aria-label="$t('platform_playlist__failure_detail', { name: item.name, message: getPlatformPlaylistFailure(item.id).message, id: item.sourceListId })"
-                ><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24"><use xlink:href="#icon-information-slab-circle-outline" /></svg></span>
+                ><svg-icon name="ui-warning" /></span>
+                <material-playing-bars v-if="playingListId == item.id" :class="$style.playing" />
               </span>
             </li>
           </template>
@@ -130,15 +131,18 @@ import ListUpdateModal from './components/ListUpdateModal.vue'
 
 import { loveList, userLists, fetchingListStatus } from '@renderer/store/list/state'
 import { removeUserList } from '@renderer/store/list/action'
+import { userListMenuRequest } from '@renderer/store/list/group'
 import { appSetting } from '@renderer/store/setting'
+import { playInfo } from '@renderer/store/player/state'
 
-import { onBeforeUnmount, onMounted, ref, watch } from '@common/utils/vueTools'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from '@common/utils/vueTools'
 import { useRouter } from '@common/utils/vueRouter'
 import { LIST_IDS } from '@common/constants'
 
 import { dialog } from '@renderer/plugins/Dialog'
 
 import { getListUpdateInfo, saveListPrevSelectId } from '@renderer/utils/data'
+import { getCoverThumbnail } from '@renderer/utils/coverThumbnail'
 
 import { useI18n } from '@renderer/plugins/i18n'
 
@@ -184,6 +188,7 @@ export default {
     const dom_mine_list = ref(null)
     const dom_external_list = ref(null)
     const rightClickItemId = ref(null)
+    const playingListId = computed(() => playInfo.playerListId)
     const covers = useListCovers()
     const userListProfiles = ref({})
     const platformGroups = getPlatformPlaylistGroups()
@@ -202,7 +207,7 @@ export default {
     const { isShowDuplicateMusicModal, duplicateListInfo, handleDuplicateList } = useDuplicate()
     const { handleRename, handleSaveListName, isShowNewList, isNewListLeave, handleCreateList } = useEditList({ dom_lists_list })
     const { scrollToList } = useListScroll({ dom_lists_list })
-    const { groups, collapsed, toggle, expand } = useGroups({
+    const { groups, collapsed, toggle, expand, reveal } = useGroups({
       userLists,
       activeListId: () => props.listId,
       scrollToList,
@@ -271,7 +276,8 @@ export default {
       handleOpenSourceDetailPage,
       handleSortList,
       handleDuplicateList,
-      handleRename,
+      // The name is edited in the sidebar, where the list may be folded away or out of view.
+      handleRename: id => { void reveal(id).then(() => { handleRename(id) }) },
       handleRemove,
     })
 
@@ -282,6 +288,10 @@ export default {
     const handleFavoritesRightClick = event => {
       handleListsItemRigthClick(event, loveList)
     }
+    watch(userListMenuRequest, request => {
+      const listInfo = request?.id == loveList.id ? loveList : userLists.find(list => list.id == request?.id)
+      if (listInfo) handleListsItemRigthClick({ pageX: request.x, pageY: request.y }, listInfo)
+    })
 
     const handleListToggle = (id) => {
       if (id == props.listId) return
@@ -327,8 +337,7 @@ export default {
       const version = covers.version.value
       void version
       const customCover = getCustomCover(listInfo)
-      if (customCover) return buildCoverUrl(customCover)
-      return covers.get(listInfo.id)
+      return getCoverThumbnail(customCover ? buildCoverUrl(customCover) : covers.get(listInfo.id), 'row')
     }
 
     const preloadListCovers = () => {
@@ -376,6 +385,7 @@ export default {
       appSetting,
       isMounted,
       rightClickItemId,
+      playingListId,
       loveList,
       userLists,
       fetchingListStatus,
@@ -425,7 +435,9 @@ export default {
 <style lang="less" module>
 @import '@renderer/assets/styles/layout.less';
 
-@lists-item-height: calc(46px * var(--sidebar-scale));
+@row-height: calc(44px * var(--sidebar-scale));
+@row-padding: calc(8px * var(--sidebar-scale));
+@input-height: max(calc(36px * var(--sidebar-scale)), calc(1.5 * var(--sidebar-playlist-font-size)));
 .lists {
   flex: 1 0 calc(140px * var(--sidebar-scale));
   width: 100%;
@@ -436,28 +448,26 @@ export default {
 }
 .listHeader {
   flex: none;
-  position: relative;
   display: flex;
-  flex-flow: row nowrap;
-  border-bottom: var(--color-list-header-border-bottom);
-  &:hover {
-    .listsAdd {
-      opacity: 1;
-    }
-  }
+  align-items: center;
 }
 .listsTitle {
   flex: auto;
   min-width: 0;
+  padding: 0 @row-padding;
+  color: var(--color-font-label);
   font-size: var(--sidebar-title-font-size);
-  line-height: max(calc(36px * var(--sidebar-scale)), calc(1.4 * var(--sidebar-title-font-size)));
-  padding: 0 var(--sidebar-gap);
+  font-weight: 400;
+  line-height: max(calc(34px * var(--sidebar-scale)), calc(1.4 * var(--sidebar-title-font-size)));
   .mixin-ellipsis-1();
 }
-.headerBtns {
-  flex: none;
-  display: flex;
-  align-items: center;
+.listHeader .headerBtn {
+  width: calc(30px * var(--sidebar-scale));
+  height: calc(30px * var(--sidebar-scale));
+  :global(.svg-icon) {
+    width: calc(18px * var(--sidebar-scale));
+    height: calc(18px * var(--sidebar-scale));
+  }
 }
 .favorites {
   flex: none;
@@ -469,107 +479,23 @@ export default {
   color: var(--color-font);
   text-align: left;
   cursor: pointer;
-  &:focus-visible { outline: 1px solid var(--color-primary); outline-offset: -1px; }
-}
-.listsAdd {
-  // position: absolute;
-  // right: 0;
-  margin: 0;
-  padding: 0;
-  background: none;
-  width: var(--sidebar-tool-size);
-  height: var(--sidebar-tool-size);
-  border: none;
-  outline: none;
-  border-radius: @radius-border;
-  cursor: pointer;
-  opacity: .65;
-  transition: opacity @transition-normal;
-  color: var(--color-button-font);
-  svg {
-    width: 70%;
-    vertical-align: bottom;
-  }
-  &:active {
-    opacity: .7 !important;
-  }
-  &:hover {
-    opacity: .6 !important;
-  }
-}
-.platformRetry {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  color: var(--color-primary);
-  background: transparent;
-  border: 0;
-  border-radius: 4px;
-  cursor: pointer;
-  &:hover { background-color: var(--color-primary-background-hover); }
-  &:focus-visible { outline: 1px solid var(--color-primary); outline-offset: -1px; }
-}
-.platformSection {
-  min-width: 0;
-  margin-left: calc(12px * var(--sidebar-scale));
-  padding: 0 0 4px;
-}
-.platformStatusRow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: 24px;
-  padding: 0 10px 0 28px;
-}
-.platformStatus {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-overflow: ellipsis;
-  color: var(--color-font-label);
-  font-size: var(--sidebar-playlist-font-size);
-  line-height: 1.4;
+  &:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 }
 .listsContent {
   position: relative;
   // Keep group updates off the layer shared with the main page and glass background.
   transform: translateZ(0);
   flex: auto;
-  min-width: 0;
   min-height: 0;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(128, 128, 128, .22) transparent;
+  overflow: hidden auto;
+  // The scrollbar lies in the padding of the sidebar, so that all rows end at the same edge.
+  scrollbar-gutter: stable;
+  margin-right: calc(-10px * var(--sidebar-scale));
+  padding-right: calc(10px * var(--sidebar-scale) - 6px);
+  &::-webkit-scrollbar { width: 6px; }
   &.scrollbarHidden {
-    scrollbar-width: none;
-    &::-webkit-scrollbar { width: 0; height: 0; }
-  }
-  // border-right: 1px solid rgba(0, 0, 0, 0.12);
-
-  &::-webkit-scrollbar {
-    width: 4px;
-    height: 4px;
-    background-color: transparent;
-  }
-
-  &::-webkit-scrollbar-track {
-    background-color: transparent;
-  }
-
-  &::-webkit-scrollbar-thumb {
-    border-radius: 999px;
-    background-color: rgba(128, 128, 128, .2);
-  }
-
-  &::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(128, 128, 128, .34);
+    padding-right: calc(10px * var(--sidebar-scale));
+    &::-webkit-scrollbar { width: 0; }
   }
 
   &.sortable {
@@ -578,12 +504,12 @@ export default {
     }
 
     .listsItem {
-      &:hover, &.active, &.selected, &.clicked {
+      &:hover, &.active, &.clicked {
         background-color: transparent !important;
       }
 
       &.dragingItem {
-        background-color: var(--color-primary-background-hover) !important;
+        background-color: var(--color-fill-strong) !important;
       }
     }
   }
@@ -595,35 +521,88 @@ export default {
 }
 .groupHeading {
   width: 100%;
-  min-height: calc(30px * var(--sidebar-scale));
-  padding: calc(4px * var(--sidebar-scale)) var(--sidebar-gap);
+  min-height: calc(32px * var(--sidebar-scale));
+  padding: calc(4px * var(--sidebar-scale)) @row-padding calc(4px * var(--sidebar-scale)) calc(4px * var(--sidebar-scale));
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   border: 0;
+  border-radius: @radius-control;
   background: transparent;
   color: var(--color-font);
   cursor: pointer;
   text-align: left;
   font-size: var(--sidebar-playlist-font-size);
   line-height: 1.35;
-  &:hover { background-color: var(--color-primary-background-hover); }
-  &:focus-visible { outline: 1px solid var(--color-primary); outline-offset: -1px; }
+  &:hover { background-color: var(--color-fill); }
+  &:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 }
-.groupDisclosure {
+.groupHeading .groupDisclosure {
   flex: none;
-  width: 12px;
-  font-size: 12px;
-  text-align: center;
-  transition: transform @transition-normal;
+  width: 16px;
+  height: 16px;
+  color: var(--color-font-label);
+  transition: transform .16s ease;
 }
-.groupCollapsed { transform: rotate(-90deg); }
+.groupHeading .groupCollapsed { transform: rotate(-90deg); }
+.groupName {
+  flex: auto;
+  min-width: 0;
+  .mixin-ellipsis-1();
+}
+.groupCount {
+  flex: none;
+  min-width: 20px;
+  text-align: right;
+  color: var(--color-font-label);
+  font-size: calc(var(--sidebar-playlist-font-size) - 1px);
+  font-variant-numeric: tabular-nums;
+}
+.platformSection {
+  min-width: 0;
+  margin-left: calc(12px * var(--sidebar-scale));
+}
 .platformKindHeading {
   min-height: calc(28px * var(--sidebar-scale));
   color: var(--color-font-label);
 }
 .listsItem.platformPlaylistItem {
-  margin-left: calc(24px * var(--sidebar-scale));
+  margin-left: calc(12px * var(--sidebar-scale));
+}
+.platformStatusRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 4px 4px 24px;
+}
+.platformStatus {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  color: var(--color-font-label);
+  font-size: calc(var(--sidebar-playlist-font-size) - 1px);
+  line-height: 1.4;
+}
+.platformRetry {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--color-font);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  :global(.svg-icon) { width: 16px; height: 16px; }
+  &:hover { background-color: var(--color-fill); }
+  &:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 }
 .platformListText {
   flex: 1;
@@ -631,53 +610,41 @@ export default {
 }
 .platformUnavailable {
   display: block;
-  margin-top: 3px;
+  margin-top: 2px;
   color: var(--color-font-label);
-  font-size: var(--sidebar-playlist-font-size);
+  font-size: calc(var(--sidebar-playlist-font-size) - 1px);
   overflow-wrap: anywhere;
 }
 .platformWarning {
   flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   width: 20px;
   height: 20px;
-  color: var(--color-primary);
+  color: var(--color-accent-font);
+  :global(.svg-icon) { width: 16px; height: 16px; }
   &:focus-visible { outline: 1px solid currentColor; outline-offset: 2px; }
 }
-.groupName { flex: auto; min-width: 0; font-size: var(--sidebar-playlist-font-size); .mixin-ellipsis-1(); }
-.groupCount { flex: none; min-width: 20px; text-align: right; opacity: .6; font-size: var(--sidebar-playlist-font-size); }
 .listsItem {
   position: relative;
-  transition: .3s ease;
-  transition-property: color, background-color, opacity;
   background-color: transparent;
-  border-radius: 8px;
-  margin: calc(3px * var(--sidebar-scale)) 0;
-  &:not(.active) {
-    &:hover {
-      background-color: var(--color-primary-background-hover);
-      cursor: pointer;
-    }
+  border-radius: @radius-control;
+  margin: 1px 0;
+  cursor: pointer;
+  &:hover,
+  &.clicked {
+    background-color: var(--color-fill);
   }
   &.active {
-    // background-color:
-    color: var(--color-primary);
-    background-color: var(--color-primary-background-hover);
-  }
-  &.selected {
-    background-color: var(--color-primary-font-active);
-  }
-  &.clicked {
-    background-color: var(--color-primary-background-hover);
+    background-color: var(--color-fill-strong);
+    font-weight: 600;
   }
   &.fetching {
     opacity: .5;
   }
   &.editing {
-    padding: 8px 10px;
-    background-color: var(--color-primary-background-hover);
+    padding: calc(4px * var(--sidebar-scale)) @row-padding;
+    background-color: var(--color-fill);
     .listsLabel {
       display: none;
     }
@@ -687,12 +654,12 @@ export default {
   }
 }
 .listsLabel {
-  min-height: @lists-item-height;
-  padding: calc(6px * var(--sidebar-scale)) var(--sidebar-gap);
+  min-height: @row-height;
+  padding: calc(6px * var(--sidebar-scale)) @row-padding;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: var(--sidebar-gap);
+  gap: calc(10px * var(--sidebar-scale));
   font-size: var(--sidebar-playlist-font-size);
   line-height: 1.25;
 }
@@ -700,66 +667,111 @@ export default {
   flex: none;
   width: calc(32px * var(--sidebar-scale));
   height: calc(32px * var(--sidebar-scale));
-  border-radius: 6px;
+  border-radius: @radius-cover;
   overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-primary);
-  background-color: var(--color-primary-background-hover);
-  box-shadow: inset 0 0 0 1px rgba(128, 128, 128, .12);
+  display: grid;
+  place-items: center;
+  background-color: var(--color-fill-strong);
 
-  svg {
-    width: 58%;
-    height: 58%;
-    opacity: .72;
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
-}
-.coverImg {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
+  :global(.svg-icon) {
+    width: 56%;
+    height: 56%;
+    color: var(--color-font-label);
+  }
 }
 .listName {
   flex: auto;
   min-width: 0;
-  color: var(--color-font);
-  font-size: var(--sidebar-playlist-font-size);
-  font-weight: 400;
-  line-height: 1.25;
   .mixin-ellipsis-2();
-
-  .active & {
-    color: var(--color-primary);
-  }
+}
+.playing {
+  margin-right: 2px;
+  // It changes with each song, and this row is not among the lists that have a layer of their own, see .listsContent.
+  .favorites & { will-change: transform; }
 }
 .listsInput {
+  box-sizing: border-box;
   width: 100%;
-  height: max(calc(36px * var(--sidebar-scale)), calc(1.5 * var(--sidebar-playlist-font-size)));
-  // border: none;
-  padding: 0 var(--sidebar-gap);
-  // padding-bottom: 1px;
-  line-height: max(calc(36px * var(--sidebar-scale)), calc(1.5 * var(--sidebar-playlist-font-size)));
-  background: none !important;
-  border-radius: 0;
-  // outline: none;
+  height: @input-height;
+  padding: 0 @row-padding;
+  line-height: @input-height;
   font-size: var(--sidebar-playlist-font-size);
   display: none;
-  // font-family: inherit;
 }
-
 .listsNew {
-  padding: 0 10px;
-  background-color: var(--color-primary-background-hover) !important;
+  padding: calc(4px * var(--sidebar-scale)) @row-padding;
   .listsInput {
     display: block;
   }
 }
+// The new playlist fades in where the input fades out.
 .newLeave {
-  margin-top: calc(-46px * var(--sidebar-scale));
+  margin-top: calc(-45px * var(--sidebar-scale));
   z-index: -1;
 }
 
+// In small windows the whole sidebar scrolls, see NavBar.vue.
+@container player-region (max-width: 56rem) {
+  .lists,
+  .lists .listsContent {
+    flex: none;
+  }
+  .lists .listsContent {
+    margin-right: 0;
+    padding-right: 0;
+    overflow: visible;
+  }
+}
 
+// The bar of icons of small windows, see #left in App.vue: covers only, a hairline for each group.
+@container sidebar (max-width: 6rem) {
+  .listHeader { justify-content: center; }
+  .listsTitle,
+  .listHeader .updateBtn,
+  .groupHeading,
+  .platformStatusRow,
+  .platformListText,
+  .platformWarning,
+  .listName {
+    display: none;
+  }
+  .platformSection,
+  .listsItem.platformPlaylistItem {
+    margin-left: 0;
+  }
+  .listsLabel {
+    justify-content: center;
+    padding: calc(4px * var(--sidebar-scale)) 0;
+  }
+  .coverBox {
+    width: calc(36px * var(--sidebar-scale));
+    height: calc(36px * var(--sidebar-scale));
+  }
+  .playing {
+    position: absolute;
+    right: 4px;
+    bottom: 3px;
+    margin: 0;
+    padding: 3px;
+    border-radius: 5px;
+    background-color: var(--color-raised-background);
+  }
+  :global(.my-list-group-heading) + .listsItem,
+  .platformSection + .listsItem {
+    margin-top: 9px;
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -5px 10px auto;
+      height: 1px;
+      background-color: var(--color-line);
+    }
+  }
+}
 </style>

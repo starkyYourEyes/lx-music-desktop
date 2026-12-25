@@ -38,24 +38,21 @@ import { applyTheme, getThemes } from '@renderer/store/utils'
 import { clearDownKeys } from '@renderer/event'
 import { useRouter } from '@common/utils/vueRouter'
 import { dialog } from '@renderer/plugins/Dialog'
+import { handleEscape } from '@renderer/utils/escapeKey'
 import { createLikedReporter } from '@renderer/utils/platformLikedReport'
 import { refreshPlatformLikedCopy } from '@renderer/store/platformPlaylists/action'
 
 const handle_key_down = ({ event, type, key }: LX.KeyDownEevent) => {
   // console.log(key)
   if (key != 'escape' || !event || event.repeat || type == 'up' || window.lx.isEditingHotKey || (event.target as HTMLElement)?.classList.contains('ignore-esc') || event.lx_handled) return
-  if ((event.target as HTMLElement).tagName != 'INPUT') {
-    if (isFullscreen.value) {
-      event.lx_handled = true
-      void setFullScreen(false).then(fullscreen => {
-        isFullscreen.value = fullscreen
-      })
-    }
-    return
+  if (handleEscape(event.target as HTMLElement)) {
+    event.lx_handled = true
+  } else if (isFullscreen.value) {
+    event.lx_handled = true
+    void setFullScreen(false).then(fullscreen => {
+      isFullscreen.value = fullscreen
+    })
   }
-  (event.target as HTMLInputElement).value = ''
-  ;(event.target as HTMLInputElement).blur()
-  event.lx_handled = true
 }
 
 const handleBodyClick = (event: MouseEvent) => {

@@ -11,8 +11,7 @@
 	display: -webkit-box;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	word-wrap: break-word;
-	word-break: break-all;
+	overflow-wrap: anywhere; // words stay whole, unless one is wider than the line
 	white-space: normal !important;
 	-webkit-line-clamp: @n;
 	-webkit-box-orient: vertical;
@@ -21,8 +20,7 @@
 	display: -webkit-box;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	word-wrap: break-word;
-	word-break: break-all;
+	overflow-wrap: anywhere; // words stay whole, unless one is wider than the line
 	white-space: normal !important;
 	-webkit-line-clamp: 2;
 	-webkit-box-orient: vertical;
@@ -32,4 +30,21 @@
   display: block;
   position: absolute;
   content: '';
+}
+
+/* A panel on the page. Its line shows where it ends on a page of the same colour. */
+.mixin-panel() {
+  border-radius: @radius-panel;
+  background-color: var(--color-surface-background);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+}
+
+/* The black side of a record. Size and place are up to whoever uses it. */
+.mixin-record() {
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(circle at center, transparent 0 2px, rgba(255, 255, 255, .045) 2.6px, transparent 3.4px 4.4px),
+    conic-gradient(from 210deg, transparent 0, rgba(255, 255, 255, .13) 22deg, transparent 52deg 180deg, rgba(255, 255, 255, .1) 204deg, transparent 236deg),
+    radial-gradient(circle at 36% 30%, #303332 0, #121514 42%, #060807 72%, #1d211f 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2), 0 5px 14px rgba(0, 0, 0, .26);
 }

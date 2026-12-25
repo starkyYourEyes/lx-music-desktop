@@ -4,10 +4,10 @@ import os from 'node:os'
 import path from 'node:path'
 
 /**
- * Electron's skipTaskbar does nothing on Linux (NativeWindowViews::SetSkipTaskbar is Windows-only),
- * so a window it creates always gets a taskbar entry. Window managers read it from the EWMH
- * _NET_WM_STATE_SKIP_TASKBAR state, which a mapped window asks for with a _NET_WM_STATE client
- * message to the root window. This speaks just enough of the X11 protocol to send that message.
+ * Speaks just enough of the X11 protocol for what Electron cannot do on Linux: keep a window from
+ * showing up in the taskbar (openX11TaskbarState), take a hidden window out of the window manager's
+ * hands for a moment (shrinkX11Window) and tell whether the work area can be relied on
+ * (isX11WorkAreaOutdated).
  */
 
 const AUTH_NAME = 'MIT-MAGIC-COOKIE-1'
@@ -108,10 +108,40 @@ const buildStateClientMessage = (root: number, window: number, netWmState: numbe
   return request
 }
 
+/** GetWindowAttributes (3) and GetGeometry (14) only take the window. */
+const buildQuery = (opcode: 3 | 14, window: number) => {
+  const request = Buffer.alloc(8)
+  request.writeUInt8(opcode, 0)
+  request.writeUInt16LE(2, 2)
+  request.writeUInt32LE(window, 4)
+  return request
+}
+
+const buildSetOverrideRedirect = (window: number, enabled: boolean) => {
+  const request = Buffer.alloc(16)
+  request.writeUInt8(2, 0) // ChangeWindowAttributes
+  request.writeUInt16LE(4, 2)
+  request.writeUInt32LE(window, 4)
+  request.writeUInt32LE(0x200, 8) // override-redirect
+  request.writeUInt32LE(enabled ? 1 : 0, 12)
+  return request
+}
+
+const buildResize = (window: number, width: number, height: number) => {
+  const request = Buffer.alloc(20)
+  request.writeUInt8(12, 0) // ConfigureWindow
+  request.writeUInt16LE(5, 2)
+  request.writeUInt32LE(window, 4)
+  request.writeUInt16LE(4 | 8, 8) // width and height
+  request.writeUInt32LE(width, 12)
+  request.writeUInt32LE(height, 16)
+  return request
+}
+
 const ATOM_CARDINAL = 6
 
-/** GetProperty for one 32-bit CARDINAL value, used to read _NET_WM_PID. */
-const buildGetCardinal = (window: number, property: number) => {
+/** GetProperty for 32-bit CARDINAL values, such as _NET_WM_PID. */
+const buildGetCardinals = (window: number, property: number, count: number) => {
   const request = Buffer.alloc(24)
   request.writeUInt8(20, 0) // GetProperty
   request.writeUInt8(0, 1) // delete: false
@@ -120,7 +150,7 @@ const buildGetCardinal = (window: number, property: number) => {
   request.writeUInt32LE(property, 8)
   request.writeUInt32LE(ATOM_CARDINAL, 12)
   request.writeUInt32LE(0, 16)
-  request.writeUInt32LE(1, 20)
+  request.writeUInt32LE(count, 20)
   return request
 }
 
@@ -135,78 +165,226 @@ interface X11Options {
   display?: string
   socketDir?: string
   authFile?: string
-  /** The process the window must belong to (its _NET_WM_PID); nothing is sent otherwise. */
+  /** The process the window must belong to (its _NET_WM_PID); nothing is changed otherwise. */
   pid?: number
 }
 
-/**
- * Ask the window manager to add or remove _NET_WM_STATE_SKIP_TASKBAR on a mapped X11 window.
- * Resolves false instead of throwing when there is no reachable local X display, and sends
- * nothing unless the window's _NET_WM_PID is this process: under Wayland, Electron's native
- * handle is not an X11 window id and could otherwise name another application's window.
- */
-export const setX11SkipTaskbar = async(window: number, skip: boolean, {
+interface X11Session {
+  root: number
+  /** Requests that have no reply. An X11 error in one of them ends the session. */
+  send: (...requests: Buffer[]) => void
+  /** A request with a reply. Rejects without one after TIMEOUT_MS, or when the session has ended. */
+  request: (request: Buffer) => Promise<Buffer>
+  /** What was sent before still reaches the server. */
+  close: () => void
+}
+
+/** Rejects when there is no reachable local X display. */
+const openSession = async({
   display = process.env.DISPLAY,
   socketDir,
   authFile = process.env.XAUTHORITY ?? path.join(os.homedir(), '.Xauthority'),
-  pid = process.pid,
-}: X11Options = {}): Promise<boolean> => {
+}: X11Options): Promise<X11Session> => {
   const address = parseDisplay(display, socketDir)
-  if (!address) return false
+  if (!address) throw new Error('x11_display_unsupported')
   const cookie = loadAuthCookie(address.displayNumber, authFile)
+  const socket = net.createConnection(address.socketPath)
+  const waiting: Array<{ resolve: (reply: Buffer) => void, reject: (error: Error) => void }> = []
+  let buffer = Buffer.alloc(0)
+  let isSetUp = false
+  let ended: Error | null = null
 
-  return new Promise<boolean>(resolve => {
-    const socket = net.createConnection(address.socketPath)
-    let buffer = Buffer.alloc(0)
-    let root: number | null = null
-    const replies: Buffer[] = []
-    let done = false
-    const finish = (result: boolean) => {
-      if (done) return
-      done = true
-      clearTimeout(timer)
-      if (result) socket.end()
-      else socket.destroy()
-      resolve(result)
-    }
-    const timer = setTimeout(() => { finish(false) }, TIMEOUT_MS)
-
-    socket.on('connect', () => { socket.write(buildSetupRequest(cookie)) })
-    socket.on('error', () => { finish(false) })
-    socket.on('close', () => { finish(false) })
-    socket.on('data', chunk => {
-      buffer = Buffer.concat([buffer, chunk])
-      if (root == null) {
-        if (buffer.length < 8) return
-        const length = 8 + buffer.readUInt16LE(6) * 4
-        if (buffer.length < length) return
-        if (buffer.readUInt8(0) != 1) { finish(false); return }
-        root = readRootWindow(buffer.subarray(0, length))
-        buffer = buffer.subarray(length)
-        socket.write(Buffer.concat([
-          buildInternAtom('_NET_WM_STATE'),
-          buildInternAtom('_NET_WM_STATE_SKIP_TASKBAR'),
-          buildInternAtom('_NET_WM_PID'),
-        ]))
-      }
-      while (buffer.length >= 32) {
-        // An error (type 0), such as BadWindow for a handle that is not an X11 window, ends it.
-        if (buffer.readUInt8(0) != 1) { finish(false); return }
-        const length = 32 + buffer.readUInt32LE(4) * 4
-        if (buffer.length < length) return
-        replies.push(buffer.subarray(0, length))
-        buffer = buffer.subarray(length)
-        if (replies.length == 3) socket.write(buildGetCardinal(window, replies[2].readUInt32LE(8)))
-      }
-      if (replies.length < 4) return
-      const [netWmState, skipTaskbar] = replies.map(reply => reply.readUInt32LE(8))
-      const owner = replies[3]
-      // Reply format 32 with one item: the window's _NET_WM_PID.
-      if (owner.readUInt8(1) != 32 || owner.readUInt32LE(16) != 1 || owner.readUInt32LE(32) != pid) {
-        finish(false)
+  const end = (error: Error) => {
+    ended ??= error
+    socket.destroy()
+    for (const { reject } of waiting.splice(0)) reject(ended)
+  }
+  socket.on('error', end)
+  socket.on('close', () => { end(new Error('x11_connection_closed')) })
+  socket.on('data', chunk => {
+    buffer = Buffer.concat([buffer, chunk])
+    while (buffer.length >= (isSetUp ? 32 : 8)) {
+      const type = buffer.readUInt8(0)
+      const length = isSetUp
+        ? 32 + (type == 1 ? buffer.readUInt32LE(4) * 4 : 0)
+        : 8 + buffer.readUInt16LE(6) * 4
+      if (buffer.length < length) return
+      const packet = buffer.subarray(0, length)
+      buffer = buffer.subarray(length)
+      if (type == 1) {
+        isSetUp = true
+        waiting.shift()?.resolve(packet)
+      } else if (type == 0 || !isSetUp) { // such as BadWindow for a handle that is not an X11 window
+        end(new Error('x11_request_failed'))
         return
-      }
-      socket.write(buildStateClientMessage(root, window, netWmState, skipTaskbar, skip), () => { finish(true) })
-    })
+      } // else an event that every client gets
+    }
   })
+
+  const request = async(data: Buffer) => new Promise<Buffer>((resolve, reject) => {
+    if (ended) {
+      reject(ended)
+      return
+    }
+    // A late reply still takes its place in the queue.
+    const timer = setTimeout(() => { reject(new Error('x11_timeout')) }, TIMEOUT_MS)
+    waiting.push({
+      resolve: reply => { clearTimeout(timer); resolve(reply) },
+      reject: error => { clearTimeout(timer); reject(error) },
+    })
+    socket.write(data)
+  })
+  try {
+    return {
+      root: readRootWindow(await request(buildSetupRequest(cookie))),
+      send: (...requests) => { socket.write(Buffer.concat(requests)) },
+      request,
+      close: () => { socket.end() },
+    }
+  } catch (error) {
+    socket.destroy()
+    throw error
+  }
+}
+
+const internAtom = async(session: X11Session, name: string) => (await session.request(buildInternAtom(name))).readUInt32LE(8)
+
+/** The values of a CARDINAL property, null when the window does not have all of them. */
+const getCardinals = async(session: X11Session, window: number, property: string, count: number) => {
+  const reply = await session.request(buildGetCardinals(window, await internAtom(session, property), count))
+  if (reply.readUInt8(1) != 32 || reply.readUInt32LE(16) != count) return null
+  return Array.from({ length: count }, (_, i) => reply.readUInt32LE(32 + i * 4))
+}
+
+/**
+ * Whether the window's _NET_WM_PID is this process: under Wayland, Electron's native handle is
+ * not an X11 window id and could otherwise name another application's window.
+ */
+const ownsWindow = async(session: X11Session, window: number, pid: number) => (
+  (await getCardinals(session, window, '_NET_WM_PID', 1))?.[0] == pid
+)
+
+/**
+ * Whether the work area is left over from a smaller scale. KWin does not correct _NET_WORKAREA when
+ * the scale goes up, for example because a 4K screen was connected, until a panel changes. Chromium
+ * then takes the primary screen to end far above its lower edge.
+ *
+ * Such a work area ends short of both the right and the lower edge of all screens together, by about
+ * the same share. A panel takes space at one edge only, so just panels at both of these edges look
+ * alike: 4 % leaves room for thin ones and still notices the step from 100 % to 105 %.
+ */
+export const isX11WorkAreaOutdated = async(options: X11Options = {}): Promise<boolean> => {
+  let session: X11Session | null = null
+  try {
+    session = await openSession(options)
+    const [workArea, screens] = await Promise.all([
+      getCardinals(session, session.root, '_NET_WORKAREA', 4),
+      session.request(buildQuery(14, session.root)),
+    ])
+    if (!workArea) return false
+    const [x, y, width, height] = workArea
+    return (x + width) / screens.readUInt16LE(16) < 0.96 && (y + height) / screens.readUInt16LE(18) < 0.96
+  } catch {
+    return false
+  } finally {
+    session?.close()
+  }
+}
+
+export interface X11TaskbarState {
+  /** Call it each time the window is shown: a window manager drops these states when it is hidden. */
+  apply: (skip: boolean) => Promise<void>
+  close: () => void
+}
+
+/**
+ * Electron's skipTaskbar does nothing on Linux (NativeWindowViews::SetSkipTaskbar is Windows-only),
+ * so a window it creates always gets a taskbar entry. KWin also marks a window that is shown without
+ * focus as calling for attention, which highlights that entry and brings up an auto-hidden panel.
+ * Window managers keep both in the EWMH _NET_WM_STATE, which a client message to the root window
+ * changes, but only while the window is shown. A taskbar notices a new window within milliseconds,
+ * so open this before showing the window. Resolves null when the window is not an X11 window of this
+ * process, or there is no local X display.
+ */
+export const openX11TaskbarState = async(window: number, { pid = process.pid, ...options }: X11Options = {}): Promise<X11TaskbarState | null> => {
+  let session: X11Session | null = null
+  try {
+    session = await openSession(options)
+    const [netWmState, skipTaskbar, demandsAttention] = await Promise.all([
+      internAtom(session, '_NET_WM_STATE'),
+      internAtom(session, '_NET_WM_STATE_SKIP_TASKBAR'),
+      internAtom(session, '_NET_WM_STATE_DEMANDS_ATTENTION'),
+    ])
+    if (!await ownsWindow(session, window, pid)) throw new Error('x11_foreign_window')
+
+    const { root, send, request, close } = session
+    return {
+      apply: async skip => {
+        const messages = [
+          buildStateClientMessage(root, window, netWmState, skipTaskbar, skip),
+          buildStateClientMessage(root, window, netWmState, demandsAttention, false),
+        ]
+        send(...messages)
+        try {
+          // The server may have handled these before Electron's request to show the window, and a
+          // window manager ignores them for a window it does not have yet. After a reply it cannot.
+          await request(buildQuery(3, window))
+          send(...messages)
+        } catch {}
+      },
+      close,
+    }
+  } catch {
+    session?.close()
+    return null
+  }
+}
+
+const isMapped = (attributes: Buffer) => attributes.readUInt8(26) != 0
+const isOverrideRedirect = (attributes: Buffer) => attributes.readUInt8(27) != 0
+
+/**
+ * Make a hidden window one pixel large and override-redirect, so that showing it for a moment gives
+ * no taskbar entry, focus change or animation. Resolves a function that undoes both; call it after
+ * hiding the window again, it waits until the window has left the screen. Resolves null when the
+ * window was not changed: it is not a hidden window of this process, or there is no local X display.
+ */
+export const shrinkX11Window = async(window: number, { pid = process.pid, ...options }: X11Options = {}): Promise<(() => Promise<boolean>) | null> => {
+  let session: X11Session | null = null
+  let undo: Buffer[] = []
+  const query = buildQuery(3, window)
+  try {
+    session = await openSession(options)
+    if (!await ownsWindow(session, window, pid)) throw new Error('x11_foreign_window')
+    const attributes = await session.request(query)
+    if (isMapped(attributes) || isOverrideRedirect(attributes)) throw new Error('x11_window_in_use')
+    const geometry = await session.request(buildQuery(14, window))
+    undo = [
+      buildResize(window, geometry.readUInt16LE(16), geometry.readUInt16LE(18)),
+      buildSetOverrideRedirect(window, false),
+    ]
+    session.send(buildSetOverrideRedirect(window, true), buildResize(window, 1, 1))
+    await session.request(query) // answered only after both were carried out
+  } catch {
+    if (undo.length) session?.send(...undo)
+    session?.close()
+    return null
+  }
+
+  const { request, send, close } = session
+  return async() => {
+    try {
+      // Undone while on screen, the full-size window would stay there without a window manager.
+      for (let i = 0; i < 100 && isMapped(await request(query)); i++) await new Promise(resolve => setTimeout(resolve, 10))
+    } catch {}
+    send(...undo)
+    try {
+      await request(query)
+      return true
+    } catch {
+      return false
+    } finally {
+      close()
+    }
+  }
 }

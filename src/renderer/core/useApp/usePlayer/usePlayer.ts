@@ -42,6 +42,7 @@ import useSoundEffect from './useSoundEffect'
 import useMaxOutputChannelCount from './useMaxOutputChannelCount'
 import { setPowerSaveBlocker } from '@renderer/core/player/utils'
 import usePreloadNextMusic from './usePreloadNextMusic'
+import { partyPlayer } from '@renderer/store/party'
 import { ensurePrivateFmNextSongs, syncPrivateFmModeWithPlayer } from '@renderer/store/privateFm/action'
 import {
   ensureQQGuessLikeNextSongs,
@@ -174,8 +175,10 @@ export default () => {
     setAllStatus(t('player__end'))
     if (window.lx.isPlayedStop) {
       console.log('played stop')
+      partyPlayer.onPause(false)
       return
     }
+    if (partyPlayer.handleNext('ended')) return
     // resetPlayerMusicInfo()
     // window.app_event.stop()
     const ownership = capturePlaybackOwnership()

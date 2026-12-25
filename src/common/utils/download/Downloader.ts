@@ -260,7 +260,9 @@ class Task extends EventEmitter {
 
   async __closeWriteStream() {
     return new Promise<void>((resolve, reject) => {
-      if (!this.ws) {
+      // The last pending write closes the stream by itself, and its close event is not sent again.
+      if (!this.ws || this.ws.closed) {
+        this.ws = null
         resolve()
         return
       }
@@ -296,7 +298,8 @@ class Task extends EventEmitter {
       const result = this.__handleDiffChunk(chunk)
       if (result) chunk = result
       else {
-        const version = this.operationVersion
+        // Retire the current request first, otherwise cutting it off is reported as a download error.
+        const version = ++this.operationVersion
         this.pendingResumeReset = this.__handleStop().then(async() => {
           if (version != this.operationVersion) return
           await fs.promises.unlink(this.chunkInfo.path).catch((error: NodeJS.ErrnoException) => {

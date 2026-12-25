@@ -1,9 +1,9 @@
 <template>
-  <div :class="$style.list" :style="playlistProfileStyle">
-    <div ref="dom_listContent" :class="$style.content">
+  <div :class="$style.list">
+    <div ref="dom_listContent" class="song-list" :class="[$style.content, { 'with-actions': actionButtonsVisible }]" :style="{ '--song-actions': rowActions.length }">
       <base-virtualized-list
         ref="listRef" :list="displayList" key-name="id"
-        :item-height="listItemHeight" container-class="scroll" content-class="list"
+        :item-height="listItemHeight" container-class="scroll" body-class="song-sheet" content-class="list"
         @scroll="handleListScroll" @contextmenu.capture="handleListRightClick"
       >
         <template #header>
@@ -14,150 +14,76 @@
             :cover-url="listCover"
             :song-count="list.length"
             :matched-count="displayList.length"
+            :duration="totalDuration"
             :created-time="createdTime"
             :description="listProfile.description || ''"
             :can-edit-profile="canEditProfile"
+            :play-state="playState"
             :filter-text="filterText"
             :platform-provider-label="platformProviderLabel"
             :platform-failure="platformPlaylistFailure"
             @edit="isShowProfileEditModal = true"
             @play-all="handlePlayAll"
             @shuffle-play="handleShufflePlay"
+            @menu="handleShowListMenu"
             @retry-platform="handleRetryPlatformPlaylist"
             @update:filter-text="handleFilterTextChange"
           />
-          <div class="thead">
-            <table>
-              <thead>
-                <tr>
-                  <th class="num" style="width: 5%;">#</th>
-                  <th class="nobreak"><span :style="{ marginLeft: `${artworkSize + 10}px` }">{{ $t('music_title') }}</span></th>
-                  <th class="nobreak" :style="{ width: actionButtonsVisible ? '22%' : '28%' }">{{ $t('music_album') }}</th>
-                  <th class="nobreak" :style="{ width: actionButtonsVisible ? '9%' : '10%' }">{{ $t('music_time') }}</th>
-                  <th v-if="actionButtonsVisible" class="nobreak" style="width: 16%;">{{ $t('action') }}</th>
-                </tr>
-              </thead>
-            </table>
-          </div>
+        </template>
+        <template #columns>
+          <material-song-list-head />
         </template>
         <template #default="{ item, index }">
-          <div
-            class="list-item"
-            :class="[
-              $style.trackRow,
-              { [$style.active]: playerInfo.isPlayList && playerInfo.playIndex === getOriginalIndex(index) },
-              { [$style.locatingCurrent]: locatingCurrentIndex === getOriginalIndex(index) },
-              { selected: selectedIndex == getOriginalIndex(index) || rightClickSelectedIndex == getOriginalIndex(index) },
-              { active: isItemSelected(item) },
-              { disabled: !canStartPlayback(item.source) },
-            ]"
-            @click="handleListItemClick($event, getOriginalIndex(index))"
+          <material-song-row
+            :music-info="item"
+            :number="getOriginalIndex(index) + 1"
+            :artwork-size="artworkSize"
+            :show-source="isShowSource"
+            :playing="playerInfo.isPlayList && playerInfo.playIndex === getOriginalIndex(index)"
+            :playable="canStartPlayback(item.source)"
+            :downloadable="canOpenPrimaryDownload(item.source)"
+            :selected="isItemSelected(item)"
+            :menu-open="rightClickSelectedIndex == getOriginalIndex(index)"
+            :highlighted="selectedIndex == getOriginalIndex(index)"
+            :located="locatingCurrentIndex === getOriginalIndex(index)"
+            :actions="rowActions"
+            :actions-visible="actionButtonsVisible"
+            @click="handleListItemClick($event, getOriginalIndex(index), index)"
             @contextmenu="handleListItemRightClick($event, getOriginalIndex(index))"
-          >
-            <div class="list-item-cell no-select" :class="$style.num" style="flex: 0 0 5%;">
-              <transition name="play-active">
-                <div v-if="playerInfo.isPlayList && playerInfo.playIndex === getOriginalIndex(index)" :class="$style.playIcon">
-                  <svg-icon name="headphones" :class="$style.headphoneIcon" />
-                </div>
-                <div v-else class="num">{{ getOriginalIndex(index) + 1 }}</div>
-              </transition>
-            </div>
-            <div class="list-item-cell auto name">
-              <material-music-title-cell :music-info="item" :title="item.name" :artist="item.singer" :artwork-size="artworkSize">
-                <span v-if="isShowSource" class="no-select badge badge-theme-tertiary">{{ item.source }}</span>
-                <span
-                  v-if="getMusicQualityBadge(item)"
-                  class="no-select badge"
-                  :class="`badge-theme-${getMusicQualityBadge(item).variant}`"
-                >{{ $t(getMusicQualityBadge(item).key) }}</span>
-              </material-music-title-cell>
-            </div>
-            <div class="list-item-cell" :style="{ flex: `0 0 ${actionButtonsVisible ? 22 : 28}%` }"><span class="select" :aria-label="item.meta.albumName">{{ item.meta.albumName }}</span></div>
-            <div class="list-item-cell" :style="{ flex: `0 0 ${actionButtonsVisible ? 9 : 10}%` }"><span class="no-select" :class="$style.durationText">{{ item.interval || '--/--' }}</span></div>
-            <div v-if="actionButtonsVisible" class="list-item-cell" style="flex: 0 0 16%; padding-left: 0; padding-right: 0;">
-              <material-list-buttons :index="getOriginalIndex(index)" :download-btn="canOpenPrimaryDownload(item.source)" @btn-click="handleListBtnClick" />
-            </div>
-            <div v-else :class="$style.hoverActions" @click.stop @contextmenu.capture.stop>
-              <button
-                type="button"
-                :class="$style.hoverActionBtn"
-                :disabled="!canStartPlayback(item.source)"
-                :aria-label="$t('list__play')"
-                :title="$t('list__play')"
-                @click="handleListBtnClick({ action: 'play', index: getOriginalIndex(index) })"
-              >
-                <svg viewBox="0 0 287.386 287.386" aria-hidden="true">
-                  <use xlink:href="#icon-testPlay" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                :class="$style.hoverActionBtn"
-                :aria-label="$t('list__add_to')"
-                :title="$t('list__add_to')"
-                @click="handleListBtnClick({ action: 'listAdd', index: getOriginalIndex(index) })"
-              >
-                <svg viewBox="0 0 42 42" aria-hidden="true">
-                  <use xlink:href="#icon-addTo" />
-                </svg>
-              </button>
-              <button
-                v-if="canOpenPrimaryDownload(item.source) && isDownloadEnabled"
-                type="button"
-                :class="$style.hoverActionBtn"
-                :aria-label="$t('list__download')"
-                :title="$t('list__download')"
-                @click="handleListBtnClick({ action: 'download', index: getOriginalIndex(index) })"
-              >
-                <svg viewBox="0 0 475.078 475.077" aria-hidden="true">
-                  <use xlink:href="#icon-download" />
-                </svg>
-              </button>
-            </div>
-          </div>
+            @play="handlePlayMusic(getOriginalIndex(index), true)"
+            @action="(action, position) => handleRowAction(action, position, getOriginalIndex(index))"
+          />
         </template>
         <template #footer>
-          <div v-if="!list.length" :class="$style.noItem">
-            <template v-if="platformPlaylistFailure">
-              <p>{{ $t('platform_playlist__songs_unavailable') }}</p>
-              <p :class="$style.platformFailureDetail">{{ $t('platform_playlist__failure_detail', { name: platformPlaylistFailure.name, message: platformPlaylistFailure.message, id: platformPlaylistFailure.sourceListId }) }}</p>
-            </template>
-            <p v-else v-text="$t('no_item')" />
-          </div>
-          <div v-else-if="!displayList.length" :class="$style.noItem">
-            <p>{{ $t('list_profile__filter_empty') }}</p>
-            <button type="button" :class="$style.clearFilterBtn" @click="handleFilterTextChange('')">
-              {{ $t('list_profile__clear_filter') }}
-            </button>
-          </div>
+          <template v-if="!list.length">
+            <common-empty-state
+              v-if="platformPlaylistFailure"
+              icon="ui-warning"
+              :message="$t('platform_playlist__songs_unavailable')"
+              :detail="$t('platform_playlist__failure_detail', { name: platformPlaylistFailure.name, message: platformPlaylistFailure.message, id: platformPlaylistFailure.sourceListId })"
+            />
+            <common-empty-state v-else :message="$t('no_item')" />
+          </template>
+          <common-empty-state v-else-if="!displayList.length" icon="ui-search" :message="$t('list_profile__filter_empty')">
+            <button type="button" class="pill-btn" @click="handleFilterTextChange('')">{{ $t('list_profile__clear_filter') }}</button>
+          </common-empty-state>
         </template>
       </base-virtualized-list>
     </div>
     <transition name="play-active">
       <div v-if="selectedList.length > 1" :class="$style.batchBar" role="toolbar">
         <span :class="$style.batchCount">{{ $t('list_profile__selected_count', { count: selectedList.length }) }}</span>
-        <div :class="$style.batchActions">
-          <button type="button" :class="$style.batchBtn" @click="handleBatchPlayLater">{{ $t('list__play_later') }}</button>
-          <button type="button" :class="$style.batchBtn" @click="handleBatchAddTo">{{ $t('list__add_to') }}</button>
-          <button v-if="!isReadOnlyList" type="button" :class="$style.batchBtn" @click="handleBatchMoveTo">{{ $t('list__move_to') }}</button>
-          <button v-if="isDownloadEnabled && !isWebDAVList" type="button" :class="$style.batchBtn" @click="handleBatchDownload">{{ $t('list__download') }}</button>
-          <button v-if="canRemoveTracks" type="button" :class="[$style.batchBtn, $style.batchDangerBtn]" @click="handleBatchRemove">{{ $t('list__remove') }}</button>
-          <button type="button" :class="$style.batchClearBtn" @click="removeAllSelect">{{ $t('list_profile__clear_selection') }}</button>
-        </div>
+        <button type="button" :class="$style.batchBtn" @click="handleBatchPlayLater"><svg-icon name="ui-play-next" />{{ $t('list__play_later') }}</button>
+        <button type="button" :class="$style.batchBtn" @click="handleBatchAddTo"><svg-icon name="ui-add" />{{ $t('list__add_to') }}</button>
+        <button v-if="!isReadOnlyList" type="button" :class="$style.batchBtn" @click="handleBatchMoveTo"><svg-icon name="ui-move" />{{ $t('list__move_to') }}</button>
+        <button v-if="isDownloadEnabled && !isWebDAVList" type="button" :class="$style.batchBtn" @click="handleBatchDownload"><svg-icon name="ui-download" />{{ $t('list__download') }}</button>
+        <button v-if="canRemoveTracks" type="button" :class="$style.batchBtn" @click="handleBatchRemove"><svg-icon name="ui-trash" />{{ $t('list__remove') }}</button>
+        <button type="button" class="icon-btn" :aria-label="$t('list_profile__clear_selection')" @click="removeAllSelect"><svg-icon name="ui-close" /></button>
       </div>
     </transition>
     <transition name="play-active">
-      <button
-        v-if="showLocateCurrentBtn"
-        type="button"
-        :class="$style.locateCurrentBtn"
-        :aria-label="$t('list__locate_current')"
-        :title="$t('list__locate_current')"
-        @click="handleLocateCurrent"
-      >
-        <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24" space="preserve">
-          <use xlink:href="#icon-fm-focus" />
-        </svg>
+      <button v-if="showLocateCurrentBtn" type="button" class="locate-btn" :aria-label="$t('list__locate_current')" @click="handleLocateCurrent">
+        <svg-icon name="ui-locate" />
       </button>
     </transition>
     <common-list-add-modal
@@ -177,6 +103,7 @@
       v-model:visible="isShowProfileEditModal"
       :list-info="listInfo"
       :profile="listProfile"
+      :cover="listCover"
       @submit="handleProfileSubmit"
     />
     <base-menu v-model="isShowItemMenu" :menus="menus" :xy="menuLocation" item-name="name" @menu-click="handleMenuClick" />
@@ -184,7 +111,6 @@
 </template>
 
 <script>
-import { getMusicQualityBadge } from '@renderer/components/material/musicQualityBadge'
 import { clipboardWriteText } from '@common/utils/electron'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from '@common/utils/vueTools'
 import { canOpenPrimaryDownload, canStartPlayback } from '@renderer/store/utils'
@@ -209,12 +135,15 @@ import {
   buildCoverUrl,
   filterPlaylistTracks,
   parsePlatformPlaylistIdentity,
+  sumDuration,
 } from './utils'
 import { appSetting, setTogglePlayMode } from '@renderer/store/setting'
 import { userLists, loveList } from '@renderer/store/list/state'
 import { updateUserList } from '@renderer/store/list/action'
+import { requestUserListMenu } from '@renderer/store/list/group'
+import { isPlay, playInfo, playMusicInfo } from '@renderer/store/player/state'
 import { getListUpdateInfo, setUserListProfile } from '@renderer/utils/data'
-import { playList } from '@renderer/core/player'
+import { playList, togglePlay } from '@renderer/core/player'
 import { LIST_IDS } from '@common/constants'
 import {
   getEditableLikedCopyProvider,
@@ -259,27 +188,6 @@ export default {
     let hideLocateCurrentTimer = null
     let coverRequestToken = 0
     let isUnmounted = false
-
-    const playlistProfileStyle = computed(() => {
-      const scale = Math.min(140, Math.max(60, Number(appSetting['list.playlistProfileScale']) || 85)) / 100
-      return {
-        '--playlist-profile-cover-size': `${Math.round(178 * scale)}px`,
-        '--playlist-profile-gap': `${Math.round(38 * scale)}px`,
-        '--playlist-profile-padding-y': `${Math.round(22 * scale)}px`,
-        '--playlist-profile-padding-x': `${Math.round(28 * scale)}px`,
-        '--playlist-profile-title-size': `${Number((24 * scale).toFixed(2))}px`,
-        '--playlist-profile-meta-size': `${Number((13 * scale).toFixed(2))}px`,
-        '--playlist-profile-desc-size': `${Number((14 * scale).toFixed(2))}px`,
-        '--playlist-profile-edit-size': `${Math.round(34 * scale)}px`,
-        '--playlist-profile-edit-icon-size': `${Math.round(21 * scale)}px`,
-        '--playlist-profile-title-gap': `${Math.round(12 * scale)}px`,
-        '--playlist-profile-meta-margin': `${Math.round(18 * scale)}px`,
-        '--playlist-profile-desc-margin': `${Math.round(12 * scale)}px`,
-        '--playlist-profile-button-gap': `${Math.round(7 * scale)}px`,
-        '--playlist-profile-button-padding-y': `${Math.round(9 * scale)}px`,
-        '--playlist-profile-button-padding-x': `${Math.round(16 * scale)}px`,
-      }
-    })
 
     let scrollIndex = null
     let isAnimation = false
@@ -341,7 +249,7 @@ export default {
       artworkSize,
       handleSelectData,
       removeAllSelect,
-    } = useList({ listRef, list })
+    } = useList({ listRef, list: displayList })
 
     const isItemSelected = (item) => {
       if (selectedIdSet?.value) return selectedIdSet.value.has(item.id)
@@ -351,6 +259,8 @@ export default {
     const {
       handlePlayMusic,
       handlePlayMusicLater,
+      handlePlayMusicNext,
+      handleAddToPartyQueue,
       doubleClickPlay,
     } = usePlay({ props, selectedList, list, removeAllSelect })
 
@@ -410,6 +320,8 @@ export default {
       handleShowDownloadModal,
       handlePlayMusic,
       handlePlayMusicLater,
+      handlePlayMusicNext,
+      handleAddToPartyQueue,
       handleShowMusicToggleModal,
       handleSearch,
       handleShowMusicAddModal,
@@ -483,6 +395,8 @@ export default {
       const firstMusic = list.value[0]
       return buildCoverUrl(firstMusic?.meta?.picUrl)
     })
+
+    const totalDuration = computed(() => sumDuration(list.value))
 
     const createdTime = computed(() => {
       const time = listProfile.value.createdAt ?? Number(String(props.listId).replace(/^userlist_/, ''))
@@ -558,9 +472,9 @@ export default {
       clearHideLocateCurrentTimer()
     })
 
-    const handleListItemClick = (event, index) => {
+    const handleListItemClick = (event, index, displayIndex) => {
       if (index < 0 || rightClickSelectedIndex.value > -1) return
-      handleSelectData(index)
+      handleSelectData(displayIndex)
       doubleClickPlay(index)
     }
     const handleListItemRightClick = (event, index) => {
@@ -574,7 +488,8 @@ export default {
       menuClick(action, index)
     }
     const handleListRightClick = (event) => {
-      if (!event.target.classList.contains('select')) return
+      // Copies selected text. Without a selection the row's menu opens as it does beside the text.
+      if (!event.target.classList.contains('select') || !window.getSelection().toString()) return
       event.stopImmediatePropagation()
       let classList = dom_listContent.value.classList
       classList.add('copying')
@@ -586,20 +501,27 @@ export default {
         clipboardWriteText(str)
       })
     }
-    const handleListBtnClick = ({ action, index }) => {
+    const rowActions = computed(() => [
+      'favorite',
+      'playNext',
+      'listAdd',
+      ...(isDownloadEnabled.value && !isWebDAVList.value ? ['download'] : []),
+      'more',
+    ])
+    const handleRowAction = (action, position, index) => {
       if (index < 0) return
       switch (action) {
-        case 'download':
-          handleShowDownloadModal(index, true)
-          break
-        case 'play':
-          handlePlayMusic(index, true)
-          break
-        case 'search':
-          handleSearch(index)
+        case 'playNext':
+          handlePlayMusicNext(index, true)
           break
         case 'listAdd':
           handleShowMusicAddModal(index, true)
+          break
+        case 'download':
+          handleShowDownloadModal(index, true)
+          break
+        case 'more':
+          handleListItemRightClick(position, index)
           break
       }
     }
@@ -626,9 +548,16 @@ export default {
     const scrollToTop = () => {
       listRef.value.scrollTo(0, true)
     }
+    const playState = computed(() => {
+      if (playInfo.playerListId != props.listId || !playMusicInfo.musicInfo) return 'none'
+      return isPlay.value ? 'playing' : 'paused'
+    })
     const handlePlayAll = () => {
-      if (!list.value.length) return
-      playList(props.listId, 0)
+      if (playState.value != 'none') togglePlay()
+      else if (list.value.length) playList(props.listId, 0)
+    }
+    const handleShowListMenu = position => {
+      requestUserListMenu(props.listId, position)
     }
     const handleShufflePlay = () => {
       const length = list.value.length
@@ -672,7 +601,9 @@ export default {
       isItemSelected,
       handleListItemRightClick,
       removeAllSelect,
-      handleListBtnClick,
+      handlePlayMusic,
+      rowActions,
+      handleRowAction,
       rightClickSelectedIndex,
       selectedIndex,
       dom_listContent,
@@ -719,7 +650,6 @@ export default {
       filterText,
       getOriginalIndex,
       handleFilterTextChange,
-      getMusicQualityBadge,
       playerInfo,
       platformPlaylistFailure: computed(() => getPlatformPlaylistFailure(props.listId)),
       platformProviderLabel,
@@ -734,7 +664,6 @@ export default {
       handleRestoreScroll,
 
       actionButtonsVisible,
-      playlistProfileStyle,
 
       isShowMusicToggleModal,
       selectedToggleMusicInfo,
@@ -744,11 +673,14 @@ export default {
       listTitle,
       listProfile,
       listCover,
+      totalDuration,
       createdTime,
       canEditProfile,
       isShowProfileEditModal,
+      playState,
       handlePlayAll,
       handleShufflePlay,
+      handleShowListMenu,
       handleProfileSubmit,
 
       handleBatchPlayLater,
@@ -769,299 +701,70 @@ export default {
   overflow: hidden;
   height: 100%;
   flex: auto;
+  min-width: 0;
   display: flex;
   flex-flow: column nowrap;
   position: relative;
-
-  :global(.list-item) {
-    &.active {
-      color: var(--color-button-font);
-    }
-
-    :global(.badge) {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex: none;
-      height: 1.55em;
-      line-height: 1;
-      padding: .1em .35em 0;
-      box-sizing: border-box;
-      vertical-align: middle;
-      opacity: .95;
-      font-weight: 500;
-      background-color: var(--color-surface-background, rgba(255, 255, 255, .65));
-    }
-  }
-}
-
-.trackRow {
-  position: relative;
-
-  &:hover,
-  &:focus-within {
-    .hoverActions {
-      opacity: 1;
-      pointer-events: auto;
-    }
-
-    .durationText {
-      opacity: 0;
-    }
-  }
-}
-
-.durationText {
-  transition: opacity .16s ease;
-}
-
-.hoverActions {
-  position: absolute;
-  right: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 4px;
-  border-radius: 8px;
-  background-color: var(--color-surface-background-hover, var(--color-button-background));
-  box-shadow: var(--shadow-soft, 0 4px 12px rgba(0, 0, 0, .08));
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity .16s ease;
-  z-index: 1;
-}
-
-.hoverActionBtn {
-  width: 28px;
-  height: 28px;
-  padding: 6px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-button-font);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background-color .16s ease, color .16s ease;
-
-  svg {
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
-
-  &:not([disabled]):hover {
-    background-color: var(--color-button-background-hover);
-    color: var(--color-primary);
-  }
-
-  &:not([disabled]):active {
-    background-color: var(--color-button-background-active);
-  }
-
-  &[disabled] {
-    opacity: .38;
-    cursor: default;
-  }
-}
-
-.num {
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-}
-
-.playIcon {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  color: var(--color-button-font);
-  opacity: .7;
-}
-
-.headphoneIcon {
-  width: 1.25em;
-  height: 1.25em;
-  vertical-align: 0;
 }
 
 .content {
   width: 100%;
   min-height: 0;
-  font-size: 14px;
-  display: flex;
-  flex-flow: column nowrap;
   flex: auto;
 }
 
 .batchBar {
   position: absolute;
-  left: 50%;
-  bottom: 20px;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  bottom: 16px;
   z-index: 4;
-  max-width: calc(100% - 40px);
-  padding: 8px 14px;
-  border-radius: 999px;
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  margin: 0 auto;
+  padding: 6px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  background-color: var(--color-surface-background-hover, rgba(255, 255, 255, .94));
-  backdrop-filter: blur(14px);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, .18), inset 0 0 0 1px var(--color-glass-border, rgba(128, 128, 128, .18));
+  gap: 2px;
+  border-radius: @radius-panel;
+  background-color: var(--color-raised-background);
+  box-shadow: var(--shadow-pop);
 }
 
 .batchCount {
-  flex: none;
-  font-size: 12.5px;
+  padding: 0 10px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--color-primary-font);
   white-space: nowrap;
-}
-
-.batchActions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.batchBtn,
-.batchClearBtn {
-  border: none;
-  border-radius: 999px;
-  padding: 5px 11px;
-  font-size: 12px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color .16s ease, color .16s ease;
 }
 
 .batchBtn {
-  color: var(--color-button-font);
-  background-color: var(--color-button-background);
-
-  &:hover {
-    background-color: var(--color-button-background-hover);
-  }
-}
-
-.batchDangerBtn {
-  color: #d9534f;
-
-  &:hover {
-    background-color: rgba(217, 83, 79, .14);
-  }
-}
-
-.batchClearBtn {
-  color: var(--color-font-label);
-  background: transparent;
-
-  &:hover {
-    color: var(--color-font);
-    background-color: rgba(128, 128, 128, .14);
-  }
-}
-
-.locatingCurrent {
-  background-color: var(--color-secondary-bg-for-transparent, var(--color-primary-background-hover)) !important;
-  animation: locate-current-pulse 1.6s ease both;
-}
-
-.locateCurrentBtn {
-  position: absolute;
-  right: 26px;
-  bottom: 24px;
-  z-index: 2;
-  width: 42px;
-  height: 42px;
-  border: none;
-  border-radius: 50%;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  color: var(--color-button-font);
-  background-color: var(--color-button-background);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, .18), inset 0 0 0 1px rgba(255, 255, 255, .12);
-  cursor: pointer;
-  transition: transform .2s ease, background-color .2s ease, box-shadow .2s ease;
-
-  svg {
-    width: 22px;
-    height: 22px;
-    opacity: .9;
-  }
-
-  &:hover {
-    transform: translateY(-1px);
-    background-color: var(--color-button-background-hover);
-    box-shadow: 0 12px 30px rgba(0, 0, 0, .22), inset 0 0 0 1px rgba(255, 255, 255, .16);
-  }
-
-  &:active {
-    transform: translateY(0);
-    background-color: var(--color-button-background-active);
-  }
-}
-
-.noItem .platformFailureDetail {
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 0 20px;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.noItem {
-  position: relative;
-  min-height: 220px;
-  display: flex;
-  flex-flow: column nowrap;
-  justify-content: center;
-  align-items: center;
-  gap: 12px;
-
-  p {
-    font-size: 20px;
-    color: var(--color-font-label);
-  }
-}
-
-.clearFilterBtn {
+  gap: 7px;
+  height: 34px;
+  padding: 0 11px 0 9px;
   border: none;
-  border-radius: 999px;
-  padding: 7px 16px;
+  border-radius: @radius-control;
   font-size: 13px;
+  white-space: nowrap;
+  color: var(--color-font);
+  background-color: transparent;
   cursor: pointer;
-  color: var(--color-button-font);
-  background-color: var(--color-button-background);
-  transition: background-color .2s ease;
+
+  > :global(.svg-icon) {
+    width: 18px;
+    height: 18px;
+  }
 
   &:hover {
-    background-color: var(--color-button-background-hover);
+    background-color: var(--color-fill);
   }
-}
 
-@keyframes locate-current-pulse {
-  0%, 100% {
-    box-shadow: inset 0 0 0 1px transparent;
-  }
-  28% {
-    box-shadow: inset 0 0 0 1px var(--color-primary-light-100-alpha-700), 0 0 18px var(--color-primary-alpha-600);
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
   }
 }
 </style>

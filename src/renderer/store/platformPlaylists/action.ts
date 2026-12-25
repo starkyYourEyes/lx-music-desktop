@@ -8,8 +8,9 @@ import { accountStatus as qqStatus } from '@renderer/store/qqMusic'
 import { accountStatus as kugouStatus } from '@renderer/store/kugouMusic'
 import { platformPlaylistStatuses } from './state'
 import { platformPlaylistGroupKey, type PlatformPlaylistFailure } from './types'
-import { reconcilePlatformPlaylistSummaries, syncPlatformPlaylistSongs, getPlatformPlaylistErrorMessage, groupKeyForList, isManagedPlatformPlaylistForAccount } from './reconcile'
+import { reconcilePlatformPlaylistSummaries, syncPlatformPlaylistSongs, groupKeyForList, isManagedPlatformPlaylistForAccount } from './reconcile'
 import { getUserLists, removeListMusics, removeUserList } from '@renderer/store/list/listManage/rendererListManage'
+import { getErrorMessage } from '@renderer/utils/errorMessage'
 
 const providers: Array<{ provider: LX.PlatformPlaylistProvider, get: (kinds?: readonly LX.PlatformPlaylistKind[]) => Promise<LX.PlatformPlaylistSummary[]>, accountKey: () => string | null, loggedIn: () => boolean }> = [
   { provider: 'netease', get: getNeteaseUserPlaylists, accountKey: () => neteaseStatus.value.profile?.userId == null ? null : String(neteaseStatus.value.profile.userId), loggedIn: () => neteaseStatus.value.isLoggedIn },
@@ -149,7 +150,7 @@ const refreshProvider = async(item: typeof providers[number], retryKind?: LX.Pla
     } catch (error) {
       if (!isCurrent()) return
       const code = (error as { code?: string })?.code
-      const message = getPlatformPlaylistErrorMessage(error)
+      const message = getErrorMessage(error)
       for (const group of groups) {
         if (!isEnabled(item.provider, group.kind)) continue
         group.status = code == 'platform_playlist_unsupported' || /not supported|暂不支持|unsupported/i.test(message) ? 'unsupported' : 'error'

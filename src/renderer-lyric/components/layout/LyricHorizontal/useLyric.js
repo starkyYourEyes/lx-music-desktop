@@ -1,20 +1,11 @@
 import { ref, onMounted, onBeforeUnmount, watch, nextTick } from '@common/utils/vueTools'
 import { lyric } from '@lyric/store/lyric'
 import { setting } from '@lyric/store/state'
-import { setWindowBounds, setWindowResizeable } from '@lyric/utils/ipc'
+import { updateWindowBounds, setWindowResizeable } from '@lyric/utils/ipc'
 import { isWin } from '@common/utils'
 
 const MIN_WINDOW_HEIGHT = 38
 const MAX_EXTENDED_LINES = 1
-
-// Grow and shrink around the window's vertical centre, so the lyric stays put as lines come and go.
-const getAutoHeightBounds = (windowWidth, targetHeight) => ({
-  x: 0,
-  y: 0,
-  w: windowWidth,
-  h: targetHeight,
-  anchor: 'center',
-})
 
 export default () => {
   const dom_lyric = ref(null)
@@ -25,8 +16,6 @@ export default () => {
     isMsDown: false,
     msDownX: 0,
     msDownY: 0,
-    windowW: 0,
-    windowH: 0,
   }
 
   let heightRaf = null
@@ -50,7 +39,7 @@ export default () => {
       const paddingBottom = Math.max(0, setting['desktopLyric.style.paddingBottom'])
       const targetHeight = Math.max(MIN_WINDOW_HEIGHT, Math.ceil(contentHeight + paddingTop + paddingBottom))
       if (Math.abs(window.innerHeight - targetHeight) < 2) return
-      setWindowBounds(getAutoHeightBounds(window.innerWidth, targetHeight))
+      updateWindowBounds({ height: targetHeight })
     })
   }
 
@@ -70,8 +59,6 @@ export default () => {
     winEvent.isMsDown = true
     winEvent.msDownX = x
     winEvent.msDownY = y
-    winEvent.windowW = window.innerWidth
-    winEvent.windowH = window.innerHeight
     if (isWin) setWindowResizeable(false)
   }
   const handleLyricMouseDown = event => {
@@ -91,21 +78,7 @@ export default () => {
 
   const handleMove = (x, y) => {
     if (!winEvent.isMsDown) return
-    if (isWin) {
-      setWindowBounds({
-        x: x - winEvent.msDownX,
-        y: y - winEvent.msDownY,
-        w: winEvent.windowW,
-        h: winEvent.windowH,
-      })
-    } else {
-      setWindowBounds({
-        x: x - winEvent.msDownX,
-        y: y - winEvent.msDownY,
-        w: window.innerWidth,
-        h: window.innerHeight,
-      })
-    }
+    updateWindowBounds({ x: x - winEvent.msDownX, y: y - winEvent.msDownY, w: 0, h: 0 })
   }
   const handleMouseMsMove = event => {
     handleMove(event.clientX, event.clientY)

@@ -1,14 +1,13 @@
 <template>
-  <div :class="$style.player" :style="playBarStyle">
-    <div v-if="progressStyle == 'full'" :class="$style.progressTop">
-      <common-progress-bar v-if="!isShowPlayerDetail" :class-name="$style.progressBar" :progress="progress" :handle-transition-end="handleTransitionEnd" :is-active-transition="isActiveTransition" />
-    </div>
+  <div :class="[$style.player, { [$style.detail]: detail }]" :style="playBarStyle">
+    <seek-line v-if="progressStyle == 'full' && (detail || !isShowPlayerDetail)" />
 
     <div :class="$style.trackSection">
-      <div :class="$style.picContent" :aria-label="$t('player__pic_tip')" @contextmenu="handleToMusicLocation" @click="showPlayerDetail">
+      <button v-if="!detail" type="button" :class="$style.picContent" :aria-label="$t('player__pic_tip')" @contextmenu="locatePlaying" @click="showPlayerDetail">
         <img v-if="musicInfo.pic" :src="musicInfo.pic" decoding="async" @error="imgError">
-        <div v-else :class="$style.emptyPic">L<span>X</span></div>
-      </div>
+        <span v-else :class="$style.emptyPic"><svg-icon name="ui-disc" /></span>
+        <span :class="$style.picHint"><svg-icon name="ui-chevron-down" /></span>
+      </button>
       <div :class="$style.infoContent">
         <div :class="$style.titleRow">
           <div
@@ -16,108 +15,96 @@
             :aria-label="musicInfo.name + $t('copy_tip')"
             @click="handleCopy(musicInfo.name)"
           >
-            {{ musicInfo.name || 'LX Music' }}
+            {{ musicInfo.name || 'Nyatune' }}
           </div>
-          <control-btns :class="$style.favoriteControls" show-favorite :show-add-to="false" :show-lyric="false" :show-volume="false" :show-play-mode="false" compact />
+          <control-btns v-if="!detail" :class="$style.favoriteControls" show-favorite :show-add-to="false" :show-lyric="false" :show-volume="false" :show-play-mode="false" />
         </div>
         <div :class="$style.singerRow">
           <span v-if="currentPlaybackQuality" class="badge badge-theme-primary" :class="$style.quality" :title="currentPlaybackQuality == 'unverified' ? $t('quality__unverified') : currentPlaybackQuality.detail || currentPlaybackQuality">
             {{ currentPlaybackQuality == 'unverified' ? '?' : currentPlaybackQuality.label || currentPlaybackQuality }}
           </span>
-          <div :class="$style.singer" :title="playbackNotice || status || musicInfo.singer" aria-live="polite" :aria-label="playbackNotice || status || (musicInfo.singer + $t('copy_tip'))" @click="!playbackNotice && !status && handleCopy(musicInfo.singer)">
-            {{ playbackNotice || status || musicInfo.singer }}
+          <div :class="$style.singer" aria-live="polite" :aria-label="status || (musicInfo.singer + $t('copy_tip'))" @click="!status && handleCopy(musicInfo.singer)">
+            {{ status || musicInfo.singer }}
           </div>
         </div>
       </div>
+      <div v-if="detail" :class="$style.trackActions">
+        <control-btns show-favorite :show-add-to="false" :show-lyric="false" :show-volume="false" :show-play-mode="false" />
+        <slot name="track" />
+      </div>
     </div>
 
-    <div :class="$style.centerSection">
-      <control-btns :show-favorite="false" :show-add-to="false" :show-lyric="false" :show-volume="false" show-play-mode compact />
-      <div :class="$style.playButtons">
-        <button type="button" :class="$style.playBtn" :aria-label="$t('player__prev')" @click="playPrev()" v-on="playButtonEvents.prev">
-          <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" space="preserve">
-            <use xlink:href="#icon-prevMusic" />
-          </svg>
+    <transport-controls>
+      <template #before>
+        <control-btns :show-favorite="false" :show-add-to="false" :show-lyric="false" :show-volume="false" show-play-mode />
+      </template>
+      <template #after>
+        <button
+          v-if="isPrivateFmMode"
+          type="button"
+          class="icon-btn"
+          :aria-label="$t('player__private_fm_trash')"
+          :disabled="isTrashingPrivateFm || !playMusicInfo.musicInfo"
+          @click="handleTrashPrivateFmMusic"
+        >
+          <svg-icon name="ui-trash" />
         </button>
-        <button type="button" :class="$style.playBtn" :aria-label="isPlay ? $t('player__pause') : $t('player__play')" @click="togglePlay">
-          <svg v-if="isPlay" version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" space="preserve">
-            <use xlink:href="#icon-pause" />
-          </svg>
-          <svg v-else version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" space="preserve">
-            <use xlink:href="#icon-play" />
-          </svg>
-        </button>
-        <button type="button" :class="$style.playBtn" :aria-label="$t('player__next')" @click="playNext()" v-on="playButtonEvents.next">
-          <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" space="preserve">
-            <use xlink:href="#icon-nextMusic" />
-          </svg>
-        </button>
-      </div>
-      <button
-        v-if="isPrivateFmMode"
-        type="button"
-        :class="[$style.queueBtn, $style.privateFmTrashBtn, { [$style.queueBtnActive]: isTrashingPrivateFm }]"
-        :aria-label="$t('player__private_fm_trash')"
-        :disabled="isTrashingPrivateFm || !playMusicInfo.musicInfo"
-        @click="handleTrashPrivateFmMusic"
-      >
-        <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24" space="preserve">
-          <use xlink:href="#icon-fm-trash" />
-        </svg>
-      </button>
-      <button v-else type="button" :class="[$style.queueBtn, { [$style.queueBtnActive]: isShowPlayQueue }]" :aria-label="$t('player__play_queue')" @click="isShowPlayQueue = !isShowPlayQueue">
-        <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24" space="preserve">
-          <use xlink:href="#icon-play-queue" />
-        </svg>
-      </button>
-    </div>
+        <play-progress v-if="progressStyle == 'mini'" />
+        <span v-else :class="[$style.time, { [$style.timeNarrow]: progressStyle == 'middle' }]"><common-play-time with-total /></span>
+      </template>
+    </transport-controls>
 
     <div :class="$style.rightSection">
       <div v-if="progressStyle == 'middle'" :class="$style.middleProgress">
-        <span>{{ nowPlayTimeStr }}</span>
-        <div :class="$style.middleProgressBar">
-          <common-progress-bar v-if="!isShowPlayerDetail" :class-name="$style.progressBar" :progress="progress" :handle-transition-end="handleTransitionEnd" :is-active-transition="isActiveTransition" />
-        </div>
+        <common-play-time />
+        <seek-line v-if="!isShowPlayerDetail" inline />
         <span>{{ maxPlayTimeStr }}</span>
       </div>
-      <play-progress v-else-if="progressStyle == 'mini'" />
+      <slot name="tools" />
       <control-btns :show-favorite="false" :show-play-mode="false" />
-      <button type="button" :class="[$style.partyBtn, {[$style.partyBtnActive]: !!party.room}]" @click="party.isShowModal = true">
-        <span :class="$style.partyDot" />
-        <span>{{ party.room ? `房间 ${party.room.roomCode}` : '一起听' }}</span>
+      <button v-if="!isPrivateFmMode" type="button" class="icon-btn" :aria-label="$t('player__play_queue')" :aria-expanded="isQueueShown" @click="toggleQueue(!isQueueShown)">
+        <svg-icon name="ui-queue" />
       </button>
+      <party-btn />
     </div>
 
-    <play-queue v-if="!isPrivateFmMode" v-model:show="isShowPlayQueue" />
+    <div :class="$style.noticeArea" aria-live="polite">
+      <div v-if="playbackNotice" :class="$style.notice">
+        <svg-icon name="ui-warning" />
+        <span>{{ playbackNotice }}</span>
+        <button type="button" class="icon-btn" :aria-label="$t('close')" @click="hidePlaybackNotice">
+          <svg-icon name="ui-close" />
+        </button>
+      </div>
+    </div>
   </div>
 </template>
 
 <script>
 import { computed, ref, watch } from '@common/utils/vueTools'
-import { useRouter } from '@common/utils/vueRouter'
 import { clipboardWriteText } from '@common/utils/electron'
 import ControlBtns from './ControlBtns.vue'
+import PartyBtn from './PartyBtn.vue'
 import PlayProgress from './PlayProgress.vue'
-import PlayQueue from '../PlayQueue.vue'
+import SeekLine from './SeekLine.vue'
+import TransportControls from './TransportControls.vue'
 import usePlayProgress from '@renderer/utils/compositions/usePlayProgress'
+import useLocatePlaying from '@renderer/utils/compositions/useLocatePlaying'
 import {
   status,
   playbackNotice,
   musicInfo,
   isShowPlayerDetail,
-  isPlay,
-  playInfo,
+  isShowPlayQueue,
   playMusicInfo,
   currentPlaybackQuality,
 } from '@renderer/store/player/state'
 import {
   setMusicInfo,
   setShowPlayerDetail,
+  setShowPlayQueue,
 } from '@renderer/store/player/action'
-import { playButtonEvents } from '@renderer/core/player/playButtonEvents'
-import { togglePlay, playNext, playPrev } from '@renderer/core/player'
-import { LIST_IDS } from '@common/constants'
-import { party } from '@renderer/store/party'
+import { playNext } from '@renderer/core/player'
 import { isPrivateFmMode } from '@renderer/store/privateFm/state'
 import { trashNeteasePrivateFmMusic } from '@renderer/utils/ipc'
 import { appSetting } from '@renderer/store/setting'
@@ -127,18 +114,29 @@ export default {
   name: 'ModernPlayBar',
   components: {
     ControlBtns,
+    PartyBtn,
     PlayProgress,
-    PlayQueue,
+    SeekLine,
+    TransportControls,
   },
   props: {
     progressStyle: {
       type: String,
       default: 'mini',
     },
+    /** The bar of the now playing page, which has the cover itself and a queue of its own. */
+    detail: {
+      type: Boolean,
+      default: false,
+    },
+    showQueue: {
+      type: Boolean,
+      default: false,
+    },
   },
-  setup() {
-    const router = useRouter()
-    const isShowPlayQueue = ref(false)
+  emits: ['update:showQueue'],
+  setup(props, { emit }) {
+    const { locatePlaying } = useLocatePlaying()
     const isTrashingPrivateFm = ref(false)
     const playBarStyle = computed(() => {
       const { height, artworkSize, paddingY } = getPlayBarLayout(appSetting['common.playBarHeight'])
@@ -148,13 +146,7 @@ export default {
         '--play-bar-padding-y': `${paddingY}px`,
       }
     })
-    const {
-      nowPlayTimeStr,
-      maxPlayTimeStr,
-      progress,
-      isActiveTransition,
-      handleTransitionEnd,
-    } = usePlayProgress()
+    const { maxPlayTimeStr } = usePlayProgress()
 
     const showPlayerDetail = () => {
       if (!playMusicInfo.musicInfo) return
@@ -170,17 +162,8 @@ export default {
       setMusicInfo({ pic: null })
     }
 
-    const handleToMusicLocation = () => {
-      const listId = playMusicInfo.listId
-      if (!listId || listId == LIST_IDS.DOWNLOAD || !playMusicInfo.musicInfo) return
-      if (playInfo.playIndex == -1) return
-      void router.push({
-        path: '/list',
-        query: {
-          id: listId,
-          scrollIndex: playInfo.playIndex,
-        },
-      })
+    const hidePlaybackNotice = () => {
+      playbackNotice.value = ''
     }
 
     const getCurrentMusicInfo = () => {
@@ -205,36 +188,33 @@ export default {
       }
     }
 
+    const isQueueShown = computed(() => props.detail ? props.showQueue : isShowPlayQueue.value)
+    const toggleQueue = isShow => {
+      if (props.detail) emit('update:showQueue', isShow)
+      else setShowPlayQueue(isShow)
+    }
     watch(isPrivateFmMode, isFmMode => {
-      if (isFmMode) isShowPlayQueue.value = false
+      if (isFmMode) toggleQueue(false)
     })
 
     return {
       musicInfo,
       currentPlaybackQuality,
       playMusicInfo,
-      nowPlayTimeStr,
       maxPlayTimeStr,
-      progress,
-      isActiveTransition,
-      handleTransitionEnd,
       handleCopy,
       imgError,
       status,
       playbackNotice,
+      hidePlaybackNotice,
       showPlayerDetail,
-      isPlay,
-      togglePlay,
-      playNext,
-      playPrev,
-      playButtonEvents,
-      handleToMusicLocation,
+      locatePlaying,
       isShowPlayerDetail,
-      isShowPlayQueue,
+      isQueueShown,
+      toggleQueue,
       isPrivateFmMode,
       isTrashingPrivateFm,
       handleTrashPrivateFmMusic,
-      party,
       playBarStyle,
     }
   },
@@ -249,123 +229,107 @@ export default {
   height: var(--play-bar-height);
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: minmax(250px, 1fr) minmax(260px, auto) minmax(250px, 1fr);
+  // The play button is in the middle of the window as long as the buttons on the right have room; if not, it moves to the left.
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr) auto minmax(min-content, 1fr);
   align-items: center;
-  gap: 18px;
-  contain: strict;
-  padding: var(--play-bar-padding-y) 24px;
-  z-index: 2;
-
-  * {
-    box-sizing: border-box;
-  }
-
-  &:before {
-    .mixin-after();
-    left: 0;
-    top: 0;
-    width: 100%;
-    height: 100%;
-    border-top: 1px solid rgba(128, 128, 128, 0.12);
-    z-index: -1;
-  }
+  gap: 14px;
+  padding: var(--play-bar-padding-y) 14px var(--play-bar-padding-y) 12px;
+  border-top: 1px solid var(--color-line);
+  background-color: var(--color-sheet-background);
+  // The seek thumb and the notice stand out of the bar.
+  contain: layout style;
 }
-
-.progressTop {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 100%;
-  padding-bottom: 6px;
-
-  .progressBar {
-    height: 2px;
-    border-radius: 0;
-  }
-}
-
-.trackSection,
-.centerSection,
-.rightSection {
-  min-width: 0;
-  display: flex;
-  align-items: center;
+// A layer of its own: with each song, and with each button under the pointer, the background picture would be
+// decoded and drawn again together with the bar. Not in a window that is not transparent: there text is smoothed
+// with colours, which works on the background only.
+:global(.transparent) .player {
+  will-change: transform;
 }
 
 .trackSection {
-  justify-self: stretch;
-  gap: 10px;
+  container: track-section / inline-size;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.detail .trackSection {
+  padding-left: 12px;
 }
 
-.centerSection {
-  justify-self: center;
-  justify-content: center;
-  gap: 18px;
-}
-
-.rightSection {
-  justify-self: end;
-  justify-content: flex-end;
-  gap: 14px;
+.trackActions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .picContent {
   flex: none;
+  position: relative;
   width: var(--play-bar-artwork-size);
   height: var(--play-bar-artwork-size);
-  display: flex;
-  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  overflow: hidden;
+  background-color: var(--color-fill-strong);
   cursor: pointer;
-  opacity: 1;
-  transition: opacity @transition-fast;
-
-  &:hover {
-    opacity: .82;
-  }
 
   img {
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    border-radius: 50%;
-    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.16);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
   }
 }
 
-.emptyPic {
+.emptyPic,
+.picHint {
   width: 100%;
   height: 100%;
-  border-radius: 50%;
-  background-color: var(--color-primary-light-900-alpha-200);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-primary-light-400-alpha-200);
-  user-select: none;
-  font-size: 19px;
-  font-family: Consolas, "Courier New", monospace;
+  display: grid;
+  place-items: center;
 
-  span {
-    padding-left: 3px;
+  :global(.svg-icon) {
+    width: 24px;
+    height: 24px;
+  }
+}
+.emptyPic {
+  color: var(--color-font-label);
+}
+.picHint {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: #fff;
+  background-color: rgba(0, 0, 0, .42);
+  opacity: 0;
+  transition: opacity @transition-fast;
+
+  :global(.svg-icon) {
+    transform: rotate(180deg);
+  }
+  .picContent:hover &,
+  .picContent:focus-visible & {
+    opacity: 1;
   }
 }
 
 .infoContent {
-  flex: 0 1 auto;
-  min-width: 86px;
-  max-width: min(270px, calc(100% - 68px));
-  display: flex;
-  flex-flow: column nowrap;
-  justify-content: center;
-  align-items: flex-start;
-  line-height: 1.4;
+  min-width: 0;
 }
 
 .titleRow {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   width: 100%;
   min-width: 0;
 }
@@ -373,8 +337,9 @@ export default {
 .title {
   flex: 0 1 auto;
   min-width: 0;
-  font-size: 14px;
-  color: var(--color-font);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.35;
   .mixin-ellipsis-1();
   cursor: default;
 }
@@ -385,21 +350,11 @@ export default {
   opacity: .75;
 }
 
-// The heart matches the song title: as tall as its font, on the same line right after the title.
 .favoriteControls {
   align-self: center;
-  height: 20px;
-  gap: 6px;
-
-  button {
-    width: 20px;
-    height: 20px;
-
-    svg {
-      width: auto;
-      height: 14px;
-    }
-  }
+  gap: 0;
+  // The hit area must not push the two lines of text apart.
+  margin: -4px 0;
 }
 
 // The quality label sits before the singer name, on the line under the title.
@@ -409,180 +364,131 @@ export default {
   gap: 6px;
   width: 100%;
   min-width: 0;
-  margin-top: 3px;
+  margin-top: 2px;
 }
 
 .singer {
   flex: 0 1 auto;
   min-width: 0;
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 1.35;
   color: var(--color-font-label);
   .mixin-ellipsis-1();
   cursor: default;
 }
 
-.playButtons {
-  flex: none;
+.time,
+.middleProgress {
+  color: var(--color-font-label);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.time {
+  padding-left: 6px;
+}
+.timeNarrow {
+  display: none;
+}
+
+.rightSection {
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 16px;
-}
-
-.playBtn,
-.queueBtn {
-  flex: none;
-  border: none;
-  background-color: transparent;
-  color: var(--color-button-font);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  transition: opacity @transition-fast, color @transition-fast, background-color @transition-fast, transform @transition-fast;
-
-  svg {
-    width: 100%;
-    height: 100%;
-    fill: currentColor;
-    filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.2));
-  }
-
-  &:hover {
-    opacity: .82;
-  }
-
-  &:active {
-    opacity: .68;
-    transform: scale(.97);
-  }
-}
-
-.playBtn {
-  width: 34px;
-  height: 34px;
-  padding: 4px;
-}
-
-.queueBtn {
-  width: 30px;
-  height: 30px;
-  padding: 3px;
-}
-
-.queueBtnActive {
-  color: var(--color-primary);
-}
-
-.privateFmTrashBtn:disabled {
-  cursor: default;
-  opacity: .42;
-  transform: none;
+  justify-content: flex-end;
+  gap: 3px;
 }
 
 .middleProgress {
-  flex: 0 1 260px;
-  min-width: 160px;
+  flex: 0 1 340px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 8px;
+}
+
+.noticeArea {
+  position: absolute;
+  left: 12px;
+  bottom: 100%;
+  max-width: calc(100% - 24px);
+}
+.notice {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--color-550);
-  font-size: 12px;
-}
+  margin-bottom: 12px;
+  padding: 4px 4px 4px 12px;
+  border-radius: @radius-control;
+  color: var(--color-font);
+  background-color: var(--color-raised-background);
+  box-shadow: var(--shadow-pop);
+  font-size: 13px;
+  line-height: 1.4;
 
-.middleProgressBar {
-  flex: 1 1 auto;
-  min-width: 80px;
-  position: relative;
-  padding: 8px 0;
-
-  .progressBar {
-    height: 4px;
+  > :global(.svg-icon) {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--color-accent-font);
+  }
+  > span {
+    min-width: 0;
+    .mixin-ellipsis-1();
   }
 }
 
-.partyBtn {
-  flex: none;
-  border: none;
-  outline: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
-  cursor: pointer;
-  color: var(--color-button-font);
-  background-color: rgba(255, 255, 255, 0.26);
-  transition: opacity @transition-fast, background-color @transition-fast;
-  font-size: 12px;
-  white-space: nowrap;
-
-  &:hover {
-    opacity: 0.9;
-    background-color: rgba(255, 255, 255, 0.42);
+// In a narrow window the line moves to the edge of the bar, and the time next to the buttons.
+@container player-region (max-width: 84rem) {
+  .timeNarrow {
+    display: inline;
   }
+  .middleProgress {
+    flex: none;
+    gap: 0;
+    padding: 0;
 
-  &:active {
-    opacity: 0.76;
+    > span {
+      display: none;
+    }
   }
 }
 
-.partyBtnActive {
-  color: var(--color-primary);
-}
-
-.partyDot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #19c37d, #47d1ff);
-  box-shadow: 0 0 0 4px rgba(25, 195, 125, 0.14);
-}
-
-@container player-region (max-width: 980px) {
+@container player-region (max-width: 59rem) {
   .player {
-    grid-template-columns: minmax(180px, 1fr) auto auto;
-    gap: 12px;
-    padding-left: 14px;
-    padding-right: 14px;
-  }
-
-  .rightSection {
     gap: 8px;
   }
+  .rightSection {
+    gap: 0;
 
-  .partyBtn,
-  .middleProgress {
-    display: none;
+    :global(.icon-btn) {
+      width: 30px;
+    }
   }
 }
 
-@container player-region (max-width: 720px) {
+// Too narrow for the play button to stay in the middle of the window
+@container player-region (max-width: 51rem) {
   .player {
-    grid-template-columns: minmax(130px, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
   }
-
-  .centerSection {
-    gap: 12px;
+  .detail .trackSection {
+    padding-left: 0;
   }
+  .trackActions {
+    gap: 0;
 
-  .rightSection {
+    > :global(.icon-btn) {
+      width: 30px;
+    }
+  }
+}
+
+// Room for the buttons only. The page itself shows the title as well.
+@container track-section (max-width: 8.5rem) {
+  .detail .infoContent {
     display: none;
-  }
-
-  .playButtons {
-    gap: 10px;
-  }
-
-  .playBtn {
-    width: 30px;
-    height: 30px;
-  }
-
-  .queueBtn {
-    width: 26px;
-    height: 26px;
   }
 }
 

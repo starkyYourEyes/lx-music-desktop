@@ -13,6 +13,25 @@ The repository contains 246 test files. `npm test` selects 211 of them after typ
 
 The three `build-config` groups account for all 200 `*.test.js` files under that directory. These counts describe file discovery. The Task E tables and execution results below record the October 2026 run.
 
+## Interface tests (2026-12-23)
+
+These files came with the redesigned interface and belong to the default unit tests; the counts above do not include them. They mount the real components without a browser (`scripts/test-utils/mount-nodes.js`) and check what a person sees and presses. CSS modules keep their class names and `$t` returns the key.
+
+| File in `build-config/` | What it covers |
+| --- | --- |
+| `ui-tokens.test.js` | Contrast of text, accents and labels in every built-in theme; no live blur in any component |
+| `song-row.test.js`, `favorite-songs.test.js` | Rows of songs: buttons, selection, playing mark, keyboard, the heart |
+| `context-menu.test.js`, `tips.test.js`, `modal.test.js` | Menus, tooltips, and the frame of all dialogs with Escape and focus |
+| `now-playing.test.js`, `comments.test.js`, `play-queue-items.test.js` | The page of the playing song, its comments and the queue |
+| `page-controls.test.js`, `playlist-cards.test.js`, `search-page.test.js`, `leaderboard.test.js` | Pagination, tabs, playlist cards, search and boards |
+| `music-pages.test.js`, `download-page.test.js` | Local music, cloud, recently played and downloads |
+| `recommend-pages.test.js`, `recommend-sections.test.js` | The pages of the three platforms and what they are built from |
+| `dialogs-common.test.js`, `dialogs-playlist.test.js`, `settings-controls.test.js` | Dialogs and the controls of the settings |
+
+A component that imports something new needs it in the mocks of every test that loads the component: search `build-config` and `scripts` for its file name.
+
+Listening together has three files of its own, also among the default unit tests: `party.test.js` runs several simulated devices against the rules in `src/common/party` (the phone has a copy of both), `party-desktop.test.js` checks the desktop player and the connection to the sync server, and `party-modal.test.js` the dialog. Tests that load the player get the real store from `test-utils/party-store.js`.
+
 ## Default commands
 
 - `npm run typecheck`: four TypeScript projects, no emit or incremental cache.
